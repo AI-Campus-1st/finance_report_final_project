@@ -172,7 +172,8 @@ def load_corp_codes(conn):
 
 def load_financials(conn):
     columns = ['corp_code', 'bsns_year', 'reprt_code', 'fs_div', 'sj_div', 'row_no', 'ord', 'account_id',
-               'account_nm', 'account_detail', 'thstrm_amount', 'frmtrm_amount', 'bfefrmtrm_amount', 'currency', 'rcept_no']
+               'account_nm', 'account_detail', 'thstrm_amount', 'frmtrm_amount', 'bfefrmtrm_amount',
+               'thstrm_add_amount', 'frmtrm_q_amount', 'frmtrm_add_amount', 'currency', 'rcept_no']
 
     def rows():
         for rec in read_jsonl(DART_DIR / 'full' / 'financials.jsonl'):
@@ -185,7 +186,9 @@ def load_financials(conn):
                     int(ord_) if ord_ and ord_.isdigit() else None, blank(it.get('account_id')),
                     it.get('account_nm') or '', blank(it.get('account_detail')),
                     to_amount(it.get('thstrm_amount')), to_amount(it.get('frmtrm_amount')),
-                    to_amount(it.get('bfefrmtrm_amount')), blank(it.get('currency')), it['rcept_no'],
+                    to_amount(it.get('bfefrmtrm_amount')), to_amount(it.get('thstrm_add_amount')),
+                    to_amount(it.get('frmtrm_q_amount')), to_amount(it.get('frmtrm_add_amount')),
+                    blank(it.get('currency')), it['rcept_no'],
                 )
     load_batches(conn, 'raw_financials', columns, ['corp_code', 'bsns_year', 'reprt_code', 'fs_div', 'sj_div', 'row_no'], rows())
 
