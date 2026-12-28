@@ -2,7 +2,7 @@
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
   - daily: 매일 cron 실행 (한국거래소 시세·KOSPI·KOSDAQ 지수(공공데이터포털 금융위원회 API), 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
-    공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
+    공시 목록·원문, 각 적재, 공시 본문 추출, 사건 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재)
   - news: 매일 08:00 KST cron 실행 (오늘의 뉴스 카드 LLM 생성). daily보다 먼저 실행해 장 시작 전에 카드 준비
@@ -44,6 +44,7 @@ import dart_corp_codes  # noqa: E402
 import dart_disclosures_collect  # noqa: E402
 import dart_full_collect  # noqa: E402
 import disclosure_body  # noqa: E402
+import disclosure_events  # noqa: E402
 import ecos_rates  # noqa: E402
 import fsc_corp_info  # noqa: E402
 import fsc_index  # noqa: E402
@@ -75,6 +76,7 @@ STEPS = {
         ('collect_disclosures', partial(dart_disclosures_collect.run, wait_on_limit=False)),
         ('load_disclosures', partial(load_raw.run, ['disclosures'])),
         ('extract_disclosure_body', disclosure_body.run),
+        ('extract_events', disclosure_events.run),  # 공시 본문 추출 뒤. 사건 5종을 events에 저장
         ('collect_analyst', mirae_analyst.run),  # 심화 F-54. 첫 실행은 최근 1개월치
         ('load_analyst', partial(load_raw.run, ['analyst'])),
         ('summarize_analyst', analyst_summary.run),  # 심화 F-54. 업계 분석 LLM 요약본 (하루 1회)
