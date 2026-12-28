@@ -1,0 +1,287 @@
+'''ORM 모델 (migrations의 테이블과 같은 구조. 백엔드가 읽고 쓰는 테이블만 정의)'''
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, Numeric, SmallInteger, String, Text, UniqueConstraint, func)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+# SQLite는 INTEGER PRIMARY KEY만 자동 증가하므로 테스트·로컬 실행용으로 타입 대체
+BigId = BigInteger().with_variant(Integer, 'sqlite')
+JsonData = JSON().with_variant(JSONB, 'postgresql')
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = 'users'
+
+    user_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    nickname: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='active', nullable=False)  # active / suspended (관리자 정지)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 임시 비밀번호 발급 후 TRUE
+    temp_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# 영문 대소문자를 구분하지 않는 닉네임 중복 방지 (마이그레이션 0013)
+Index('uq_users_nickname_lower', func.lower(User.nickname), unique=True)
+
+
+class LoginAttempt(Base):
+    '''로그인 실패 기록: 최근 실패 수로 닉네임·IP별 로그인 차단 (app/accounts.py)'''
+
+    __tablename__ = 'login_attempts'
+    __table_args__ = (Index('idx_login_attempts_nickname', 'nickname_key', 'attempted_at'),
+                      Index('idx_login_attempts_ip', 'ip', 'attempted_at'))
+
+    attempt_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    nickname_key: Mapped[str] = mapped_column(String(30), nullable=False)  # 입력한 닉네임의 소문자
+    ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class ServerSession(Base):
+    '''서버 세션: 로그인 상태(user_id, app/auth.py)와 챗봇 대화 맥락(data.chat) 보관'''
+
+    __tablename__ = 'sessions'
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)  # 토큰의 SHA-256 해시
+    user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'))
+    data: Mapped[dict] = mapped_column(JsonData, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LlmUsage(Base):
+    '''사용자별 하루 LLM 요청 수 (LLM_DAILY_REQUEST_LIMIT)'''
+
+    __tablename__ = 'llm_usage'
+
+    usage_key: Mapped[str] = mapped_column(String(80), primary_key=True)  # user:<user_id>
+    usage_date: Mapped[date] = mapped_column(Date, primary_key=True)       # 한국 시간 날짜
+    request_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class RawPrice(Base):
+    '''일별 종목 시세 (파이프라인 적재, 백엔드는 데이터 기준일 조회만)'''
+
+    __tablename__ = 'raw_prices'
+
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    open: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    high: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    low: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    close: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    trading_value: Mapped[int | None] = mapped_column(BigInteger)
+    market_cap: Mapped[int | None] = mapped_column(BigInteger)
+    listed_shares: Mapped[int | None] = mapped_column(BigInteger)
+    market: Mapped[str | None] = mapped_column(String(10))
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class PipelineRun(Base):
+    '''파이프라인 단계별 실행 기록 (pipeline/run_all.py가 기록, 백엔드는 마지막 성공 시각 조회만)'''
+
+    __tablename__ = 'pipeline_runs'
+    __table_args__ = (
+        CheckConstraint("schedule IN ('daily', 'weekly', 'news', 'local')", name='ck_pipeline_runs_schedule'),
+        CheckConstraint("status IN ('running', 'success', 'failed')", name='ck_pipeline_runs_status'),
+    )
+
+    run_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    schedule: Mapped[str] = mapped_column(String(10), nullable=False)
+    step: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='running', nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class RawAnalystOpinion(Base):
+    '''애널리스트 의견 (파이프라인 적재, 백엔드는 업계 분석 조회만. 심화 F-54)'''
+
+    __tablename__ = 'raw_analyst_opinions'
+
+    broker: Mapped[str] = mapped_column(String(20), primary_key=True)
+    post_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    published_at: Mapped[date] = mapped_column(Date, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    target_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+    sector: Mapped[str | None] = mapped_column(Text)
+    opinion_raw: Mapped[str] = mapped_column(Text, nullable=False)
+    opinion: Mapped[str] = mapped_column(String(10), nullable=False)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class MartAnalystSummary(Base):
+    '''애널리스트 업계 분석 LLM 요약본 (파이프라인 생성, 백엔드는 조회만. 심화 F-54)'''
+
+    __tablename__ = 'mart_analyst_summaries'
+
+    summary_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    headline: Mapped[str | None] = mapped_column(String(60))  # 한 줄 요약. 검사 실패면 NULL
+    sectors: Mapped[list] = mapped_column(JsonData, nullable=False)
+    source_start: Mapped[date] = mapped_column(Date, nullable=False)
+    llm_model: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserWatchlist(Base):
+    '''관심 종목 (업종 대장주 비교와 애널리스트 종목 의견 조회 대상)'''
+
+    __tablename__ = 'user_watchlist'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    added_on: Mapped[date] = mapped_column(Date, nullable=False)
+
+
+class StockSector(Base):
+    '''종목 → (시장, 업종) 대응표 (파이프라인 sector_trend 적재, 백엔드는 종목명·업종 조회만)'''
+
+    __tablename__ = 'stock_sectors'
+
+    base_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    stock_name: Mapped[str] = mapped_column(Text, nullable=False)
+    market: Mapped[str] = mapped_column(String(10), nullable=False)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
+
+
+class MartSectorTrend(Base):
+    '''업종 트렌드 지표 (파이프라인 sector_trend 적재, 백엔드는 조회만). 수익률은 비율(0.128 = 12.8%)'''
+
+    __tablename__ = 'mart_sector_trend'
+
+    base_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    market: Mapped[str] = mapped_column(String(10), primary_key=True)
+    sector_name: Mapped[str] = mapped_column(Text, primary_key=True)
+    sector_size: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    leader_return_1m: Mapped[float | None] = mapped_column(Float)
+    market_return_1m: Mapped[float | None] = mapped_column(Float)
+    excess_return_1m: Mapped[float | None] = mapped_column(Float)
+    leader_return_3m: Mapped[float | None] = mapped_column(Float)
+    market_return_3m: Mapped[float | None] = mapped_column(Float)
+    excess_return_3m: Mapped[float | None] = mapped_column(Float)
+    leader_return_6m: Mapped[float | None] = mapped_column(Float)
+    market_return_6m: Mapped[float | None] = mapped_column(Float)
+    excess_return_6m: Mapped[float | None] = mapped_column(Float)
+    trend_1m: Mapped[str | None] = mapped_column(String(10))
+    trend_3m: Mapped[str | None] = mapped_column(String(10))
+    trend_6m: Mapped[str | None] = mapped_column(String(10))
+
+
+class RawCorpCode(Base):
+    '''DART 고유번호 ↔ 종목코드 (파이프라인 적재, 백엔드는 재무비율 조회용으로 필요한 열만 매핑)'''
+
+    __tablename__ = 'raw_corp_codes'
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    corp_name: Mapped[str] = mapped_column(Text, nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+
+
+class RawFinancial(Base):
+    '''DART 재무제표 계정 1행 (파이프라인 적재, 백엔드는 대장주 비교 재무비율 계산에 필요한 열만 매핑)'''
+
+    __tablename__ = 'raw_financials'
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    bsns_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    reprt_code: Mapped[str] = mapped_column(String(5), primary_key=True)
+    fs_div: Mapped[str] = mapped_column(String(3), primary_key=True)
+    sj_div: Mapped[str] = mapped_column(String(5), primary_key=True)
+    row_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(Text)
+    account_nm: Mapped[str] = mapped_column(Text, nullable=False)
+    thstrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    frmtrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    rcept_no: Mapped[str] = mapped_column(String(14), nullable=False)
+
+
+class Glossary(Base):
+    '''용어 사전 (load_raw.py glossary가 작성, 백엔드는 조회만). 같은 용어가 분류마다 따로 있을 수 있어 (용어, 분류)가 기본 키'''
+
+    __tablename__ = 'glossary'
+
+    term: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), primary_key=True)
+    subcategory: Mapped[str | None] = mapped_column(String(30))
+    english: Mapped[str | None] = mapped_column(String(120))
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    source_hint: Mapped[str | None] = mapped_column(Text)
+    frequency: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str | None] = mapped_column(Text)  # 쉬운 풀이의 출처 ('; '로 병기)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserActivityDay(Base):
+    '''회원별 활동일 (한국 시간 날짜). 로그인 상태의 API 요청마다 기록, 이용자 통계(DAU·이탈 등)의 기준'''
+
+    __tablename__ = 'user_activity_days'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    activity_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class NewsBrief(Base):
+    '''오늘의 뉴스 카드 (파이프라인 news_brief 적재, 백엔드는 조회만). 일반 시황(market)은 sector_name NULL'''
+
+    __tablename__ = 'news_briefs'
+    __table_args__ = (UniqueConstraint('brief_date', 'kind', 'sector_name', name='uq_news_briefs_day'),)
+
+    brief_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    brief_date: Mapped[date] = mapped_column(Date, nullable=False)  # 카드 날짜 = 배치 실행일 (한국 시간)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # market / sector
+    sector_name: Mapped[str | None] = mapped_column(Text)
+    headline: Mapped[str] = mapped_column(String(60), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)  # 1~3줄 (줄바꿈 구분)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    sources: Mapped[list] = mapped_column(JsonData, nullable=False)  # [{title, url, publisher, published_at}]
+    llm_model: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserSectorPref(Base):
+    '''가입 직후 고른 관심 업종 1개 (계정 화면에서 변경)'''
+
+    __tablename__ = 'user_sector_prefs'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    chosen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserSectorSignal(Base):
+    '''업종 관심 신호 1건 (챗봇 답변 출처 종목). 같은 출처·참조·업종은 한 번만'''
+
+    __tablename__ = 'user_sector_signals'
+    __table_args__ = (UniqueConstraint('user_id', 'source', 'ref_key', 'sector_name', name='uq_user_sector_signals'),
+                      CheckConstraint("source IN ('chat')", name='ck_user_sector_signals_source'),
+                      Index('idx_user_sector_signals_recent', 'user_id', 'created_at'))
+
+    signal_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(10), nullable=False)  # chat
+    ref_key: Mapped[str] = mapped_column(String(80), nullable=False)  # 챗봇 답변 식별자
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
