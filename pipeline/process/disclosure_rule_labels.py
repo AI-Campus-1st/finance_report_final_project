@@ -185,7 +185,7 @@ SEVERE_OPINIONS = {'한정', '부적정', '의견거절'}
 
 def norm_title(report_nm):
     '''공백과 앞머리 [기재정정] 등 제거'''
-    return re.sub(r'^\[[^\]]*\]', '', re.sub(r'\s+', '', str(report_nm)))
+    return re.sub(r'^(\[[^\]]*\])+', '', re.sub(r'\s+', '', str(report_nm)))
 
 
 def label_title(report_nm):
