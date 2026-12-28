@@ -1,0 +1,71 @@
+// Backend API 호출
+// - 로그인은 세션 쿠키(sn_session, HttpOnly)로 유지. 같은 주소(/api)로 보내는 요청에는 브라우저가 쿠키를 자동으로 붙임
+// - 오류 응답 {"error": {"code", "message"}}를 Error로 바꿔 화면에서 message 표시
+// - 로그인이 풀렸거나(401 UNAUTHORIZED) 새 비밀번호 설정이 필요하면(403 PASSWORD_CHANGE_REQUIRED)
+//   AUTH_EVENT를 알려 로그인 상태(auth.jsx)가 계정 정보를 다시 조회
+
+export const AUTH_EVENT = 'stocknyange:auth-changed'
+const AUTH_CODES = new Set(['UNAUTHORIZED', 'PASSWORD_CHANGE_REQUIRED'])
+
+async function request(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  })
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    const error = new Error(body?.error?.message || '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요')
+    error.code = body?.error?.code
+    error.status = res.status
+    if (AUTH_CODES.has(error.code)) window.dispatchEvent(new Event(AUTH_EVENT))
+    throw error
+  }
+  return body
+}
+
+export const api = {
+  dataStatus: () => request('/api/data-status'),
+
+  // 애널리스트 의견 (F-54)
+  analystSectors: () => request('/api/analyst/sectors'),
+  analystStock: (code) => request(`/api/analyst/stocks/${encodeURIComponent(code)}`),
+
+  // 계정
+  signup: (nickname, password) =>
+    request('/api/auth/signup', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
+  login: (nickname, password) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  account: () => request('/api/me/account'),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }),
+  withdraw: () => request('/api/me', { method: 'DELETE' }),
+
+  // 관심 종목 (SCR-06, F-02)
+  searchStocks: (q) => request(`/api/stocks/search?${new URLSearchParams({ q })}`),
+  watchlist: () => request('/api/me/watchlist'),
+  addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
+  removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
+  watchlistSectorTrends: () => request('/api/me/watchlist/sector-trends'),
+  stockPeers: (stockCode) => request(`/api/stocks/${encodeURIComponent(stockCode)}/peers`),
+
+  glossary: () => request('/api/glossary'),
+
+  // 챗봇 (CMP-01, F-13~F-19, F-25)
+  // webSearch: 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청
+  chatAsk: (question, webSearch = false) =>
+    request('/api/chat', { method: 'POST', body: JSON.stringify({ question, web_search: webSearch }) }),
+  chatHistory: () => request('/api/chat/history'),
+
+  // 오늘의 뉴스 (F-57): 홈 탭 카드, 상세 팝업(POP-13)
+  newsToday: () => request('/api/news/today'),
+  newsDetail: (briefId) => request(`/api/news/${encodeURIComponent(briefId)}`),
+  // 관심 업종 (F-58): 업종 목록, 선택한 업종 조회·변경 (POP-12)
+  sectors: () => request('/api/sectors'),
+  mySector: () => request('/api/me/sector'),
+  setMySector: (sectorName) =>
+    request('/api/me/sector', { method: 'PUT', body: JSON.stringify({ sector_name: sectorName }) }),
+}

@@ -1,0 +1,51 @@
+'''FastAPI 진입점
+
+- 실행: backend 폴더에서 `uvicorn app.main:app --reload`
+'''
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app import models  # noqa: F401  (테이블 메타데이터 등록)
+from app.accounts import router as accounts_router
+from app.analyst import router as analyst_router
+from app.auth import register_origin_check
+from app.chat.router import router as chat_router
+from app.config import get_settings
+from app.data_status import router as data_status_router
+from app.db import Base, get_engine
+from app.errors import register_error_handlers
+from app.glossary import router as glossary_router
+from app.interest import router as interest_router
+from app.news import router as news_router
+from app.peers import router as peers_router
+from app.sectors import router as sectors_router
+from app.watchlist import router as watchlist_router
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if get_settings().create_tables:
+        Base.metadata.create_all(get_engine())
+    yield
+
+
+app = FastAPI(title='스톡냥이 API', lifespan=lifespan)
+register_error_handlers(app)
+register_origin_check(app)
+app.include_router(accounts_router)
+app.include_router(news_router)
+app.include_router(sectors_router)
+app.include_router(interest_router)
+app.include_router(analyst_router)
+app.include_router(watchlist_router)
+app.include_router(peers_router)
+app.include_router(chat_router)
+app.include_router(glossary_router)
+app.include_router(data_status_router)
+
+
+@app.get('/api/health')
+def health():
+    return {'status': 'ok'}

@@ -1,0 +1,66 @@
+# 산업·종목 분석 리포트 서비스 실행 구성
+# - 기본 실행(docker compose up -d): db만 시작
+# - 서비스 실행(docker compose --profile app up -d --build): backend, frontend 추가 (backend/Dockerfile, frontend/Dockerfile)
+# - 배치 실행(docker compose run --rm pipeline): 수집·정제·LLM 생성·임베딩. EC2에서는 cron이 호출
+# - 외부 개방 포트는 frontend의 80 하나. 나머지는 Compose 내부망에서 서비스 이름으로 접속 (예: db:5432)
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:  # API 키가 db 컨테이너에 전달되지 않도록 DB 변수만 지정
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"  # 로컬 개발용(이 PC에서만 접속). EC2에서는 제거
+    volumes:  # 테이블은 Alembic으로 생성: 저장소 루트에서 `.venv/Scripts/alembic upgrade head`
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:  # FastAPI
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    profiles: ["app"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8000"
+
+  frontend:  # nginx: React 빌드 결과 제공, /api 요청을 backend:8000으로 전달 (frontend/nginx.conf)
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+
+  pipeline:  # 배치: 수집·처리·LLM 생성
+    build:
+      context: .
+      dockerfile: pipeline/Dockerfile
+    profiles: ["batch"]
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+    volumes:  # 수집 스크립트가 저장소 루트의 .env 파일과 data 폴더를 직접 읽고 씀
+      - ./.env:/app/.env:ro
+      - ./data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:

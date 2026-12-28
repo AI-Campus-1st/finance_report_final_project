@@ -1,0 +1,248 @@
+// SCR-06 관심 종목 관리 (screen_spec 10절, F-02)
+// - 하단 탭 [관심 종목]. 로그인 사용자만
+// - E01 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
+// - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), [대장주 비교](SCR-07, 데이터 부족 종목은 비활성), [삭제], "N / 30종목"
+// - E04 개인정보 안내
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
+import { api } from '../api.js'
+import { ErrorState, Loading } from '../components/StatusView.jsx'
+import useDebounced from '../hooks/useDebounced.js'
+import RequireLogin from '../pages/RequireLogin.jsx'
+import { trendLine } from './watchSummary.js'
+
+const WATCHLIST_LIMIT = 30 // 서버(backend/app/watchlist.py)와 같은 값
+const SEARCH_DELAY_MS = 300
+const NO_MATCH = '일치하는 종목이 없어요. 종목명이나 6자리 코드를 확인해 주세요'
+
+/* ---------- E01 종목 검색 ---------- */
+
+function StockSearch({ inputRef, registered, full, onPick }) {
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState(null) // null: 검색 전, []: 일치 없음
+  const q = useDebounced(query.trim(), SEARCH_DELAY_MS)
+
+  useEffect(() => {
+    if (!q) {
+      setResults(null)
+      return undefined
+    }
+    let alive = true
+    api
+      .searchStocks(q)
+      .then((d) => alive && setResults(d.items))
+      .catch(() => alive && setResults([]))
+    return () => {
+      alive = false
+    }
+  }, [q])
+
+  async function pick(stock) {
+    const ok = await onPick(stock)
+    if (ok) {
+      setQuery('')
+      setResults(null)
+    }
+  }
+
+  return (
+    <div className="stock-search">
+      <input
+        ref={inputRef}
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="종목명 또는 6자리 코드"
+        aria-label="종목 검색"
+        maxLength={30}
+        disabled={full}
+      />
+      {full && <p className="small muted">최대 30종목까지 등록할 수 있어요</p>}
+      {results?.length === 0 && <p className="small muted">{NO_MATCH}</p>}
+      {results?.length > 0 && (
+        <ul className="stock-results" aria-label="검색 결과">
+          {results.map((s) => {
+            const done = registered.has(s.code)
+            return (
+              <li key={s.code}>
+                <button type="button" className="stock-result" disabled={done} onClick={() => pick(s)}>
+                  <strong>{s.name}</strong>
+                  <span className="small muted">
+                    {s.code} · {s.market}
+                  </span>
+                  {done && <span className="tag">등록됨</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/* ---------- E02 종목 목록 ---------- */
+
+function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
+  const lacking = stock.data_status === 'insufficient'
+  return (
+    <li className="watch-manage-row">
+      <div>
+        <p className="list-title">
+          {stock.name} {lacking && <span className="tag tag-retry">데이터 부족</span>}
+        </p>
+        <p className="small muted">
+          {stock.code} · {stock.sector} · {stock.added_on} 등록
+        </p>
+        {trend && <p className="small">{trend}</p>}
+        {lacking && <p className="small muted">데이터가 쌓이면 대장주 비교에 들어가요</p>}
+      </div>
+      <div className="watch-manage-actions">
+        <button type="button" className="small-button" onClick={() => onOpinion(stock)}>
+          애널리스트 의견
+        </button>
+        {lacking ? (
+          <button type="button" className="small-button" disabled title="데이터가 쌓이면 비교할 수 있어요">
+            대장주 비교
+          </button>
+        ) : (
+          <Link to={`/stocks/${stock.code}/peers`} className="button small-button">
+            대장주 비교
+          </Link>
+        )}
+        <button type="button" className="small-button" disabled={busy} onClick={() => onRemove(stock)}>
+          삭제
+        </button>
+      </div>
+    </li>
+  )
+}
+
+/* ---------- 화면 ---------- */
+
+function WatchlistBody() {
+  const [items, setItems] = useState(null) // null: 불러오는 중
+  const [trends, setTrends] = useState({}) // 종목코드 → 최근 1개월 비교 한 줄
+  const [opinion, setOpinion] = useState(null) // 애널리스트 의견 팝업을 연 종목
+  const [loadError, setLoadError] = useState(null)
+  const [message, setMessage] = useState(null) // 등록·삭제 실패 안내
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef(null)
+
+  useEffect(() => {
+    api
+      .watchlist()
+      .then((d) => setItems(d.items))
+      .catch((e) => setLoadError(e.message))
+  }, [])
+
+  // 등록 종목이 바뀌면 비교 한 줄을 다시 불러옴. 실패하면 비교 한 줄만 표시하지 않음
+  const count = items?.length ?? 0
+  useEffect(() => {
+    if (!count) return undefined
+    let alive = true
+    api
+      .watchlistSectorTrends()
+      .then((d) => alive && setTrends(Object.fromEntries(d.items.map((s) => [s.code, trendLine(s)]))))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [count])
+
+  // 등록 종목이 없으면 검색창에 포커스 (screen_spec 10절 "등록 종목 없음")
+  useEffect(() => {
+    if (items && count === 0) inputRef.current?.focus()
+  }, [items, count])
+
+  if (loadError) return <ErrorState message={loadError} />
+  if (!items) return <Loading />
+
+  async function add(stock) {
+    setMessage(null)
+    setBusy(true)
+    try {
+      const item = await api.addWatchlist(stock.code)
+      setItems((list) => [...list, item])
+      return true
+    } catch (e) {
+      setMessage(e.message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove(stock) {
+    setMessage(null)
+    setBusy(true)
+    try {
+      await api.removeWatchlist(stock.code)
+      setItems((list) => list.filter((s) => s.code !== stock.code))
+    } catch (e) {
+      setMessage(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const registered = new Set(items.map((s) => s.code))
+
+  return (
+    <>
+      <StockSearch
+        inputRef={inputRef}
+        registered={registered}
+        full={items.length >= WATCHLIST_LIMIT}
+        onPick={add}
+      />
+      {message && (
+        <p className="notice warn small" role="alert">
+          {message}
+        </p>
+      )}
+
+      <section aria-labelledby="watch-list-title">
+        <div className="row-between">
+          <h2 id="watch-list-title" className="section-title">
+            등록한 종목
+          </h2>
+          <span className="small">
+            {items.length} / {WATCHLIST_LIMIT}종목
+          </span>
+        </div>
+        {items.length === 0 ? (
+          <p className="panel panel-soft small">관심 종목을 등록하면 업종 대장주와 비교할 수 있어요</p>
+        ) : (
+          <ul className="list watch-manage-list">
+            {items.map((s) => (
+              <WatchRow
+                key={s.code}
+                stock={s}
+                trend={trends[s.code]}
+                onRemove={remove}
+                onOpinion={setOpinion}
+                busy={busy}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <p className="small muted">관심 종목은 대장주 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량·금액은 받지 않아요</p>
+      {opinion && <AnalystStockModal stock={opinion} onClose={() => setOpinion(null)} />}
+    </>
+  )
+}
+
+export default function WatchlistPage() {
+  return (
+    <section className="page">
+      <h1 className="page-title">관심 종목</h1>
+      <RequireLogin title="관심 종목">
+        <WatchlistBody />
+      </RequireLogin>
+    </section>
+  )
+}
