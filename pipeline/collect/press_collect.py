@@ -56,7 +56,7 @@ REQUEST_INTERVAL = 1.0
 RETRIES = 3
 TIMEOUT = 60
 MAX_FILE_BYTES = 50 * 1024 * 1024
-USER_AGENT = 'Mozilla/5.0 (compatible; StockNyangE-edu-collector/1.0)'
+USER_AGENT = 'Mozilla/5.0 (compatible; finance-report-edu-collector/1.0)'
 DATE_PATTERN = r'(\d{4})[-./]?(\d{2})[-./]?(\d{2})'  # 구분자 없음, -, ., / (한국거래소 creat_ddtm은 2026/12/02)
 # 소비자경보 중 주식·투자상품 관련 후보를 세는 제목 단어 (최종 선별은 분류 단계의 LLM)
 ALERT_KEYWORDS = ('레버리지', '인버스', 'ETF', 'ETN', '신탁', '공모주', '청약', '금현물', '금 투자', '주식', '증권', '상장')

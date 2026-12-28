@@ -107,7 +107,7 @@ function ReturnChart({ chart, rows }) {
         ))}
       </ul>
       <div className="chart-box" role="img" aria-label="기간 시작일을 0%로 둔 종목과 대장주의 누적 수익률 선 차트. 값은 아래 표에도 있음">
-        <ResponsiveContainer width="100%" height={240}>
+        <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="var(--hairline-soft)" vertical={false} />
             <XAxis
@@ -272,36 +272,38 @@ function PeersBody({ code }) {
         )}
       </article>
 
-      {/* E03 수익률 겹쳐 보기 */}
-      <section aria-labelledby="peers-chart-title">
-        <div className="row-between">
-          <h2 id="peers-chart-title" className="section-title">
-            수익률 겹쳐 보기
-          </h2>
-          <div className="chips peers-period" role="group" aria-label="기간">
-            {Object.entries(PERIOD_LABEL).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={period === id}
-                onClick={() => setPeriod(id)}
-              >
-                {label}
-              </button>
-            ))}
+      <div className="peers-grid">
+        {/* E03 수익률 겹쳐 보기 */}
+        <section aria-labelledby="peers-chart-title">
+          <div className="row-between">
+            <h2 id="peers-chart-title" className="section-title">
+              수익률 겹쳐 보기
+            </h2>
+            <div className="chips peers-period" role="group" aria-label="기간">
+              {Object.entries(PERIOD_LABEL).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={period === id}
+                  onClick={() => setPeriod(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-        <ReturnChart chart={data.chart[period]} rows={data.rows} />
-        <p className="small muted">과거 데이터 기준이며 미래를 보장하지 않아요</p>
-      </section>
+          <ReturnChart chart={data.chart[period]} rows={data.rows} />
+          <p className="small muted">과거 데이터 기준이며 미래를 보장하지 않아요</p>
+        </section>
 
-      {/* E04 비교 표 */}
-      <section aria-labelledby="peers-table-title">
-        <h2 id="peers-table-title" className="section-title">
-          비교 표
-        </h2>
-        <CompareTables data={data} />
-      </section>
+        {/* E04 비교 표 */}
+        <section aria-labelledby="peers-table-title">
+          <h2 id="peers-table-title" className="section-title">
+            비교 표
+          </h2>
+          <CompareTables data={data} />
+        </section>
+      </div>
 
       <p className="small muted">
         {tip('업종 흐름')}은 지난 기간의 흐름을 요약한 것이며 앞으로의 주가를 예측하지 않아요

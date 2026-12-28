@@ -9,7 +9,7 @@ import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
 
-export const SECTOR_EVENT = 'stocknyange:sector-changed'
+export const SECTOR_EVENT = 'app:sector-changed'
 
 // current: 지금 선택한 업종명 (처음 고르면 null). onDone(저장 응답 {sector_name, personal_sector})
 export default function SectorPickModal({ current = null, onClose, onDone }) {

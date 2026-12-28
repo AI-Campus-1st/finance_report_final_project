@@ -13,7 +13,6 @@ from sqlalchemy import select
 from app.chat import prompts, state
 from app.chat.guard import is_stock_code, parse_route
 from app.chat.llm import LLMUnavailable, get_llm
-from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
 from app.chat.retrieval import KEYWORD_BOOST, Filing, asks_any_kind, cap_per_date, recent_filings, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
@@ -150,14 +149,14 @@ def test_off_topic_is_blocked_without_search(client, use):
     llm, retriever = use(FakeLLM({'topic': 'off_topic', 'advice': False, 'kind': 'concept', 'search_query': '점심'}),
                          FakeRetriever([chunk(1)]))
     body = ask(client, '오늘 점심 뭐 먹지').json()
-    assert body['answer_type'] == 'off_topic' and body['answer'] == apply_nyang(prompts.OFF_TOPIC_MESSAGE)
+    assert body['answer_type'] == 'off_topic' and body['answer'] == prompts.OFF_TOPIC_MESSAGE
     assert retriever.searched == [] and llm.kinds() == ['router']
 
 
 def test_app_help_returns_fixed_guide(client, use):
     use(FakeLLM({'topic': 'app_help', 'advice': False, 'kind': 'concept', 'search_query': '관심 종목 위치'}), FakeRetriever([]))
     body = ask(client, '관심 종목은 어디서 봐요?').json()
-    assert body['answer_type'] == 'app_help' and body['answer'] == apply_nyang(prompts.APP_HELP_MESSAGE)
+    assert body['answer_type'] == 'app_help' and body['answer'] == prompts.APP_HELP_MESSAGE
 
 
 def test_grounded_answer_with_source_cards(client, use):
@@ -165,6 +164,7 @@ def test_grounded_answer_with_source_cards(client, use):
     use(FakeLLM(ROUTE_CONCEPT, answer={'answer': '유상증자는 ... [1][2]', 'citations': [1, 2, 2, 9]}), FakeRetriever(chunks))
     body = ask(client, '유상증자가 뭐야?').json()
     assert body['answer_type'] == 'answer'
+    assert body['answer'] == '유상증자는 ...'  # 본문의 근거 번호는 지움
     assert [(s['n'], s['label']) for s in body['sources']] == [(1, '용어 사전'), (2, '보도자료')]  # 없는 번호 9, 중복 2 제거
 
 
@@ -172,7 +172,7 @@ def test_fact_question_needs_official_source(client, use):
     '''사실 질문은 용어 사전만 인용하면 근거 부족으로 거절 (F-15)'''
     use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}), FakeRetriever([chunk(1)], corp='00000001'))
     body = ask(client, '가나전자가 최근 낸 공시 알려줘').json()
-    assert body['answer_type'] == 'no_evidence' and body['answer'] == apply_nyang(prompts.NO_EVIDENCE_MESSAGE)
+    assert body['answer_type'] == 'no_evidence' and body['answer'] == prompts.NO_EVIDENCE_MESSAGE
 
 
 def test_fact_question_filters_by_company(client, use):
@@ -185,7 +185,7 @@ def test_fact_question_filters_by_company(client, use):
 def test_concept_without_evidence_gets_general_explanation(client, use):
     llm, _ = use(FakeLLM(ROUTE_CONCEPT, general={'answer': '일반적인 설명이에요'}), FakeRetriever([chunk(1, score=0.1)]))
     body = ask(client, '유상증자가 뭐야?').json()
-    assert body['answer_type'] == 'general' and body['answer'].startswith(apply_nyang(prompts.GENERAL_NOTICE))
+    assert body['answer_type'] == 'general' and body['answer'].startswith(prompts.GENERAL_NOTICE)
     assert body['sources'] == [] and llm.kinds() == ['router', 'general']  # 유사도 미달 근거로는 답변 생성 안 함
 
 
@@ -200,14 +200,14 @@ def test_advice_detected_by_rule_even_if_llm_misses(client, use):
     route = {**ROUTE_FACT, 'advice': False}
     llm, _ = use(FakeLLM(route, answer={'answer': '참고 내용 [1]', 'citations': [1]}), FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     body = ask(client, '가나전자 지금 사도 돼?').json()
-    assert body['answer_type'] == 'advice' and body['answer'].startswith(apply_nyang(prompts.ADVICE_NOTICE))
+    assert body['answer_type'] == 'advice' and body['answer'].startswith(prompts.ADVICE_NOTICE)
     assert llm.kinds() == ['router', 'advice']
 
 
 def test_advice_without_evidence_only_refuses(client, use):
     use(FakeLLM({**ROUTE_FACT, 'advice': True}), FakeRetriever([]))
     body = ask(client, '가나전자 팔까?').json()
-    assert body['answer_type'] == 'advice' and body['answer'] == apply_nyang(prompts.ADVICE_REFUSAL) and body['sources'] == []
+    assert body['answer_type'] == 'advice' and body['answer'] == prompts.ADVICE_REFUSAL and body['sources'] == []
 
 
 def test_chat_kept_in_login_session(web, use, db_session):
@@ -322,7 +322,7 @@ def test_definition_question_is_answered_from_glossary(client, use):
     rows = [term_row('환율', '금융·경제', '다른 나라 돈과 바꿀 때의 교환 비율', subcategory='환율·국제수지')]
     llm, _ = use(FakeLLM(ROUTE_CONCEPT), FakeRetriever([], terms={'환율': rows}))
     body = ask(client, '환율이 뭐야?').json()
-    assert body['answer'] == apply_nyang("환율은 '다른 나라 돈과 바꿀 때의 교환 비율'이라는 뜻이다.")
+    assert body['answer'] == "환율은 '다른 나라 돈과 바꿀 때의 교환 비율'이라는 뜻이에요."
     assert body['answer_type'] == 'answer' and llm.calls == []
     assert body['term_notes'] == [{'term': '환율', 'english': 'Exchange Rate', 'category': '금융·경제', 'subcategory': '환율·국제수지'}]
     assert [(s['title'], s['url']) for s in body['sources']] == [('용어 사전: 환율', '/glossary/환율')]
@@ -360,8 +360,8 @@ def test_definition_candidates():
 
 def test_glossary_answer_josa():
     from app.chat.glossary import glossary_answer
-    assert glossary_answer([term_row('PER', 'a', '주가를 주당순이익으로 나눈 값')]) == "PER은(는) '주가를 주당순이익으로 나눈 값'이라는 뜻이다."
-    assert glossary_answer([term_row('사이드카', 'a', '주문을 멈추는 제도')]) == "사이드카는 '주문을 멈추는 제도'라는 뜻이다."
+    assert glossary_answer([term_row('PER', 'a', '주가를 주당순이익으로 나눈 값')]) == "PER은(는) '주가를 주당순이익으로 나눈 값'이라는 뜻이에요."
+    assert glossary_answer([term_row('사이드카', 'a', '주문을 멈추는 제도')]) == "사이드카는 '주문을 멈추는 제도'라는 뜻이에요."
 
 
 def test_pick_and_merge_glossary():
@@ -400,7 +400,7 @@ def test_fact_question_with_official_docs_drops_glossary(client, use):
     assert '용어 사전' not in llm.calls[-1][1][-1]['content'] and 'glossary' not in str(llm.calls[-1])
 
 
-WEB_REPLY = ('일반 주식의 **상한가는 +30%**다. 코넥스는 15%다. ([regulation.krx.co.kr](https://regulation.krx.co.kr/a.jsp?utm_source=openai))',
+WEB_REPLY = ('일반 주식의 **상한가는 +30%**예요. 코넥스는 15%예요. ([regulation.krx.co.kr](https://regulation.krx.co.kr/a.jsp?utm_source=openai))',
              [{'title': 'Regulation', 'url': 'https://regulation.krx.co.kr/a.jsp?utm_source=openai'},
               {'title': 'Regulation', 'url': 'https://regulation.krx.co.kr/a.jsp?utm_source=openai'}])
 
@@ -409,10 +409,10 @@ def test_web_search_after_no_evidence(client, use):
     '''근거 없음 답변 뒤 버튼 요청: 웹 검색 답변, 안내 문구, 웹 출처 카드, 하루 한도 1회 차감 (#257)'''
     llm, _ = use(FakeLLM(ROUTE_FACT, web=WEB_REPLY), FakeRetriever([], corp='00000001'))
     first = ask(client, '상한가 기준이 몇 퍼센트야?').json()
-    assert first['answer_type'] == 'no_evidence' and first['answer'].endswith('찾아볼까냥?')
+    assert first['answer_type'] == 'no_evidence' and first['answer'].endswith('찾아볼까요?')
     body = client.post('/api/chat', json={'question': '상한가 기준이 몇 퍼센트야?', 'web_search': True}).json()
-    assert body['answer_type'] == 'web' and body['answer'].startswith(apply_nyang(prompts.WEB_NOTICE))
-    assert '**' not in body['answer'] and 'http' not in body['answer'] and '상한가는 +30%다냥.' in body['answer']
+    assert body['answer_type'] == 'web' and body['answer'].startswith(prompts.WEB_NOTICE)
+    assert '**' not in body['answer'] and 'http' not in body['answer'] and '상한가는 +30%예요.' in body['answer']
     assert [(s['label'], s['url'], s['published_at']) for s in body['sources']] == [('웹 검색', 'https://regulation.krx.co.kr/a.jsp', '')]
     assert body['remaining_today'] == first['remaining_today'] - 1 and llm.kinds() == ['router', 'web']
     assert llm.calls[-1][1] == [{'role': 'user', 'content': '상한가 기준이 몇 퍼센트야?'}]  # 질문만 전송

@@ -12,6 +12,7 @@ import NewPasswordModal from '../account/NewPasswordModal.jsx'
 import WithdrawModal from '../account/WithdrawModal.jsx'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
+import { IconUser } from '../components/icons.jsx'
 import SectorPickModal from '../news/SectorPickModal.jsx'
 import { useToast } from '../toast.jsx'
 
@@ -77,11 +78,13 @@ export default function AccountPage() {
   }
 
   return (
-    <section className="page">
+    <section className="page account-page">
       <h1 className="page-title">계정</h1>
 
       <article className="panel account-head">
-        <img src="/icons/mascot_face.webp" alt="" width="56" height="56" />
+        <span className="state-icon">
+          <IconUser width={28} height={28} />
+        </span>
         {isLoggedIn ? (
           <div>
             <p>

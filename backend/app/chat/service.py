@@ -16,7 +16,7 @@
    - 개념 질문: 근거가 없으면 일반 설명으로 답하고 [일반 설명] 표시
    - 매매 권유: 판단 거절 문구 + 관련 근거 정리 (F-18)
 6. 큰 수 읽기 보조: 100만 이상 금액·주식 수 앞에 만·억·조 단위 표기를 붙임 (예: 1,500,000,000원 → 15억 원(1,500,000,000원))
-   냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
+   모델이 답변에 넣은 근거 번호([1])를 지움 (출처는 출처 카드로 표시)
 7. 질문·답변·출처 카드·용어 보조 정보를 세션 대화에 저장 (근거 자료로 다시 저장하지 않음)
 8. 업종 관심 신호 (F-58): 답변이 인용한 근거 문서(public_docs)의 회사(corp_code) → 종목코드 → 업종을 user_sector_signals에 적립 (app/sectors.py)
    - 참조 키는 답변 시각(chat:<ISO 시각>). 회사가 없는 출처(용어 사전, 종목을 언급하지 않은 보도자료)는 적립하지 않음
@@ -32,7 +32,6 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
-from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
@@ -45,7 +44,8 @@ from app.errors import AppError
 from app.sectors import add_signals, sectors_of_stocks
 
 ROUTER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 분류 결과가 비어 503이 됨
-GLOSSARY_PUBLISHER = '스톡냥이 용어 사전'  # 파이프라인 rag_docs와 같은 값
+CITATION = re.compile(r'\s*\[\d+\]')  # 답변 본문의 근거 번호
+GLOSSARY_PUBLISHER = '용어 사전'  # 파이프라인 rag_docs와 같은 값
 ANSWER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 답변이 비어 503이 됨
 
 
@@ -86,7 +86,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
             result = _answer(question, context, llm, retriever, settings.rag_min_score)
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
-    result.answer = apply_nyang(korean_amounts(result.answer))
+    result.answer = CITATION.sub('', korean_amounts(result.answer))
     result.remaining_today = remaining
     answered_at = state.now_utc().isoformat()
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,

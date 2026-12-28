@@ -1,5 +1,5 @@
 // SCR-06 관심 종목 관리 (screen_spec 10절, F-02)
-// - 하단 탭 [관심 종목]. 로그인 사용자만
+// - 주요 메뉴 [관심 종목]. 로그인 사용자만
 // - E01 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
 // - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), [대장주 비교](SCR-07, 데이터 부족 종목은 비활성), [삭제], "N / 30종목"
 // - E04 개인정보 안내
@@ -190,20 +190,22 @@ function WatchlistBody() {
   const registered = new Set(items.map((s) => s.code))
 
   return (
-    <>
-      <StockSearch
-        inputRef={inputRef}
-        registered={registered}
-        full={items.length >= WATCHLIST_LIMIT}
-        onPick={add}
-      />
-      {message && (
-        <p className="notice warn small" role="alert">
-          {message}
-        </p>
-      )}
+    <div className="watch-layout">
+      <div className="watch-side">
+        <StockSearch
+          inputRef={inputRef}
+          registered={registered}
+          full={items.length >= WATCHLIST_LIMIT}
+          onPick={add}
+        />
+        {message && (
+          <p className="notice warn small" role="alert">
+            {message}
+          </p>
+        )}
+      </div>
 
-      <section aria-labelledby="watch-list-title">
+      <section className="watch-main" aria-labelledby="watch-list-title">
         <div className="row-between">
           <h2 id="watch-list-title" className="section-title">
             등록한 종목
@@ -230,9 +232,9 @@ function WatchlistBody() {
         )}
       </section>
 
-      <p className="small muted">관심 종목은 대장주 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량·금액은 받지 않아요</p>
+      <p className="small muted watch-note">관심 종목은 대장주 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량·금액은 받지 않아요</p>
       {opinion && <AnalystStockModal stock={opinion} onClose={() => setOpinion(null)} />}
-    </>
+    </div>
   )
 }
 

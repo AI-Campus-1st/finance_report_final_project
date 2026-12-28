@@ -50,7 +50,7 @@ def glossary_answer(rows: list[dict]) -> str:
     explanations = list(dict.fromkeys(r['explanation'] for r in rows))
     if len(explanations) == 1:
         exp = explanations[0]
-        return f"{topic} '{exp}'{_josa(exp, '이라는', '라는', '(이)라는')} 뜻이다."
+        return f"{topic} '{exp}'{_josa(exp, '이라는', '라는', '(이)라는')} 뜻이에요."
     lines = [f'- {r["category"]}: {r["explanation"]}' for r in rows]
     return f'{topic} 분류에 따라 뜻이 다르다.\n' + '\n'.join(lines)
 

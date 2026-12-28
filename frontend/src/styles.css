@@ -125,26 +125,24 @@ input {
 input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color: var(--primary); }
 
-/* SCR-00 공통 레이아웃: 모바일 우선, 넓은 화면은 본문·탭 바 최대 폭 제한 */
-.shell { --shell-max: 720px; --tabbar-h: 68px; max-width: var(--shell-max); margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; }
-.shell-tabs { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+/* SCR-00 공통 레이아웃: 데스크톱 기준. 767px 이하는 파일 맨 아래 "모바일" 구역에서 덮어씀
+   - --gutter: 본문 최대 폭(--page-max) 바깥의 좌우 여백. 헤더·본문·푸터가 같은 값을 써서 좌우 끝이 맞음 */
+.shell { --page-max: 1200px; --gutter: max(32px, calc((100% - var(--page-max)) / 2)); min-height: 100dvh; display: flex; flex-direction: column; }
 .header {
   position: sticky;
   top: 0;
   z-index: 20;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  min-height: 56px;
-  padding: 6px var(--space-md);
-  padding-top: calc(6px + env(safe-area-inset-top));
+  gap: var(--space-xl);
+  min-height: 64px;
+  padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px;
   background: var(--canvas);
   border-bottom: 1px solid var(--hairline);
 }
 .header-right { display: flex; align-items: center; gap: var(--space-xs); margin-left: auto; }
 .brand { display: flex; align-items: center; gap: var(--space-xs); font-size: 1.125rem; font-weight: 700; white-space: nowrap; color: var(--ink); text-decoration: none; }
-/* 아주 좁은 화면(360px 미만): 헤더 버튼 자리가 모자라 서비스명 글자를 숨기고 냥이 그림만 표시 (화면 낭독기는 그대로 읽음) */
+/* 아주 좁은 화면(360px 미만): 헤더 버튼 자리가 모자라 서비스명 글자를 숨기고 로고만 표시 (화면 낭독기는 그대로 읽음) */
 @media (max-width: 359px) {
   .brand strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
@@ -154,16 +152,15 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   justify-content: space-between;
   gap: var(--space-xs);
   flex-wrap: wrap;
-  margin: var(--space-sm) var(--space-md) 0;
+  margin: var(--space-lg) var(--gutter) 0;
   padding: var(--space-sm) var(--space-md);
   font-size: 0.9375rem;
   background: var(--block-cream);
   border-radius: var(--radius-md);
 }
 .login-link { font-weight: 700; }
-.content { flex: 1; padding: var(--space-lg) var(--space-md); }
-.footer { padding: var(--space-md) var(--space-md) var(--space-lg); border-top: 1px solid var(--hairline-soft); }
-.shell-tabs .footer { padding-right: 84px; } /* 오른쪽은 챗봇 버튼과 겹치지 않게 비움 */
+.content { flex: 1; padding: var(--space-xl) var(--gutter) var(--space-xxl); }
+.footer { padding: var(--space-md) max(96px, var(--gutter)) var(--space-lg) var(--gutter); border-top: 1px solid var(--hairline-soft); } /* 오른쪽은 챗봇 버튼과 겹치지 않게 비움 */
 .footer p { margin: 4px 0; }
 .nowrap { white-space: nowrap; }
 .data-as-of.stale { font-weight: 600; opacity: 1; } /* UI-STALE: 기준일 강조 */
@@ -176,41 +173,21 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   font-weight: 600;
 }
 
-/* SCR-00-E04 하단 탭: 선택된 탭은 검정 알약 면 */
-.tabbar {
-  position: fixed;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  width: 100%;
-  max-width: var(--shell-max);
-  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
-  padding: 6px var(--space-xs) env(safe-area-inset-bottom);
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  background: var(--canvas);
-  border-top: 1px solid var(--hairline);
-}
-.tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 0.75rem; font-weight: 500; color: var(--ink); text-decoration: none; }
-.tab-icon { position: relative; display: grid; place-items: center; width: 56px; height: 32px; border-radius: var(--radius-pill); transition: background-color 0.15s ease; }
-.tab[aria-current='page'] { font-weight: 700; }
-.tab[aria-current='page'] .tab-icon { background: var(--primary); color: var(--on-primary); }
-/* [홈]: 가운데 탭. 검은 원에 흰 아이콘(다른 탭과 색 반전)으로 크게, 탭 바 위로 조금 나오게 표시
-   - 원 높이 56px + 아래 여백 4px에서 28px을 위로 올려 자리는 다른 탭 아이콘(32px)과 같게 차지하므로 글자 높이가 맞음
-   - 지금 보는 탭이면 흰 틈을 두고 검은 테두리를 한 겹 더 표시 */
-.tab-home .tab-icon { height: 56px; margin: -28px 0 4px; border-radius: 50%; background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 4px var(--canvas); }
-.tab-home .tab-icon svg { width: 30px; height: 30px; }
-.tab-home:hover .tab-icon { background: #222222; }
-.tab-home[aria-current='page'] .tab-icon { box-shadow: 0 0 0 3px var(--canvas), 0 0 0 5px var(--primary); }
-.tab-lock { position: absolute; right: 6px; bottom: -2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
+/* SCR-00-E04 주요 메뉴: 데스크톱은 헤더 안 가로 메뉴, 모바일은 화면 아래 탭. 선택된 메뉴는 검정 알약 면 */
+.tabbar { display: flex; gap: var(--space-xxs); }
+.tab { display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: 8px 18px; border-radius: var(--radius-pill); font-size: 0.9375rem; font-weight: 600; color: var(--ink); text-decoration: none; white-space: nowrap; transition: background-color 0.15s ease; }
+.tab:hover { background: var(--surface-soft); }
+.tab[aria-current='page'] { background: var(--primary); color: var(--on-primary); }
+.tab-icon { position: relative; display: grid; place-items: center; }
+.tab-icon > svg { width: 20px; height: 20px; }
+.tab-lock { position: absolute; right: -6px; bottom: -5px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
 
-/* SCR-00-E07 플로팅 챗봇 버튼 (하단 탭 바로 위 오른쪽, 원형) */
+/* SCR-00-E07 플로팅 챗봇 버튼 (화면 오른쪽 아래, 원형) */
 .chat-fab {
   position: fixed;
   z-index: 30;
-  right: max(16px, calc((100vw - var(--shell-max)) / 2 + 16px));
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  right: var(--space-lg);
+  bottom: calc(var(--space-lg) + env(safe-area-inset-bottom));
   width: 56px;
   height: 56px;
   padding: 0;
@@ -221,16 +198,15 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   box-shadow: var(--elev-2);
 }
 .chat-fab:hover { background: #222222; }
-.shell-tabs .chat-fab { bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); }
 .chat-fab[hidden] { display: none; }
 .chat-fab-lock { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
-/* CMP-01-E02 챗봇 창: 처음에는 헤더 아래부터 화면 맨 아래까지. 열려 있는 동안 버튼은 숨기고 하단 탭은 창이 덮음
+/* CMP-01-E02 챗봇 창: 처음에는 헤더 아래부터 화면 맨 아래까지. 열려 있는 동안 버튼은 숨김
    - 드래그한 크기는 --chat-w, --chat-h로 받음 (usePanelResize.js). 오른쪽 아래가 고정이라 왼쪽·위로 커짐
    - 최소 크기는 머리글(제목과 [닫기])이 모두 보이는 크기, 최대 크기는 화면 안. 어떤 크기에서도 머리글이 화면 밖으로 나가지 않음 */
 .chat-panel {
   position: fixed;
   z-index: 30;
-  --chat-right: max(16px, calc((100vw - var(--shell-max)) / 2 + 16px));
+  --chat-right: var(--space-lg);
   right: var(--chat-right);
   bottom: 0;
   width: var(--chat-w, 480px);
@@ -285,8 +261,8 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .chat-lock {
   position: fixed;
   z-index: 30;
-  right: max(16px, calc((100vw - var(--shell-max)) / 2 + 16px));
-  bottom: calc(84px + env(safe-area-inset-bottom));
+  right: var(--space-lg);
+  bottom: calc(92px + env(safe-area-inset-bottom));
   display: grid;
   gap: var(--space-xs);
   padding: var(--space-sm) var(--space-md);
@@ -296,17 +272,10 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   box-shadow: var(--elev-3);
 }
 .chat-lock p { margin: 0; }
-.shell-tabs .chat-lock { bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); }
-/* 좁은 화면: 챗봇 창을 전체 화면 시트로. 폭은 고정이고 높이만 조절 */
-@media (max-width: 760px) {
-  .chat-panel { z-index: 40; right: 0; width: 100%; max-width: none; height: var(--chat-h, 100dvh); border: none; border-radius: 0; }
-  .chat-panel.is-resized { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-  .chat-resize-x, .chat-resize-xy { display: none; }
-}
 
 /* 페이지 공통 */
-.page { display: grid; gap: var(--space-md); }
-.page-title { margin: 0; font-size: 1.625rem; font-weight: 700; line-height: 1.3; }
+.page { display: grid; gap: var(--space-lg); }
+.page-title { margin: 0; font-size: 2rem; font-weight: 700; line-height: 1.3; }
 
 /* 카드: 흰 면 + 헤어라인 + 24px 모서리 (그림자 없음) */
 .panel { display: grid; gap: var(--space-xs); padding: var(--space-lg); background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius-lg); }
@@ -390,7 +359,8 @@ button.danger { background: var(--block-coral); border-color: var(--block-coral)
 button.danger:hover { background: #ebb8a2; }
 .account-head { display: flex; align-items: center; gap: var(--space-sm); }
 .account-head p { margin: 0; }
-.account-head img { border-radius: 50%; background: var(--surface-soft); }
+.account-head .state-icon { flex: none; }
+.account-page { width: 100%; max-width: 640px; margin: 0 auto; }
 .account-menu { display: grid; gap: var(--space-xs); }
 .account-menu button { justify-content: flex-start; }
 .modal { max-height: calc(100dvh - 2 * var(--space-md)); overflow-y: auto; }
@@ -416,20 +386,23 @@ button.danger:hover { background: #ebb8a2; }
 .summary dt { flex: none; width: 88px; font-weight: 600; }
 .summary dd { margin: 0; }
 
-/* 토스트: 하단 탭 바로 위 가운데(위로 나온 [홈] 버튼과 겹치지 않는 높이), 검정 알약 */
-.toast-area { position: fixed; left: 0; right: 0; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 60; display: flex; justify-content: center; pointer-events: none; padding: 0 var(--space-md); }
+/* 토스트: 화면 아래 가운데, 검정 알약 */
+.toast-area { position: fixed; left: 0; right: 0; bottom: calc(var(--space-xl) + env(safe-area-inset-bottom)); z-index: 60; display: flex; justify-content: center; pointer-events: none; padding: 0 var(--space-md); }
 .toast { margin: 0; padding: 12px 20px; max-width: 420px; border-radius: var(--radius-pill); background: var(--primary); color: var(--on-primary); font-weight: 600; box-shadow: var(--elev-2); animation: toast-in 0.2s ease-out; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
 /* 애널리스트 탭 (F-54) */
 .sector-list, .opinion-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+.sector-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--space-md); }
+.sector-list > li { align-content: start; }
 .summary-line { margin: 0; }
 .opinion-list { gap: var(--space-xxs); padding-top: var(--space-xs); border-top: 1px solid var(--hairline-soft); }
 
 .small-button { min-height: 36px; padding: 6px 14px; font-size: 0.875rem; }
 
 /* POP-10 애널리스트 의견: 5단계 막대그래프 */
+.analyst-modal { width: min(520px, 100%); }
 .analyst-modal .opinion-list { margin: var(--space-sm) 0; }
 .opinion-bars { list-style: none; margin: var(--space-sm) 0; padding: var(--space-sm) var(--space-xs) 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-xs); border-bottom: 1px solid var(--hairline); }
 .bar-item { display: grid; justify-items: center; gap: var(--space-xxs); }
@@ -440,7 +413,14 @@ button.danger:hover { background: #ebb8a2; }
 
 .tag-retry { background: var(--block-cream); }
 
-/* SCR-06 관심 종목 관리 */
+/* SCR-06 관심 종목 관리: 왼쪽에 검색과 안내, 오른쪽에 등록한 종목 */
+.watch-layout { display: grid; grid-template: 'side main' auto 'note main' 1fr / 320px minmax(0, 1fr); gap: var(--space-md) var(--space-xl); }
+.watch-side { grid-area: side; display: grid; align-content: start; gap: var(--space-sm); }
+.watch-main { grid-area: main; min-width: 0; }
+.watch-main .section-title { margin-top: 0; }
+.watch-main .row-between { margin-bottom: var(--space-sm); }
+.watch-note { grid-area: note; margin: 0; }
+.watch-side .notice { margin: 0; }
 .stock-search { display: grid; gap: 4px; }
 .stock-search p { margin: 0; }
 .stock-results { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hairline); border-radius: var(--radius-md); overflow: hidden; }
@@ -466,7 +446,10 @@ button.danger:hover { background: #ebb8a2; }
 .term-tip-term:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .term-tip-body { position: absolute; z-index: 20; left: 0; top: calc(100% + 6px); width: max-content; max-width: min(260px, 80vw); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-md); background: var(--block-navy); color: var(--on-primary); font-size: 0.8125rem; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; word-break: keep-all; box-shadow: var(--elev-2); }
 
-/* SCR-07 업종 대장주 비교 */
+/* SCR-07 업종 대장주 비교: 왼쪽에 차트, 오른쪽에 비교 표 */
+.peers-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--space-lg) var(--space-xl); }
+.peers-grid > section { min-width: 0; }
+.peers-grid .section-title { margin-top: 0; }
 .peers-header { display: grid; gap: 2px; }
 .peers-header p { margin: 0; }
 .peers-summary { margin: var(--space-xs) 0 0; font-size: 1.0625rem; line-height: 1.5; word-break: keep-all; }
@@ -476,7 +459,7 @@ button.danger:hover { background: #ebb8a2; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px var(--space-md); margin: 0; padding: 0; list-style: none; }
 .chart-legend li, .chart-tooltip li { display: flex; align-items: center; gap: 6px; }
 .legend-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
-.chart-box { width: 100%; min-width: 0; }
+.chart-box { width: 100%; min-width: 0; height: 380px; }
 .chart-tooltip { padding: var(--space-xs) var(--space-sm); background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius-md); box-shadow: var(--elev-2); }
 .chart-tooltip p, .chart-tooltip ul { margin: 0; padding: 0; list-style: none; }
 .chart-tooltip strong { margin-left: auto; padding-left: var(--space-xs); }
@@ -489,13 +472,14 @@ button.danger:hover { background: #ebb8a2; }
 .peers-table tr.is-stock th, .peers-table tr.is-stock td { font-weight: 700; }
 .peers-table tr.is-average th, .peers-table tr.is-average td { background: var(--surface-soft); }
 
-/* 오늘의 뉴스 (SCR-14, POP-13) */
+/* 오늘의 뉴스 (SCR-14, POP-13): 카드가 2개면 나란히, 1개면 전체 폭 */
+.home-page { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
 button.news-card { width: 100%; min-height: 0; text-align: left; justify-content: stretch; justify-items: stretch; align-items: start; font-weight: 400; } /* 기본 버튼 모양(가운데 정렬, 굵은 글씨) 대신 카드 모양 */
 button.news-card:hover { background: var(--surface-soft); }
 button.news-card.block-lime:hover { background: var(--block-lime); filter: brightness(0.97); }
 button.news-card.block-lilac:hover { background: var(--block-lilac); filter: brightness(0.97); }
 .news-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm); }
-.news-headline { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } /* 헤드라인은 1줄 */
+.news-headline { display: block; word-break: keep-all; }
 .news-summary { display: grid; gap: 2px; }
 .news-summary p { margin: 0; }
 /* 카드는 버튼이라 줄 높이가 1.2로 좁음. 용어 점선이 아래 줄 글자와 겹치지 않게 줄 높이와 문장 사이 간격을 넓힘 */
@@ -503,6 +487,7 @@ button.news-card .news-summary { gap: 4px; line-height: 1.5; }
 /* 요약 줄마다 앞에 점. 줄이 넘어가도 둘째 줄이 점 아래가 아니라 글자 시작에 맞도록 왼쪽 여백을 두고 점은 그 여백에 배치 */
 .news-summary > * { position: relative; padding-left: 1em; }
 .news-summary > *::before { content: '\2022'; position: absolute; left: 0.2em; }
+.news-modal { width: min(720px, 100%); }
 /* 상세 팝업: 헤드라인과 요약, 요약과 심화 내용 사이 간격 */
 .news-modal .panel-title { margin: var(--space-xs) 0 var(--space-md); }
 .news-modal .news-summary { margin-bottom: var(--space-md); }
@@ -511,4 +496,67 @@ button.news-card .news-summary { gap: 4px; line-height: 1.5; }
 .news-sources a { word-break: break-all; }
 
 /* 관심 업종 선택 (POP-12) */
+.sector-modal { width: min(640px, 100%); }
 .sector-chips { max-height: 50vh; overflow-y: auto; }
+
+/* =========================================================
+   좁은 데스크톱·태블릿 (1099px 이하): 2단 화면을 1단으로
+   ========================================================= */
+@media (max-width: 1099px) {
+  .watch-layout { grid-template: 'side' 'main' 'note' / minmax(0, 1fr); }
+  .peers-grid { grid-template-columns: minmax(0, 1fr); }
+  .chart-box { height: 320px; }
+}
+
+/* =========================================================
+   모바일 (767px 이하): 하단 탭, 1단 배치, 전체 화면 챗봇
+   ========================================================= */
+@media (max-width: 767px) {
+  .shell { --tabbar-h: 68px; --gutter: var(--space-md); padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .header { min-height: 56px; padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+  .login-bar { margin-top: var(--space-sm); }
+  .content { padding-block: var(--space-lg); }
+  .page { gap: var(--space-md); }
+  .page-title { font-size: 1.625rem; }
+  .sector-list { gap: var(--space-xs); }
+  .chart-box { height: 240px; }
+  .news-headline { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } /* 헤드라인은 1줄 */
+
+  /* 하단 탭: 화면 아래에 고정. [홈]은 가운데에 검은 원으로 크게, 탭 바 위로 조금 나오게 표시
+     - 원 높이 56px + 아래 여백 4px에서 28px을 위로 올려 자리는 다른 탭 아이콘(32px)과 같게 차지하므로 글자 높이가 맞음
+     - 지금 보는 탭이면 흰 틈을 두고 검은 테두리를 한 겹 더 표시 */
+  .tabbar {
+    position: fixed;
+    inset: auto 0 0;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding: 6px var(--space-xs) env(safe-area-inset-bottom);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0;
+    background: var(--canvas);
+    border-top: 1px solid var(--hairline);
+  }
+  .tab { flex-direction: column; justify-content: center; gap: 2px; min-height: 0; padding: 0; border-radius: 0; font-size: 0.75rem; font-weight: 500; }
+  .tab:hover { background: none; }
+  .tab[aria-current='page'] { background: none; color: var(--ink); font-weight: 700; }
+  .tab-icon { width: 56px; height: 32px; border-radius: var(--radius-pill); transition: background-color 0.15s ease; }
+  .tab-icon > svg { width: 24px; height: 24px; }
+  .tab[aria-current='page'] .tab-icon { background: var(--primary); color: var(--on-primary); }
+  .tab-lock { right: 6px; bottom: -2px; }
+  .tab:first-child { order: 1; } /* 메뉴 순서는 홈이 처음이지만 하단 탭에서는 가운데 */
+  .tab:last-child { order: 2; }
+  .tab-home .tab-icon { height: 56px; width: 56px; margin: -28px 0 4px; border-radius: 50%; background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 4px var(--canvas); }
+  .tab-home .tab-icon > svg { width: 30px; height: 30px; }
+  .tab-home:hover .tab-icon { background: #222222; }
+  .tab-home[aria-current='page'] .tab-icon { box-shadow: 0 0 0 3px var(--canvas), 0 0 0 5px var(--primary); }
+
+  /* 챗봇: 버튼은 하단 탭 위, 창은 전체 화면 시트. 폭은 고정이고 높이만 조절 */
+  .chat-fab { right: var(--space-md); bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); }
+  .chat-lock { right: var(--space-md); bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); }
+  .chat-panel { z-index: 40; right: 0; width: 100%; max-width: none; height: var(--chat-h, 100dvh); border: none; border-radius: 0; }
+  .chat-panel.is-resized { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .chat-resize-x, .chat-resize-xy { display: none; }
+
+  /* 토스트: 위로 나온 [홈] 버튼과 겹치지 않는 높이 */
+  .toast-area { bottom: calc(96px + env(safe-area-inset-bottom)); }
+}

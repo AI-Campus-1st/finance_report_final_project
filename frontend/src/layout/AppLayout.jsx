@@ -1,12 +1,14 @@
 // SCR-00 공통 레이아웃
-// - 헤더(서비스명, 계정 설정 톱니바퀴 버튼), 로그인 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼, 하단 탭
+// - 헤더(서비스명, 주요 메뉴, 계정 설정 톱니바퀴 버튼), 로그인 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
+// - 데스크톱 기준 배치. 767px 이하에서는 주요 메뉴가 하단 탭으로 바뀜 (styles.css 맨 아래)
 // - 오프라인이면 헤더·탭은 유지하고 본문에 UI-OFFLINE 안내
 // - 새 비밀번호 설정(POP-08)이 필요하면 계정 화면으로 이동 (다른 API가 403 PASSWORD_CHANGE_REQUIRED라 다른 화면은 쓸 수 없음)
 // - 관심 업종을 고르지 않은 회원은 닫기 없는 POP-12를 화면 위에 표시 (가입·로그인 직후)
 //   - 계정 화면에서는 표시하지 않음: 로그인·가입 직후 홈 탭으로 이동한 뒤 표시
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
-import { IconSettings } from '../components/icons.jsx'
+import { APP_NAME } from '../brand.js'
+import { IconSettings, Logo } from '../components/icons.jsx'
 import { Offline } from '../components/StatusView.jsx'
 import useDataStatus from '../hooks/useDataStatus.js'
 import useOnline from '../hooks/useOnline.js'
@@ -25,12 +27,13 @@ export default function AppLayout() {
   if (mustChangePassword && location.pathname !== '/account') return <Navigate to="/account" replace />
 
   return (
-    <div className="shell shell-tabs">
+    <div className="shell">
       <header className="header">
         <Link to="/home" className="brand">
-          <img src="/icons/mascot_face.webp" alt="" width="32" height="32" />
-          <strong>스톡냥이</strong>
+          <Logo />
+          <strong>{APP_NAME}</strong>
         </Link>
+        <TabBar />
         <div className="header-right">
           <Link to="/account" className="icon-button account-button" aria-label="계정 설정">
             <IconSettings />
@@ -64,7 +67,6 @@ export default function AppLayout() {
       {sectorRequired && location.pathname !== '/account' && <SectorPickModal onDone={sectorChosen} />}
 
       <ChatbotButton />
-      <TabBar />
     </div>
   )
 }
