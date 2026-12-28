@@ -31,7 +31,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title='스톡냥이 API', lifespan=lifespan)
+app = FastAPI(title='산업·종목 분석 리포트 API', lifespan=lifespan)
 register_error_handlers(app)
 register_origin_check(app)
 app.include_router(accounts_router)

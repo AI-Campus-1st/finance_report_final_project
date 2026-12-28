@@ -24,7 +24,7 @@ TABLE_LINE_CHARS = 120   # 항목 표에 넣는 줄 최대 길이 (긴 정관·�
 MIN_TABLE_LINES = 3      # 번호 항목 줄이 이보다 적으면 항목 표 문서를 만들지 않음
 ATTACHMENT_SOURCES = {'krx'}  # 첨부 추출 텍스트를 RAG 문서에 넣는 보도자료 출처
 
-GLOSSARY_PUBLISHER = '스톡냥이 용어 사전'
+GLOSSARY_PUBLISHER = '용어 사전'
 DART_URL = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}'
 
 

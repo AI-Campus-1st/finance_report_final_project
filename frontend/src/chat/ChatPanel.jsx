@@ -1,5 +1,5 @@
 // CMP-01 챗봇 창 (screen_spec 15절)
-// - E02 머리글(마스코트, "냥이에게 질문하기", [닫기])과 안내, E03 검색 범위 안내
+// - E02 머리글("챗봇에게 질문하기", [닫기])과 안내, E03 검색 범위 안내
 //   크기 조절: 머리글을 위아래로 끌면 높이, 왼쪽 가장자리를 끌면 폭, 왼쪽 위 모서리를 끌면 둘 다. 머리글은 항상 보임
 // - E04 추천 질문: 대화가 비어 있을 때만
 // - E06 대화 영역: 질문 → 답변(ChatAnswer). 처음 열 때 GET /api/chat/history로 이전 대화 복원
@@ -9,7 +9,7 @@
 // - 창을 닫아도 대화를 유지하도록 ChatbotButton이 이 컴포넌트를 지우지 않고 숨김(hidden)
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { IconClose } from '../components/icons.jsx'
+import { IconChat, IconClose } from '../components/icons.jsx'
 import usePanelResize from '../hooks/usePanelResize.js'
 import ChatAnswer from './ChatAnswer.jsx'
 
@@ -116,7 +116,7 @@ export default function ChatPanel({ open, onClose }) {
       className={`chat-panel${size.h !== null ? ' is-resized' : ''}`}
       style={sizeVars}
       role="dialog"
-      aria-label="냥이에게 질문하기"
+      aria-label="챗봇에게 질문하기"
       hidden={!open}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
@@ -130,8 +130,8 @@ export default function ChatPanel({ open, onClose }) {
           tabIndex={0}
           onKeyDown={(e) => resizeByKey(e, { ArrowUp: [0, KEY_STEP], ArrowDown: [0, -KEY_STEP] })}
         />
-        <img src="/icons/mascot_face.webp" alt="" width="32" height="32" draggable={false} />
-        <strong>냥이에게 질문하기</strong>
+        <IconChat />
+        <strong>챗봇에게 질문하기</strong>
         <button type="button" className="icon-button" onClick={onClose} aria-label="챗봇 닫기">
           <IconClose />
         </button>
@@ -167,7 +167,7 @@ export default function ChatPanel({ open, onClose }) {
           <div key={m.id} className="chat-turn">
             <p className="chat-bubble chat-bubble-question">{m.web ? `일반 정보 찾아보기: ${m.question}` : m.question}</p>
             {m.status === 'pending' && (
-              <p className="muted small">{m.web ? '냥이가 웹에서 찾고 있어요' : '냥이가 자료를 찾고 있어요'}</p>
+              <p className="muted small">{m.web ? '웹에서 찾고 있어요' : '자료를 찾고 있어요'}</p>
             )}
             {m.status === 'done' && (
               <ChatAnswer

@@ -1,4 +1,4 @@
-// 하단 탭·버튼 아이콘 (선 아이콘, 글자색을 따라감)
+// 메뉴·버튼 아이콘 (선 아이콘, 글자색을 따라감)
 const base = {
   width: 24,
   height: 24,
@@ -9,6 +9,29 @@ const base = {
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
   'aria-hidden': true,
+}
+
+// 서비스 로고: 검은 둥근 사각형 + 흰 막대 3개 (앱 아이콘 public/icons/*.png와 같은 모양)
+export function Logo({ size = 32 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="var(--primary)" />
+      <g fill="var(--on-primary)">
+        <rect x="8" y="14" width="4" height="10" rx="1" />
+        <rect x="14" y="8" width="4" height="16" rx="1" />
+        <rect x="20" y="11" width="4" height="13" rx="1" />
+      </g>
+    </svg>
+  )
+}
+
+export function IconUser(props) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+    </svg>
+  )
 }
 
 export function IconHome(props) {

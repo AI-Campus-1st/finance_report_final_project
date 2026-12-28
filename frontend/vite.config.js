@@ -6,16 +6,17 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { APP_NAME } from './src/brand.js'
 
 export default defineConfig({
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/apple-touch-icon.png', 'icons/mascot_face.webp', 'mascot/mascot_full.webp'],
+      includeAssets: ['icons/apple-touch-icon.png'],
       manifest: {
-        name: '스톡냥이',
-        short_name: '스톡냥이',
+        name: APP_NAME,
+        short_name: APP_NAME,
         description: '공시·주가·뉴스를 연결한 산업·종목 분석 리포트',
         lang: 'ko',
         start_url: '/home',
