@@ -39,7 +39,7 @@ def test_load_done_rechecks_no_data_in_recent_year(tmp_path):
         {'corp_code': 'C', 'bsns_year': 2020, 'status': '013'},  # 지난 연도 데이터 없음 → 완료
         {'corp_code': 'D', 'bsns_year': 2025, 'status': 'skipped_no_report'},
     ])
-    assert full.load_done(path, recheck_years=(2025,)) == {('B', 2025), ('C', 2020)}
+    assert full.load_done(path, {(2025, '11011')}) == {('B', 2025, '11011'), ('C', 2020, '11011')}
     assert len(full.load_done(path)) == 4
 
 
@@ -48,7 +48,55 @@ def test_load_done_keeps_later_success(tmp_path):
         {'corp_code': 'A', 'bsns_year': 2025, 'status': 'skipped_no_report'},
         {'corp_code': 'A', 'bsns_year': 2025, 'status': '000'},  # 다시 확인해서 받은 경우
     ])
-    assert full.load_done(path, recheck_years=(2025,)) == {('A', 2025)}
+    assert full.load_done(path, {(2025, '11011')}) == {('A', 2025, '11011')}
+
+
+def test_target_quarters_only_after_period_end():
+    def quarters(*ymd):
+        return full.target_quarters(datetime(*ymd, tzinfo=full.KST))
+    assert quarters(2026, 3, 31) == []
+    assert quarters(2026, 7, 1) == [(2026, '11012'), (2026, '11013')]
+    assert quarters(2027, 4, 1) == [(2027, '11013'), (2026, '11014'), (2026, '11012'), (2026, '11013')]
+
+
+class FakeCaller:
+    '''응답을 정해 둔 호출기. responses: (endpoint, 보고서 종류, fs_div) -> status (없으면 000)'''
+
+    responses = {}
+    calls = []
+
+    def __init__(self, max_calls=None):
+        self.counts = {}
+
+    def call(self, endpoint, **params):
+        key = (endpoint, params['reprt_code'], params.get('fs_div'))
+        self.calls.append((params['corp_code'], params['bsns_year'], *key))
+        return {'status': self.responses.get(key, '000'), 'list': []}
+
+
+def test_quarterly_collection_resumes_and_keeps_annual(tmp_path, monkeypatch):
+    '''사업보고서를 받은 회사도 분기 자료를 받고, 다시 실행하면 받은 자료는 건너뛰고 없던 자료만 다시 확인'''
+    old = [{'corp_code': 'A', 'bsns_year': year, 'status': '000'} for year in range(2015, 2026)]  # reprt_code 없는 예전 기록
+    monkeypatch.setattr(full, 'OUT_DIR', tmp_path)
+    monkeypatch.setattr(full, 'AUDIT_PATH', write_jsonl(tmp_path / 'audit.jsonl', old))
+    monkeypatch.setattr(full, 'FS_PATH', write_jsonl(tmp_path / 'fs.jsonl', old))
+    monkeypatch.setattr(full, 'API_KEY', 'test')
+    monkeypatch.setattr(full, 'load_targets', lambda: [('A', '000001', '가')])
+    monkeypatch.setattr(full, 'target_years', lambda now=None: range(2015, 2026))
+    monkeypatch.setattr(full, 'target_quarters', lambda now=None: [(full.datetime.now(full.KST).year, c) for c in ('11012', '11013')])
+    monkeypatch.setattr(full, 'Caller', FakeCaller)
+    statement = 'fnlttSinglAcntAll'
+    FakeCaller.responses = {(statement, '11012', 'CFS'): '013', (statement, '11012', 'OFS'): '013'}
+    FakeCaller.calls = []
+    full.run()
+    assert [c[2:] for c in FakeCaller.calls] == [(statement, '11012', 'CFS'), (statement, '11012', 'OFS'), (statement, '11013', 'CFS')]
+
+    FakeCaller.responses, FakeCaller.calls = {}, []
+    full.run()
+    assert [c[2:] for c in FakeCaller.calls] == [(statement, '11012', 'CFS')]
+    FakeCaller.calls = []
+    full.run()
+    assert FakeCaller.calls == []
 
 
 def test_months_split_until_end():
