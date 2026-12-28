@@ -69,7 +69,7 @@ data/         수집 원본과 로그 (git 제외)
 5. 서버와 화면 실행 (터미널 2개). 접속 주소는 http://localhost:5173
 
    ```powershell
-   .venv\Scripts\python -m uvicorn app.main:app --app-dir backend --port 8000
+   .venv\Scripts\python -m uvicorn app.main:app --app-dir backend --env-file .env --port 8000
    ```
 
    ```powershell

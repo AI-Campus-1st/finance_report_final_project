@@ -1,11 +1,12 @@
 '''환경변수 기반 설정
 
-- 값은 `.env`(커밋 금지) 또는 실행 환경의 환경변수에서 읽음
+- 값은 실행 환경의 환경변수에서 읽음. `.env`(커밋 금지)는 로컬에서는 uvicorn `--env-file .env`, Docker에서는 compose `env_file`로 전달
 - DATABASE_URL이 없으면 POSTGRES_* 값으로 PostgreSQL 주소 구성
 '''
 
 import ipaddress
 import os
+import socket
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -26,13 +27,36 @@ class Settings:
     rag_min_score: float      # 근거로 인정하는 최소 코사인 유사도 (0~1)
 
 
+def _resolvable(host: str) -> bool:
+    try:
+        socket.gethostbyname(host)
+        return True
+    except OSError:
+        return False
+
+
+def _db_host() -> str:
+    '''접속할 DB 호스트 (migrations/env.py, pipeline/collect/load_raw.py와 같은 규칙)
+
+    - Compose 내부 이름 `db`를 로컬 PC에서 찾지 못하면 127.0.0.1
+    - `localhost`도 127.0.0.1. Windows에서 IPv6(::1)를 먼저 시도해 접속이 오래 멈추는 것을 막음
+    - 운영 환경(APP_ENV=production)은 바꾸지 않음. DB가 잠시 꺼져 이름을 못 찾은 결과가 설정에 남지 않도록
+    '''
+    host = os.getenv('POSTGRES_HOST') or 'db'
+    if os.getenv('APP_ENV', 'development') == 'production':
+        return host
+    if host == 'localhost' or (host == 'db' and not _resolvable(host)):
+        return '127.0.0.1'
+    return host
+
+
 def _database_url() -> str:
     url = os.getenv('DATABASE_URL')
     if url:
         return url
     user = os.getenv('POSTGRES_USER', '')
     password = os.getenv('POSTGRES_PASSWORD', '')
-    host = os.getenv('POSTGRES_HOST', 'db')
+    host = _db_host()
     port = os.getenv('POSTGRES_PORT', '5432')
     name = os.getenv('POSTGRES_DB', 'finance')
     return f'postgresql+psycopg://{user}:{password}@{host}:{port}/{name}'

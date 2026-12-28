@@ -1,12 +1,12 @@
-# PR과 main push마다 테스트와 화면 빌드 자동 실행
+# main·develop 대상 PR과 push마다 테스트와 화면 빌드 자동 실행
 # - DB·API 키 없이 동작하는 테스트만 있으므로 .env 없이 실행
 name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   push:
-    branches: [main]
+    branches: [main, develop]
 
 jobs:
   test:
