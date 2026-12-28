@@ -1,6 +1,6 @@
 '''FastAPI 진입점
 
-- 실행: backend 폴더에서 `uvicorn app.main:app --reload`
+- 실행: 저장소 루트에서 `python -m uvicorn app.main:app --app-dir backend --env-file .env --reload`
 '''
 
 from contextlib import asynccontextmanager
