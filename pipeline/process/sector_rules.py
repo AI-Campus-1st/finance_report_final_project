@@ -1,0 +1,351 @@
+'''산업군별 값 계산과 분석 규칙 7종 (기획안 3-3)
+
+- 리포트에 쓰는 숫자와 판단을 LLM이 아닌 코드로 계산. 24개 산업군(KRICS 중분류) 전체 대상
+- 산업군 값
+  - 1·3·6개월(20·60·120거래일) 수익률: 시작일 시가총액으로 가중한 평균, 같은 방식의 시장 전체 수익률과 차이, 종목 중앙값
+  - 사건 수: 종류별 최근 1개월 건수와 이전 12개월 월평균 (철회한 사건 제외)
+  - 대표 기업: 시가총액 상위 5개의 매출 성장률, 영업이익률, 부채비율 (사업보고서, 연결 우선)
+- 규칙: RULES의 이름과 아래 기준값. 판단(finding)마다 규칙, 계산 값(values), 근거 목록(evidence)을 함께 반환
+  - 산업 동반 움직임: 산업군 중앙값이 2% 이상 움직이고, 같은 방향으로 시장 중앙값보다 1%p 이상 더 움직임
+  - 종목 고유 움직임: 시가총액 상위 200개 종목이 10% 이상 움직이고 산업군 중앙값과 7%p 이상 차이
+  - 사건 집중: 사건 종류별 최근 1개월 건수가 3건 이상이고 이전 12개월 월평균의 2배 이상
+  - 재무 부담: 부채비율이 산업군 상위 25%이고 최근 6개월에 유상증자·전환사채 공시 있음. 금융은 부채비율이 원래 높아 제외
+  - 감사 위험: 감사의견이 한정·부적정·의견거절이거나 강조사항에 계속기업 불확실성 있음
+  - 의견과 흐름 비교: 최근 1개월 의견이 긍정인데 1개월 수익률이 시장보다 5%p 이상 낮음, 또는 반대
+    - 종목은 KOSPI·KOSDAQ 지수, 산업군은 시장 전체 수익률과 비교
+  - 실적 전환: 사업보고서의 영업이익이 전년과 부호가 바뀜
+- 하루 수익률: KRX 종가의 전 거래일 대비 변화율
+  - 하루 규칙은 거래정지 종목과 가격제한폭(30%)을 넘은 종목 제외
+  - 기간 수익률은 가격제한폭을 넘고 주식 수도 바뀐 날(분할·병합)에 종가 대신 시가총액 변화율 사용
+    - 새 주식이 상장된 날은 종가가 제한폭 안에서 움직이므로 종가 변화율 그대로 사용
+  - 보정한 뒤에도 하루라도 가격제한폭을 넘은 종목은 기간 수익률에서 제외 (무상증자 권리락은 새 주식이 나중에 상장되어 급락으로 잡힘)
+  - 한계: 가격제한폭 안의 권리락은 하락으로 잡힘. 없애려면 KRX 일별 시세의 등락률(기준가격 대비)을 raw_prices에 추가 필요
+- 재무·감사는 기준일까지 제출된 최근 사업연도 사업보고서만 사용
+- 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_rules.py [--base-date 2026-12-02]`
+  - 결과: `data/processed/sector_rules.json` (git 미포함)
+'''
+import argparse
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'process')]
+from sector_trend import WINDOWS  # noqa: E402
+
+OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
+RULE_VERSION = 'sector-rules-v1'
+RULES = {
+    'sector_move': '산업 동반 움직임', 'stock_move': '종목 고유 움직임', 'event_surge': '사건 집중',
+    'financial_burden': '재무 부담', 'audit_risk': '감사 위험', 'opinion_gap': '의견과 흐름 비교',
+    'earnings_turn': '실적 전환',
+}
+SECTOR_MOVE, SECTOR_GAP = 2, 1  # 산업군 중앙값(%), 시장과 차이(%p)
+STOCK_MOVE, STOCK_GAP, STOCK_LIMIT = 10, 7, 200  # 종목 등락률(%), 산업군과 차이(%p), 시가총액 순위
+SURGE_TIMES, SURGE_MIN = 2, 3
+BURDEN_QUANTILE, BURDEN_MONTHS = 0.75, 6
+FUNDING_TYPES = ('유상증자', '전환사채')
+NO_DEBT_RULE = {'금융'}
+BAD_AUDITS = {'한정', '부적정', '의견거절'}
+OPINION_GAP = 5  # 시장과 차이(%p)
+POSITIVE, NEGATIVE = {'바이', '비중확대'}, {'셀', '비중축소'}
+PRICE_LIMIT = 30.1  # 가격제한폭 30%. 정확히 30%인 날이 소수 오차로 빠지지 않도록 0.1 여유
+SHARES_CHANGE_MIN = 0.01
+LEADER_COUNT = 5
+
+# backend/app/peers.py의 계정 기준과 같은 값 (계정 id, 계정 이름, 재무제표 종류)
+ACCOUNTS = {
+    'liabilities': (['ifrs-full_Liabilities'], ['부채총계'], ['BS']),
+    'equity': (['ifrs-full_Equity'], ['자본총계'], ['BS']),
+    'revenue': (['ifrs-full_Revenue'], ['매출액', '수익(매출액)', '영업수익'], ['IS', 'CIS']),
+    'operating': (['dart_OperatingIncomeLoss', 'ifrs-full_ProfitLossFromOperatingActivities'],
+                  ['영업이익', '영업이익(손실)'], ['IS', 'CIS']),
+}
+# backend/app/interest.py와 같은 값 (pipeline 이미지에 backend가 없어 따로 둠. 같은지는 테스트로 확인)
+ANALYST_SECTOR_MAP = {
+    '방산': ['자본재'],
+    '반도체': ['반도체 및 디스플레이'],
+    '항공업': ['모빌리티 서비스'],
+    '화장품': ['필수소비재'],
+    '기초소재': ['소재', '기초 화학'],
+    '전기전자': ['IT 하드웨어'],
+    '통신장비': ['IT 하드웨어'],
+    '의료기기/디지털헬스': ['헬스케어 제품 및 서비스'],
+    '자동차/모빌리티': ['자동차 및 부품'],
+    '한국 태양광': ['에너지'],
+    'AI인프라': ['배터리 및 전기 장비'],
+}
+
+
+def fiscal_year(base_date):
+    '''기준일에 쓸 최근 사업연도. 사업보고서 제출 기한이 3월 말이라 4월부터 전년도 사용'''
+    return base_date.year - (1 if base_date.month >= 4 else 2)
+
+
+def load(conn, base_date=None):
+    '''계산에 필요한 표를 DB에서 읽음 (읽기 전용). base_date가 없으면 시세의 마지막 거래일'''
+    def frame(sql, *params):
+        cur = conn.execute(sql, params)
+        return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+
+    base_date = conn.execute("SELECT max(trade_date) FROM raw_prices WHERE source = 'krx' AND trade_date <= %s",
+                             (base_date or date.today(),)).fetchone()[0]
+    if base_date is None:
+        raise SystemExit('기준일 이전의 KRX 시세가 없음')
+    year = fiscal_year(base_date)
+    ids = [i for a in ACCOUNTS.values() for i in a[0]]
+    names = [n for a in ACCOUNTS.values() for n in a[1]]
+    return {
+        'base_date': base_date,
+        'sectors': frame('''
+            SELECT stock_code, stock_name, market, sector_name FROM stock_sectors WHERE base_date = (
+                SELECT coalesce(max(base_date) FILTER (WHERE base_date <= %s), min(base_date)) FROM stock_sectors)''', base_date),
+        'prices': frame('''
+            SELECT stock_code, trade_date, close::float8 AS close, volume, market_cap::float8 AS market_cap,
+                   listed_shares::float8 AS listed_shares
+            FROM raw_prices WHERE source = 'krx' AND trade_date BETWEEN %s::date - 220 AND %s''', base_date, base_date),
+        'index': frame('''
+            SELECT indicator_code, obs_date, value::float8 AS value FROM raw_indicators
+            WHERE indicator_code IN ('KS11', 'KQ11') AND obs_date BETWEEN %s::date - 220 AND %s''', base_date, base_date),
+        'events': frame('''
+            SELECT rcept_no, stock_code, event_type, event_date FROM events
+            WHERE event_date BETWEEN %s::date - INTERVAL '13 months' AND %s
+              AND (withdrawn_on IS NULL OR withdrawn_on > %s)''', base_date, base_date, base_date),
+        'disclosures': frame('''
+            SELECT rcept_no, stock_code, report_nm FROM raw_disclosures
+            WHERE rcept_dt <= %s AND rcept_dt >= (
+                SELECT max(trade_date) FROM raw_prices WHERE source = 'krx' AND trade_date < %s)
+            ORDER BY rcept_no''', base_date, base_date),
+        'opinions': frame('''
+            SELECT broker, post_id, published_at, target_type, stock_code, sector, opinion FROM raw_analyst_opinions
+            WHERE published_at > %s::date - INTERVAL '1 month' AND published_at <= %s
+            ORDER BY published_at, post_id''', base_date, base_date),
+        'financials': frame('''
+            SELECT c.stock_code, f.fs_div, f.sj_div, f.row_no, f.account_id, f.account_nm, f.rcept_no,
+                   f.thstrm_amount::float8 AS amount, f.frmtrm_amount::float8 AS previous
+            FROM raw_financials f JOIN raw_corp_codes c USING (corp_code)
+            WHERE c.stock_code IS NOT NULL AND f.reprt_code = '11011' AND f.bsns_year = %s
+              AND (f.account_id = ANY(%s) OR f.account_nm = ANY(%s)) AND left(f.rcept_no, 8) <= %s''',
+                            year, ids, names, f'{base_date:%Y%m%d}'),
+        'audits': frame('''
+            SELECT c.stock_code, a.opinion_group, a.emphasis, a.rcept_no
+            FROM raw_audit_opinions a JOIN raw_corp_codes c USING (corp_code)
+            WHERE c.stock_code IS NOT NULL AND a.bsns_year = %s AND (a.term = '당기' OR a.term IS NULL)
+              AND left(a.rcept_no, 8) <= %s ORDER BY a.row_no''', year, f'{base_date:%Y%m%d}'),
+    }
+
+
+def daily_returns(prices):
+    '''거래일 x 종목의 하루 수익률(%): (종가 변화율, 분할·병합일을 시가총액 변화율로 바꾼 값)'''
+    wide = prices.pivot(index='trade_date', columns='stock_code', values=['close', 'listed_shares']).sort_index().ffill()
+    close, shares = wide['close'], wide['listed_shares']
+    by_price = close / close.shift(1) - 1
+    share_change = shares / shares.shift(1)
+    by_cap = (1 + by_price) * share_change - 1
+    split = ((share_change - 1).abs() >= SHARES_CHANGE_MIN) & (by_price.abs() * 100 > PRICE_LIMIT)
+    return by_price * 100, by_price.mask(split, by_cap) * 100
+
+
+def period_return(returns, prices, days):
+    '''최근 days거래일 수익률(%)과 시작일 시가총액. 시작일과 기준일에 모두 시세가 있고 가격제한폭을 넘은 날이 없는 종목만'''
+    if len(returns) <= days:
+        return pd.DataFrame(columns=['change', 'weight'], dtype=float)
+    caps = prices[prices['trade_date'] == returns.index[-1 - days]].set_index('stock_code')['market_cap']
+    listed = prices.loc[prices['trade_date'] == returns.index[-1], 'stock_code']
+    window = returns.iloc[-days:]
+    change = ((1 + window / 100).prod() - 1)[~(window.abs() > PRICE_LIMIT).any()] * 100
+    return pd.DataFrame({'change': change, 'weight': caps}).loc[lambda f: f.index.isin(listed)].dropna()
+
+
+def weighted(frame):
+    return float(np.average(frame['change'], weights=frame['weight'])) if frame['weight'].sum() > 0 else None
+
+
+def pick_accounts(financials):
+    '''종목별 재무 계정 값. 연결재무제표가 있으면 연결, 없으면 별도'''
+    has_cfs = set(financials.loc[financials['fs_div'] == 'CFS', 'stock_code'])
+    rows = financials[(financials['fs_div'] == 'CFS') | ~financials['stock_code'].isin(has_cfs)]
+    rows = rows[rows['amount'].notna()].sort_values(['stock_code', 'sj_div', 'row_no'])
+    rows = rows.astype({'amount': float, 'previous': float})  # 자료가 없을 때도 숫자 열로 유지
+    out = pd.DataFrame(index=sorted(set(rows['stock_code'])))
+    for key, (ids, names, statements) in ACCOUNTS.items():
+        found = rows[(rows['account_id'].isin(ids) | rows['account_nm'].isin(names)) & rows['sj_div'].isin(statements)]
+        first = found.drop_duplicates('stock_code').set_index('stock_code')
+        out[key], out[f'{key}_previous'] = first['amount'], first['previous']
+    out['rcept_no'] = rows.groupby('stock_code')['rcept_no'].max()
+    # 자본이 0 이하(자본잠식)면 부채비율을 계산할 수 없어 가장 높은 값으로 처리
+    out['debt_ratio'] = (out['liabilities'] / out['equity'] * 100).mask((out['equity'] <= 0) & out['liabilities'].notna(), np.inf)
+    out['op_margin'] = out['operating'] / out['revenue'].replace(0, np.nan) * 100
+    out['revenue_growth'] = (out['revenue'] / out['revenue_previous'].replace(0, np.nan) - 1) * 100
+    return out
+
+
+def number(value, digits=2):
+    '''JSON에 넣을 숫자. 값이 없거나 무한대면 None'''
+    return None if value is None or not np.isfinite(value) else round(float(value), digits)
+
+
+def disclosure(rcept_no, title=None):
+    return {'type': 'disclosure', 'rcept_no': rcept_no, **({'title': title} if title else {})}
+
+
+def compute(data):
+    '''load() 결과로 산업군별 값과 판단 목록 계산'''
+    base = pd.Timestamp(data['base_date'])
+    stocks = data['sectors'].set_index('stock_code')
+    prices = data['prices'][data['prices']['stock_code'].isin(stocks.index)]
+    daily, returns = daily_returns(prices)
+    today = prices[prices['trade_date'] == data['base_date']].set_index('stock_code')
+    stocks['market_cap'] = today['market_cap']
+    stocks = stocks.sort_values('market_cap', ascending=False)
+    sector_of, name_of = stocks['sector_name'], stocks['stock_name']
+    rank = stocks['market_cap'].rank(ascending=False, method='first')
+    findings = {sector: [] for sector in sorted(set(sector_of))}
+
+    def add(rule, sector, values, evidence, stock_code=None):
+        stock = {} if stock_code is None else {'stock_code': stock_code, 'stock_name': name_of[stock_code]}
+        findings[sector].append({'rule': rule, 'rule_name': RULES[rule], **stock, 'values': values, 'evidence': evidence})
+
+    # 하루 움직임
+    day = daily.iloc[-1][today.index[today['volume'] > 0]]
+    day = day[day.abs() <= PRICE_LIMIT]
+    market_day = day.median()
+    sector_day = day.groupby(sector_of).median()
+    price_evidence = {'type': 'price', 'date': f'{base:%Y-%m-%d}', 'previous_date': f'{returns.index[-2]:%Y-%m-%d}'}
+    for sector, move in sector_day.items():
+        sign = np.sign(move)
+        if abs(move) >= SECTOR_MOVE and sign * (move - market_day) >= SECTOR_GAP:
+            members = day[sector_of.reindex(day.index) == sector]
+            same = members[members * sign >= SECTOR_MOVE]
+            top = [c for c in stocks.index if c in same.index][:LEADER_COUNT]
+            add('sector_move', sector,
+                {'sector_median': number(move), 'market_median': number(market_day),
+                 'same_direction': len(same), 'stock_count': len(members)},
+                [{**price_evidence, 'stock_code': c, 'stock_name': name_of[c], 'change': number(day[c])} for c in top])
+    filings = data['disclosures'].groupby('stock_code')
+    for code in [c for c in stocks.index if c in day.index and rank[c] <= STOCK_LIMIT]:
+        move, sector = day[code], sector_of[code]
+        if abs(move) >= STOCK_MOVE and abs(move - sector_day[sector]) >= STOCK_GAP:
+            filed = filings.get_group(code) if code in filings.groups else data['disclosures'].iloc[:0]
+            add('stock_move', sector, {'change': number(move), 'sector_median': number(sector_day[sector])},
+                [price_evidence, *(disclosure(r.rcept_no, r.report_nm) for r in filed.itertuples())], code)
+
+    # 기간 수익률
+    periods = {label: period_return(returns, prices, days) for label, days in WINDOWS.items()}
+    market = {'median_1d': number(market_day),
+              **{f'return_{k}': number(weighted(f)) for k, f in periods.items()}}
+
+    # 사건
+    events = data['events'].assign(sector=data['events']['stock_code'].map(sector_of)).dropna(subset=['sector'])
+    events['event_date'] = pd.to_datetime(events['event_date'])
+    month_ago = base - pd.DateOffset(months=1)
+    recent = events[events['event_date'] > month_ago]
+    before = events[(events['event_date'] <= month_ago) & (events['event_date'] > month_ago - pd.DateOffset(months=12))]
+    counts = {}
+    for (sector, kind), group in events.groupby(['sector', 'event_type']):
+        now = recent[recent.index.isin(group.index)].sort_values('rcept_no')
+        average = before.index.isin(group.index).sum() / 12
+        counts.setdefault(sector, {})[kind] = {'recent': len(now), 'monthly_average': number(average)}
+        if len(now) >= SURGE_MIN and len(now) >= SURGE_TIMES * average:
+            add('event_surge', sector, {'event_type': kind, 'recent': len(now), 'monthly_average': number(average)},
+                [{**disclosure(r.rcept_no), 'stock_code': r.stock_code, 'stock_name': name_of[r.stock_code]}
+                 for r in now.itertuples()])
+
+    # 재무와 감사
+    year = fiscal_year(data['base_date'])
+    accounts = pick_accounts(data['financials'][data['financials']['stock_code'].isin(stocks.index)])
+    debt = accounts['debt_ratio'].dropna()
+    debt_rank = debt.groupby(sector_of).rank(pct=True)
+    cutoff = debt.groupby(sector_of).quantile(BURDEN_QUANTILE, interpolation='lower')
+    funding = events[events['event_type'].isin(FUNDING_TYPES)
+                     & (events['event_date'] > base - pd.DateOffset(months=BURDEN_MONTHS))].groupby('stock_code')
+    audits = data['audits'][data['audits']['stock_code'].isin(stocks.index)]
+    going_concern = audits['emphasis'].fillna('').str.replace(r'\s', '', regex=True).str.contains('계속기업')
+    risky = audits[audits['opinion_group'].isin(BAD_AUDITS) | going_concern].groupby('stock_code')
+    for code in stocks.index:
+        sector = sector_of[code]
+        if sector not in NO_DEBT_RULE and debt_rank.get(code, 0) > BURDEN_QUANTILE and code in funding.groups:
+            add('financial_burden', sector,
+                {'fiscal_year': year, 'debt_ratio': number(debt[code]), 'capital_impaired': bool(np.isinf(debt[code])),
+                 'sector_cutoff': number(cutoff[sector])},
+                [disclosure(accounts.at[code, 'rcept_no']),
+                 *({**disclosure(r.rcept_no), 'event_type': r.event_type} for r in funding.get_group(code).itertuples())], code)
+        if code in risky.groups:
+            rows = risky.get_group(code)
+            bad = sorted(set(rows['opinion_group']) & BAD_AUDITS)
+            add('audit_risk', sector, {'fiscal_year': year, 'opinions': bad, 'going_concern': bool(going_concern[rows.index].any())},
+                [disclosure(r) for r in sorted(set(rows['rcept_no']))], code)
+        if code in accounts.index:
+            now, previous = accounts.at[code, 'operating'], accounts.at[code, 'operating_previous']
+            if now * previous < 0:
+                add('earnings_turn', sector,
+                    {'fiscal_year': year, 'operating_income': number(now, 0), 'previous_operating_income': number(previous, 0),
+                     'turn': '흑자 전환' if now > 0 else '적자 전환'}, [disclosure(accounts.at[code, 'rcept_no'])], code)
+
+    # 애널리스트 의견: 대상별 마지막 의견만 비교
+    month = periods['1m']
+    index = data['index'].pivot(index='obs_date', columns='indicator_code', values='value').sort_index().ffill()
+    index_return = {}
+    if len(returns) > WINDOWS['1m']:
+        start = index[index.index <= returns.index[-1 - WINDOWS['1m']]]
+        if len(start) and len(index):
+            change = (index.iloc[-1] / start.iloc[-1] - 1) * 100
+            index_return = {'KOSPI': change.get('KS11'), 'KOSDAQ': change.get('KQ11')}
+    market['index_1m'] = {k: number(v) for k, v in index_return.items()}
+    sector_month = {s: weighted(f) for s, f in month.groupby(sector_of)}
+
+    def compare(opinion, sector, own, other, code=None):
+        if own is None or other is None:
+            return
+        gap = own - other
+        if (opinion.opinion in POSITIVE and gap <= -OPINION_GAP) or (opinion.opinion in NEGATIVE and gap >= OPINION_GAP):
+            add('opinion_gap', sector,
+                {'opinion': opinion.opinion, 'return_1m': number(own), 'market_return_1m': number(other)},
+                [{'type': 'analyst_opinion', 'broker': opinion.broker, 'post_id': opinion.post_id,
+                  'published_at': f'{opinion.published_at:%Y-%m-%d}'}], code)
+
+    latest = data['opinions'].drop_duplicates(['broker', 'target_type', 'stock_code', 'sector'], keep='last')
+    for opinion in latest.itertuples():
+        if opinion.target_type == 'sector':
+            for sector in ANALYST_SECTOR_MAP.get(opinion.sector, []):
+                compare(opinion, sector, sector_month.get(sector), weighted(month))
+        elif opinion.stock_code in month.index:
+            code = opinion.stock_code
+            compare(opinion, sector_of[code], month.at[code, 'change'], index_return.get(stocks.at[code, 'market']), code)
+
+    result = {}
+    for sector, group in stocks.groupby('sector_name'):
+        values = {'stock_count': len(group), 'market_cap': number(group['market_cap'].sum(), 0),
+                  'median_1d': number(sector_day.get(sector))}
+        for label, period in periods.items():
+            own = period[sector_of.reindex(period.index) == sector]
+            change, whole = weighted(own), weighted(period)
+            values |= {f'return_{label}': number(change), f'median_{label}': number(own['change'].median()),
+                       f'excess_{label}': None if change is None else number(change - whole)}
+        leaders = [{'stock_code': c, 'stock_name': name_of[c], 'market_cap': number(group.at[c, 'market_cap'], 0),
+                    **{k: number(accounts.at[c, k]) if c in accounts.index else None
+                       for k in ('revenue_growth', 'op_margin', 'debt_ratio')}} for c in group.index[:LEADER_COUNT]]
+        result[sector] = {**values, 'events': counts.get(sector, {}), 'fiscal_year': year, 'leaders': leaders,
+                          'findings': findings[sector]}
+    return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result}
+
+
+def main():
+    from load_raw import connect
+    parser = argparse.ArgumentParser(description='산업군별 값 계산과 분석 규칙 적용')
+    parser.add_argument('--base-date', type=date.fromisoformat, help='기준일 YYYY-MM-DD (기본: 시세 마지막 거래일)')
+    args = parser.parse_args()
+    with connect() as conn:
+        result = compute(load(conn, args.base_date))
+    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OUT_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=1, allow_nan=False), encoding='utf-8')
+    total = pd.Series([f['rule_name'] for s in result['sectors'].values() for f in s['findings']], dtype=str).value_counts()
+    print(f'기준일 {result["base_date"]}, 산업군 {len(result["sectors"])}개, 판단 {total.sum()}건 {total.to_dict()}')
+
+
+if __name__ == '__main__':
+    main()

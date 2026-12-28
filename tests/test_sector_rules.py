@@ -1,0 +1,161 @@
+'''산업군별 값 계산과 분석 규칙 7종 테스트 (합성 데이터, 규칙마다 해당하는 경우와 아닌 경우)'''
+import ast
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'pipeline' / 'process'))
+import sector_rules as sr  # noqa: E402
+
+DAYS = [d.date() for d in pd.bdate_range(end='2026-12-02', periods=130)]
+BASE = DAYS[-1]
+CHIP, BANK, ETC = '반도체 및 디스플레이', '금융', '소재'
+STOCKS = {'A1': CHIP, 'A2': CHIP, 'A3': CHIP, 'A4': CHIP, 'B1': BANK, 'B2': BANK, 'B3': BANK, 'B4': BANK,
+          'C1': ETC, 'C2': ETC, 'C3': ETC, 'C4': ETC, 'C5': ETC}
+COLUMNS = {
+    'events': ['rcept_no', 'stock_code', 'event_type', 'event_date'],
+    'disclosures': ['rcept_no', 'stock_code', 'report_nm'],
+    'opinions': ['broker', 'post_id', 'published_at', 'target_type', 'stock_code', 'sector', 'opinion'],
+    'financials': ['stock_code', 'fs_div', 'sj_div', 'row_no', 'account_id', 'account_nm', 'rcept_no', 'amount', 'previous'],
+    'audits': ['stock_code', 'opinion_group', 'emphasis', 'rcept_no'],
+}
+
+
+def data(last=None, month=None, volume=None, **tables):
+    '''last: 기준일 하루 등락률(%), month: 10거래일 전 하루 등락률(%). 나머지 날은 변동 없음'''
+    prices = []
+    for code in STOCKS:
+        close = 1000.0
+        for day in DAYS:
+            close *= 1 + ((last or {}).get(code, 0) if day == BASE else (month or {}).get(code, 0) if day == DAYS[-10] else 0) / 100
+            prices.append((code, day, close, (volume or {}).get(code, 10), close * 100, 100.0))
+    return {
+        'base_date': BASE,
+        'sectors': pd.DataFrame([(c, f'{c}회사', 'KOSPI', s) for c, s in STOCKS.items()],
+                                columns=['stock_code', 'stock_name', 'market', 'sector_name']),
+        'prices': pd.DataFrame(prices, columns=['stock_code', 'trade_date', 'close', 'volume', 'market_cap', 'listed_shares']),
+        'index': pd.DataFrame([('KS11', d, 2500.0) for d in DAYS], columns=['indicator_code', 'obs_date', 'value']),
+        **{name: pd.DataFrame(tables.get(name, []), columns=columns) for name, columns in COLUMNS.items()},
+    }
+
+
+def found(result, rule):
+    return [(sector, f.get('stock_code'), f['values']) for sector, values in result['sectors'].items()
+            for f in values['findings'] if f['rule'] == rule]
+
+
+def statements(code, liabilities, equity, operating=(100, 90)):
+    rows = [('BS', 1, 'ifrs-full_Liabilities', '부채총계', liabilities, 1), ('BS', 2, 'ifrs-full_Equity', '자본총계', equity, 1),
+            ('IS', 1, 'ifrs-full_Revenue', '매출액', 1000, 800), ('IS', 2, 'dart_OperatingIncomeLoss', '영업이익', *operating)]
+    return [(code, 'CFS', sj, no, i, name, f'20260320{code}', float(a), float(b)) for sj, no, i, name, a, b in rows]
+
+
+def test_sector_move_needs_gap_from_market():
+    chip = {c: 3 for c in ('A1', 'A2', 'A3', 'A4')}
+    [(sector, _, values)] = found(sr.compute(data(last=chip)), 'sector_move')
+    assert sector == CHIP
+    assert values == {'sector_median': 3.0, 'market_median': 0.0, 'same_direction': 4, 'stock_count': 4}
+    assert found(sr.compute(data(last={c: 3 for c in STOCKS})), 'sector_move') == []  # 시장 전체가 같이 움직임
+    assert found(sr.compute(data(last={c: 1.9 for c in chip})), 'sector_move') == []
+
+
+def test_stock_move_compares_with_sector():
+    filed = [('20261202000001', 'B1', '유상증자결정')]
+    result = sr.compute(data(last={'A1': 20, 'A2': 14, 'A3': 14, 'A4': 14, 'B1': -12, 'B2': -9}, disclosures=filed))
+    assert [(s, c) for s, c, _ in found(result, 'stock_move')] == [(BANK, 'B1')]  # A1은 산업군과 6%p 차이
+    evidence = next(f for f in result['sectors'][BANK]['findings'] if f['rule'] == 'stock_move')['evidence']
+    assert [e.get('rcept_no') for e in evidence] == [None, '20261202000001']
+
+
+def test_daily_rules_skip_halted_and_over_limit():
+    assert found(sr.compute(data(last={'B1': 12}, volume={'B1': 0})), 'stock_move') == []
+    assert found(sr.compute(data(last={'B1': 55})), 'stock_move') == []
+    assert len(found(sr.compute(data(last={'B1': 30})), 'stock_move')) == 1
+
+
+def test_event_surge_by_type():
+    def events(recent, before):
+        return ([(f'r{i}', 'A1', '유상증자', date(2026, 11, 20)) for i in range(recent)]
+                + [(f'b{i}', 'A2', '유상증자', date(2026, 5, 10)) for i in range(before)]
+                + [('x', 'A3', '감자', date(2026, 11, 20))])
+    result = sr.compute(data(events=events(3, 18)))  # 월평균 1.5건의 2배
+    assert found(result, 'event_surge') == [(CHIP, None, {'event_type': '유상증자', 'recent': 3, 'monthly_average': 1.5})]
+    assert result['sectors'][CHIP]['events']['감자'] == {'recent': 1, 'monthly_average': 0.0}
+    assert found(sr.compute(data(events=events(3, 19))), 'event_surge') == []
+    assert found(sr.compute(data(events=events(2, 0))), 'event_surge') == []
+
+
+def test_financial_burden_top_quarter_with_funding():
+    financials = [row for sector in 'ABC' for n, debt in enumerate((50, 80, 100, 300), 1)
+                  for row in statements(f'{sector}{n}', debt, 100)]
+    financials += statements('C5', 400, -10)  # 자본잠식
+    funding = [(f'e{c}', c, '전환사채', date(2026, 8, 1)) for c in ('A3', 'A4', 'B4', 'C5')] + [('old', 'C4', '전환사채', date(2026, 5, 1))]
+    result = sr.compute(data(financials=financials, events=funding))
+    burden = {code: values for _, code, values in found(result, 'financial_burden')}
+    assert set(burden) == {'A4', 'C5'}  # A3은 상위 25% 아님, B4는 금융, C4는 6개월 이전
+    assert burden['A4']['debt_ratio'] == 300 and not burden['A4']['capital_impaired']
+    assert burden['C5']['debt_ratio'] is None and burden['C5']['capital_impaired']
+    leader = next(x for x in result['sectors'][CHIP]['leaders'] if x['stock_code'] == 'A4')
+    assert (leader['revenue_growth'], leader['op_margin'], leader['debt_ratio']) == (25.0, 10.0, 300.0)
+    json.dumps(result, allow_nan=False)
+
+
+def test_audit_risk():
+    audits = [('A1', '의견거절', None, 'n1'), ('A2', '적정', '계속 기업 관련 중요한 불확실성', 'n2'), ('A3', '적정', '해당사항 없음', 'n3')]
+    assert [(c, v['opinions'], v['going_concern']) for _, c, v in found(sr.compute(data(audits=audits)), 'audit_risk')] == [
+        ('A1', ['의견거절'], False), ('A2', [], True)]
+
+
+def test_opinion_gap_uses_latest_opinion():
+    day = date(2026, 11, 20)
+    opinions = [('증권', '1', day, 'stock', 'A1', None, '바이'), ('증권', '2', day, 'stock', 'A2', None, '바이'),
+                ('증권', '3', day, 'stock', 'B1', None, '셀'), ('증권', '4', day, 'stock', 'B2', None, '바이'),
+                ('증권', '5', date(2026, 11, 25), 'stock', 'B2', None, '홀드'), ('증권', '6', day, 'sector', None, '반도체', '비중확대')]
+    month = {'A1': -6, 'A2': -4, 'A3': -20, 'A4': -20, 'B1': 6, 'B2': -8}
+    result = found(sr.compute(data(month=month, opinions=opinions)), 'opinion_gap')
+    assert [(s, c, v['opinion']) for s, c, v in result] == [
+        (BANK, 'B1', '셀'), (CHIP, 'A1', '바이'), (CHIP, None, '비중확대')]
+
+
+def test_earnings_turn():
+    financials = statements('A1', 1, 1, (5, -5)) + statements('A2', 1, 1, (-5, 5)) + statements('A3', 1, 1, (5, 4))
+    assert [(c, v['turn']) for _, c, v in found(sr.compute(data(financials=financials)), 'earnings_turn')] == [
+        ('A1', '흑자 전환'), ('A2', '적자 전환')]
+
+
+@pytest.mark.parametrize('close, shares, by_price, adjusted', [
+    ((1000, 200), (100, 500), -80, 0),     # 5:1 분할: 시가총액 기준
+    ((1000, 910), (100, 110), -9, -9),     # 새 주식 상장일의 실제 하락: 종가 기준
+    ((1000, 500), (100, 100), -50, -50),   # 주식 수가 그대로인 권리락: 보정하지 않음
+])
+def test_daily_returns_adjusts_splits_only(close, shares, by_price, adjusted):
+    prices = pd.DataFrame({'stock_code': 'A', 'trade_date': DAYS[:2], 'close': close, 'listed_shares': shares}).astype(
+        {'close': float, 'listed_shares': float})
+    assert [r['A'].iloc[-1] for r in sr.daily_returns(prices)] == pytest.approx([by_price, adjusted])
+
+
+def test_period_return_weighted_and_excludes_over_limit():
+    result = sr.compute(data(month={'A1': 10, 'A2': -50}))
+    chip = result['sectors'][CHIP]
+    assert (chip['return_1m'], chip['median_1m']) == (3.33, 0.0)  # A2 제외, A1·A3·A4의 시가총액이 같음
+    assert chip['excess_1m'] == pytest.approx(3.33 - 10 / 12, abs=0.01)
+
+
+def test_fiscal_year_changes_in_april():
+    assert (sr.fiscal_year(date(2027, 3, 31)), sr.fiscal_year(date(2027, 4, 1))) == (2025, 2026)
+
+
+def test_shared_values_match_backend():
+    '''pipeline 이미지에 backend가 없어 따로 둔 값이 backend와 같은지 확인'''
+    def constants(name):
+        tree = ast.parse((ROOT / 'backend' / 'app' / name).read_text(encoding='utf-8'))
+        return {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)}
+    assert ast.literal_eval(constants('interest.py')['ANALYST_SECTOR_MAP']) == sr.ANALYST_SECTOR_MAP
+    peers = constants('peers.py')
+    for key, name in {'liabilities': 'LIABILITIES', 'equity': 'EQUITY', 'revenue': 'REVENUE', 'operating': 'OPERATING_INCOME'}.items():
+        assert ast.literal_eval(peers[name]) == sr.ACCOUNTS[key]
