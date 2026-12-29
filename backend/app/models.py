@@ -261,16 +261,21 @@ class NewsBrief(Base):
 
 
 class Report(Base):
-    '''오늘의 리포트와 산업군 리포트 (파이프라인 적재, 백엔드는 조회만). 시장(market)은 sector_name NULL'''
+    '''시장·산업군·종목 리포트. 종목 리포트는 기준 거래일별 공유'''
 
     __tablename__ = 'reports'
-    __table_args__ = (UniqueConstraint('report_date', 'kind', 'sector_name', name='uq_reports_day'),)
+    __table_args__ = (
+        UniqueConstraint('report_date', 'kind', 'sector_name', 'stock_code', name='uq_reports_day',
+                         postgresql_nulls_not_distinct=True),
+        UniqueConstraint('stock_code', 'base_date', name='uq_reports_stock_day'),
+    )
 
     report_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     report_date: Mapped[date] = mapped_column(Date, nullable=False)  # 만든 날 (한국 시간)
     base_date: Mapped[date] = mapped_column(Date, nullable=False)  # 계산에 쓴 마지막 거래일
-    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # market / sector
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # market / sector / stock
     sector_name: Mapped[str | None] = mapped_column(Text)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
     headline: Mapped[str] = mapped_column(String(60), nullable=False)
     summary: Mapped[list] = mapped_column(JsonData, nullable=False)  # 요약 문장 목록 (3개 이하)
     body: Mapped[dict] = mapped_column(JsonData, nullable=False)  # 항목별 계산 값

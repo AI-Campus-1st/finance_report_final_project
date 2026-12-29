@@ -40,8 +40,8 @@ export function ReportMeta({ name, report }) {
     <p className="meta">
       <span>{name}</span>
       <span>{shortDate(report.report_date)}</span>
-      <span>시세 기준 {shortDate(report.base_date)}</span>
-      {report.report_date !== todayKst() && <span className="tag">지난 리포트</span>}
+      <span>시세 기준 {report.kind === 'stock' ? report.base_date : shortDate(report.base_date)}</span>
+      {report.kind !== 'stock' && report.report_date !== todayKst() && <span className="tag">지난 리포트</span>}
     </p>
   )
 }

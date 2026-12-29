@@ -60,6 +60,8 @@ export const api = {
   chatHistory: () => request('/api/chat/history'),
 
   // 리포트: 홈 카드 (HOM-01·HOM-02), 상세 (RPT-01·RPT-02)
+  openStockReport: (code, signal) =>
+    request('/api/reports/stocks/' + encodeURIComponent(code), { method: 'POST', signal }),
   reportsToday: () => request('/api/reports/today'),
   report: (reportId) => request(`/api/reports/${reportId}`),
   // 산업군 화면 (RPT-04·RPT-05)
