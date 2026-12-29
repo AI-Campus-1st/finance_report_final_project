@@ -1,8 +1,8 @@
-// SCR-00-E04 주요 메뉴: [홈] [애널리스트] [관심 종목]
+// SCR-00-E04 주요 메뉴: [홈] [산업군] [애널리스트] [관심 종목]
 // - 데스크톱은 헤더 가운데, 1039px 이하는 헤더 둘째 줄 (같은 HTML, 위치는 styles.css에서만 바뀜)
 // - 메뉴가 화면 폭을 넘으면 현재 메뉴가 보이도록 가로 위치를 맞춤
 // - NavLink가 현재 주소와 비교해 현재 메뉴에 aria-current="page"를 붙임 (CSS로 강조)
-// - 비로그인 시 홈 외 메뉴에 잠금 아이콘과 "로그인하면 열려요" 안내
+// - 비로그인 시 로그인이 필요한 메뉴에 잠금 아이콘과 "로그인하면 열려요" 안내
 import { useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
@@ -10,6 +10,7 @@ import { IconLock } from '../components/icons.jsx'
 
 const TABS = [
   { to: '/home', label: '홈', open: true },
+  { to: '/sectors', label: '산업군', open: true },
   { to: '/analyst', label: '애널리스트' },
   { to: '/watchlist', label: '관심 종목' },
 ]

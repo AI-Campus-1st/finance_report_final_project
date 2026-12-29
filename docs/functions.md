@@ -198,7 +198,7 @@
 
 #### RPT-04 산업군 목록과 흐름 (신규)
 
-- 관련 코드: `pipeline/process/sector_rules.py`, `backend/app/sectors.py`
+- 관련 코드: `pipeline/process/sector_rules.py`, `backend/app/sector_reports.py`
 - 24개 산업군의 최근 1·3·6개월 수익률과 시장 대비 차이를 표시. 비로그인 사용자도 이용
 - 1·3·6개월 중 선택한 기간의 시장 대비 차이가 큰 순서로 정렬
 - 리포트 제공 산업군에는 "리포트 있음" 표시
