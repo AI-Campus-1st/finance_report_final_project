@@ -190,6 +190,8 @@ def check_audit(sector, text, **change):
     ('배터리', '의견거절은 성원에너텍, 캐리 등 4개, 계속기업 불확실성은 하이드로리튬이에요'),
     ('제약', '의견거절 5개와 계속기업 불확실성 2개로 주의할 대상이 7개이며 아이티켐과 엔지켐생명과학은 의견거절이에요'),
     ('제약', '아이티켐 등 7개 회사의 감사보고서에 의견거절이나 계속기업 불확실성이 있어요'),
+    ('자본재', '삼영이엔씨는 의견거절, 계속기업 불확실성이 함께 있어요'),
+    ('제약', '텔콘RF제약은 계속기업 불확실성이 있고, 의견거절을 받은 회사도 있어요'),   # 뒤 구절은 다른 회사
     *((sector, None) for sector in AUDITS),   # 기본 문장
 ])
 def test_check_accepts_audit_reasons(sector, text):
@@ -205,6 +207,8 @@ def test_check_accepts_audit_reasons(sector, text):
     '아이티켐 등 2개는 계속기업 불확실성이 있어요',
     '유틸렉스는 감사의견 한정이에요',
     '유틸렉스는 감사의견 부적정이에요',
+    '아이티켐은 의견거절, 계속기업 불확실성이 있어요',        # 이름이 앞 구절에만 있는 문장
+    '아이티켐은 의견거절을 받았고 계속기업 불확실성도 있어요',
 ])
 def test_check_rejects_wrong_audit_reason(text):
     with pytest.raises(ValueError, match='감사 사유'):

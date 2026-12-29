@@ -296,11 +296,13 @@ def check_burden(text, count=None):
 
 
 def check_audit(text, items, pattern, subject):
-    '''회사와 함께 쓴 감사 사유가 저장된 사유와 같은지 구절마다 검사. 이름과 사유가 모두 있는 구절만 대조'''
+    '''회사와 함께 쓴 감사 사유가 저장된 사유와 같은지 구절마다 검사. 이름이 없는 구절은 앞 구절의 회사와 대조'''
     reasons = {i['stock_name']: ', '.join(audit_reasons(i)) for i in items}
     marked = pattern.sub(lambda m: f'<{m[0]}>' if m[0] in reasons or (len(m[0]) > 2 and m[0] != subject) else m[0], text)
+    names = []
     for part in CLAUSE.split(marked):
-        own, words = {n: reasons.get(n, '없음') for n in re.findall('<(.+?)>', part)}, AUDIT_WORD.findall(part)
+        names = re.findall('<(.+?)>', part) or ([] if '회사' in part else names)  # '의견거절을 받은 회사'는 앞 구절과 다른 회사
+        own, words = {n: reasons.get(n, '없음') for n in names}, AUDIT_WORD.findall(part)
         if not own or not words:
             continue
         wrong_name = any(not any(w in r for w in words) for r in own.values())

@@ -2,6 +2,7 @@
 
 - 같은 기준일의 LLM 리포트가 있으면 건너뜀 (휴장일 비용 방지). 기본 문장으로 저장된 리포트는 다시 생성
 - 리포트마다 웹 검색으로 이슈를 1회 수집 (`report_issues.py`). 기본 문장 모드 또는 과거 날짜에는 수집하지 않음
+- 공시를 적재한 뒤 사건 추출이 끝나지 않았으면 생성하지 않고 예외로 중단. 추출하지 못한 사건을 0건으로 저장하지 않기 위함
 - 리포트마다 따로 저장하고, 실패하거나 기본 문장으로 저장한 리포트가 있으면 마지막에 예외로 올림
 - 모델: `.env`의 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` (비우면 같은 모델)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/llm/report.py`
@@ -23,6 +24,15 @@ import sector_rules  # noqa: E402
 from load_raw import ENV, connect, log  # noqa: E402
 from news_brief import KST, make_client  # noqa: E402
 from report_common import save, write  # noqa: E402
+
+
+def check_events(conn):
+    '''마지막 공시 적재 뒤에 사건을 추출했는지 확인. 두 시각은 적재와 추출을 실행할 때마다 갱신됨'''
+    loaded, extracted = conn.execute(
+        'SELECT (SELECT max(collected_at) FROM raw_disclosures), (SELECT max(extracted_at) FROM events)').fetchone()
+    if loaded and (extracted is None or extracted < loaded):
+        raise RuntimeError('공시 적재 뒤 사건 추출이 끝나지 않음. '
+                           'run_all.py --schedule daily --only extract_disclosure_body extract_events 실행 뒤 다시 생성')
 
 
 def run(base_date=None, force=False, data_only=False, client=None, *, report_date=None):
@@ -51,6 +61,7 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
         if not targets:
             log(f'기준일 {data["base_date"]} 리포트가 이미 있음')
             return
+        check_events(conn)
         client = None if data_only else client or make_client()
         result = sector_rules.compute(data)
         result.update(report_date=report_date, filing_date=filing_date)
