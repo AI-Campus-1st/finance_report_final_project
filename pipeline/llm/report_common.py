@@ -11,6 +11,7 @@
   - 조건: 재무 부담 회사는 부채비율과 자금 조달 공시 조건을 모두 만족한 회사이므로 두 조건을 함께 표시
   - 감사: 회사와 함께 쓴 감사 사유가 그 회사의 저장된 사유와 같아야 함
   - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
+- `save`: 여러 산업군을 묶은 분석 문장은 문장에 나온 산업군과 사건 종류의 근거만 저장 (`match_evidence`)
 - 애널리스트 의견 목록과 이슈는 LLM에 보내지 않고 `body`에 그대로 저장
 '''
 import json
@@ -32,6 +33,7 @@ MAX_TOKENS = 6000
 MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
 BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
 CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
+SECTOR_RULES = ('sector_move', 'event_surge')  # 판단 대상이 회사가 아닌 산업군인 규칙
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
 
 # 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외
@@ -113,6 +115,8 @@ def group_claims(findings, stocks):
         elif rule == 'audit_risk':
             values['reasons'] = dict(Counter(reason for i in items for reason in audit_reasons(i)))
         claims.append({'rule': rule, 'rule_name': RULES[rule], 'tone': tone, 'values': values, 'evidence': pick_evidence(found)})
+        if rule in SECTOR_RULES:
+            claims[-1]['found'] = found  # 문장을 쓴 뒤 근거를 다시 고를 때 사용. 저장하지 않음
     if len(claims) > MAX_CLAIMS:  # 7종이 모두 있으면 산업 동반 움직임과 겹치는 종목 고유 움직임 제외
         claims = [c for c in claims if c['rule'] != 'stock_move']
     return claims
@@ -126,9 +130,45 @@ def pick_evidence(found):
     return [q[n] for n in range(longest) for q in queues if n < len(q)][:MAX_EVIDENCE]
 
 
+def match_evidence(claim, text, pattern, subject=None):
+    '''문장에 나온 산업군과 사건 종류의 근거만 다시 고름. 문장에서 대상을 찾지 못하면 처음 고른 근거 유지
+
+    - 산업군과 사건 종류는 문장에 나온 순서로 짝지음 ('A 유상증자, B 전환사채'). 종류가 먼저 나오면 뒤에서부터 ('유상증자는 A, 전환사채는 B')
+    - subject: 산업군 리포트의 대상. 문장에 이름이 없어도 나온 것으로 봄
+    '''
+    found = claim.get('found', [])
+    if len(found) < 2:
+        return claim['evidence']
+    sectors = {f['sector_name'] for f in found}
+    kinds = {f['values']['event_type'] for f in found if 'event_type' in f['values']}
+    tokens = []
+    for part in pattern.split(text):  # 회사 이름에 든 산업군 이름을 따로 세지 않도록 이름을 먼저 나눔
+        if part in sectors:
+            tokens.append(part)
+        elif kinds and not pattern.fullmatch(part):
+            tokens += re.findall('|'.join(sorted(kinds)), re.sub(r'\s', '', part))
+    used = [t for t in tokens if t in kinds]
+    if subject:
+        pairs = {(subject, kind) for kind in used}
+    else:
+        pairs, waiting, closed = set(), [], False
+        for token in reversed(tokens) if tokens and tokens[0] in kinds else tokens:
+            if token in kinds:
+                pairs |= {(sector, token) for sector in waiting}
+                closed = True
+            else:
+                waiting, closed = [*([] if closed else waiting), token], False
+        alone = set(tokens) - set(used) - {sector for sector, _ in pairs}  # 종류와 짝짓지 못한 산업군
+        pairs |= {(sector, kind) for sector in alone for kind in used or [*kinds, None]}
+    matched = [f for f in found if (f['sector_name'], f['values'].get('event_type')) in pairs]
+    return pick_evidence(matched) if matched else claim['evidence']
+
+
 def fill_titles(conn, claims):
     '''공시 근거에 제목이 없으면 `raw_disclosures`에서 채움'''
     empty = [e for c in claims for e in c['evidence'] if e['type'] == 'disclosure' and not e.get('title')]
+    if not empty:
+        return
     titles = dict(conn.execute('SELECT rcept_no, report_nm FROM raw_disclosures WHERE rcept_no = ANY(%s)',
                                ([e['rcept_no'] for e in empty],)).fetchall())
     for e in empty:
@@ -412,11 +452,15 @@ def save(conn, draft, written=None, report_date=None):
         (report_date or datetime.now(KST).date(), draft['base_date'], draft['kind'], draft['sector_name'], written['headline'].strip(),
          Jsonb(written['summary']), Jsonb({**draft['body'], 'facts': report_facts(draft)}), written['status'], RULE_VERSION,
          PROMPT_VERSION if written['llm_model'] else None, written['llm_model'], Jsonb(written['usage']))).fetchone()[0]
+    pattern = name_pattern(draft['names'])
+    claims = [{**c, 'text': text.strip(), 'evidence': match_evidence(c, text, pattern, draft['sector_name'])}
+              for c, text in zip(draft['claims'], written['claims'])]
+    fill_titles(conn, claims)
     conn.execute('DELETE FROM report_claims WHERE report_id = %s', (report_id,))
     with conn.cursor() as cur:
         cur.executemany(
             'INSERT INTO report_claims (report_id, seq, text, tone, rule, values, evidence) VALUES (%s, %s, %s, %s, %s, %s, %s)',
-            [(report_id, n, text.strip(), c['tone'], c['rule'], Jsonb(c['values']), Jsonb(c['evidence']))
-             for n, (c, text) in enumerate(zip(draft['claims'], written['claims']), start=1)])
+            [(report_id, n, c['text'], c['tone'], c['rule'], Jsonb(c['values']), Jsonb(c['evidence']))
+             for n, c in enumerate(claims, start=1)])
     conn.commit()
     return report_id
