@@ -52,7 +52,7 @@ data/         수집 원본과 로그 (git 제외)
 3. DB 시작, 테이블 생성, 용어 사전 적재
 
    ```powershell
-   docker compose up -d
+   docker compose up -d --wait
    .venv\Scripts\python -m alembic upgrade head
    .venv\Scripts\python pipeline/collect/load_raw.py glossary
    ```
@@ -60,7 +60,12 @@ data/         수집 원본과 로그 (git 제외)
    - DB 포트는 5432. 스톡냥이 DB 컨테이너가 켜져 있으면 포트가 겹치므로 먼저 중지
    - `migrations/`는 빈 DB 기준. 스톡냥이 DB에는 실행하지 않음
 
-4. 데이터 수집 (주기별 단계는 `pipeline/run_all.py`의 `STEPS` 참고)
+4. 데이터 준비. 둘 중 하나 선택
+
+   - 개발·화면 확인: 팀원에게 덤프 파일을 받아 복원 (아래 "로컬 데이터 준비"). API 키 없이 가능
+   - 새로 수집: API 키 필요. 주기별 단계는 `pipeline/run_all.py`의 `STEPS` 참고
+     - 첫 시세 수집은 시작일을 지정해 먼저 실행 (`krx_daily_prices.py` 첫머리 설명 참고)
+     - 공시는 2021-12부터 받으므로 DART 하루 호출 한도 때문에 여러 날 걸림
 
    ```powershell
    .venv\Scripts\python pipeline/run_all.py --schedule weekly
@@ -77,6 +82,46 @@ data/         수집 원본과 로그 (git 제외)
    ```powershell
    npm --prefix frontend run dev
    ```
+
+## 로컬 데이터 준비
+
+수집을 마친 팀원의 DB를 덤프 파일로 받아 새 DB에 복원하는 방법. 위 실행 방법의 3번까지 마친 뒤 진행
+
+- 필요한 공간: 덤프 파일 약 0.9GB, 복원한 DB 약 4.5GB (2026-12-28 기준)
+- 덤프에는 뉴스 본문 등 외부 자료가 있으므로 팀 안에서만 전달. 저장소가 공개이므로 커밋, Issue·PR 첨부, 공개 링크 금지
+- 회원 정보(`users`, `sessions` 등)와 `glossary`는 덤프에 넣지 않음. 용어 사전은 3번에서 CSV로 적재
+
+받는 사람: `data/db_backup` 폴더를 만들어 덤프를 `finance.dump` 이름으로 두고 실행. 표가 비어 있는 새 DB에서 한 번만 실행
+
+```powershell
+docker compose cp data/db_backup/finance.dump db:/tmp/finance.dump
+docker compose exec db sh -c 'pg_restore -U $POSTGRES_USER -d $POSTGRES_DB --data-only --no-owner --single-transaction --exit-on-error /tmp/finance.dump'
+docker compose exec db rm /tmp/finance.dump
+```
+
+- 중간에 실패하면 전체가 취소되므로 원인을 고친 뒤 처음부터 다시 실행
+
+주는 사람: 덤프 생성
+
+```powershell
+New-Item -ItemType Directory -Force data/db_backup
+docker compose exec db sh -c 'pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc -Z 1 --data-only --no-owner --no-privileges -t public.raw_* -t public.mart_* -t public.stock_sectors -f /tmp/finance.dump'
+docker compose cp db:/tmp/finance.dump data/db_backup/finance.dump
+docker compose exec db rm /tmp/finance.dump
+```
+
+복원 확인: 표별 행 수와 기간을 [기획안 5-1](docs/기획안.md)과 비교
+
+```powershell
+'select count(*), min(rcept_dt), max(rcept_dt) from raw_disclosures' | docker compose exec -T db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
+```
+
+덤프만으로 되지 않는 것
+
+- 매일 수집을 이어서 실행: 수집 단계는 DB가 아니라 `data/raw/`의 원본 파일로 이어 받을 위치를 정함. 이어서 수집하려면 수집을 맡은 팀원의 `data/raw/`도 필요
+- 업종 대장주·트렌드 재계산(`sector_trend.py`): KRICS 업종 파일과 시세 원본 파일 필요
+  - KRICS 파일은 담당자가 한국거래소 정보데이터시스템에서 중분류별 `.xls` 24개를 직접 내려받아 `data/raw/krx/krics/`에 저장 (자동 수집 금지)
+- 오늘의 뉴스 카드와 챗봇 검색 자료(`news_briefs`, `public_docs`): 현재 덤프에 없음. `OPENAI_API_KEY` 입력 후 `news_brief.py`, `rag_index.py`로 생성 (비용 발생)
 
 ## 테스트
 
