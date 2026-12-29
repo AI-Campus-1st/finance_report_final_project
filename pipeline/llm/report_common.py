@@ -1,0 +1,354 @@
+'''리포트의 분석 문장 묶기, 문장 작성, 자동 검사, 저장 (시장·산업군 리포트 공통)
+
+- 내용 선정(`report_market.py`, `report_sector.py`)이 만든 draft를 받아 처리. 형식은 `docs/작업분담.md` 4장
+- 기본 문장: 규칙마다 코드가 만드는 문장. LLM 없이도 리포트를 만들 수 있고, LLM 문장의 대조 기준으로도 사용
+- `write`: LLM은 기본 문장과 값만 보고 제목, 요약, 분석 문장을 씀. 검사에 실패하면 이유를 알려 주고 1회 다시 작성,
+  다시 실패하면 기본 문장 사용 (`data_only`)
+- `check`: 규칙과 근거 존재, 금지 표현, 아래 값 대조
+  - 숫자: 반올림과 만·억·조 표기 허용. 개수와 날짜는 그대로여야 함
+  - 이름: 사실에 없는 회사, 다른 회사의 값
+  - 기간: 제목에 강세·약세를 쓰면 하루인지 1개월인지 함께 표시
+  - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
+- 애널리스트 의견 목록과 이슈는 LLM에 보내지 않고 `body`에 그대로 저장
+'''
+import json
+import re
+from collections import Counter
+from datetime import datetime
+
+from psycopg.types.json import Jsonb
+
+from analyst_summary import BANNED as ADVICE
+from load_raw import log
+from news_brief import KST, parse_json
+from sector_rules import RULE_VERSION, RULES
+
+PROMPT_VERSION = 'report-v1'
+HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
+LINE_MAX = 160
+MAX_TOKENS = 6000
+MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
+CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
+RISK_RULES = {'financial_burden', 'audit_risk'}
+
+# 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외
+BANNED = [*ADVICE, '예상', '전망', '때문', '인해', '영향으로', '덕분']
+UP = re.compile('상승|높|올라|올랐|오른|오름|웃|증가|강세|강한|강했')
+FALL = re.compile('하락|내림|내려|내렸|내린|감소|떨어')
+LOWER = re.compile('낮|밑|약세|약한|약했')  # 양수끼리 비교할 때도 쓰므로 %p(차이 값)에서만 방향으로 봄
+TREND_WORD = re.compile('강세|약세|부진|선방')
+PERIOD_WORD = re.compile('하루|오늘|개월|한 달')
+OPPOSITE = re.compile('반대|다른 방향')
+NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(만|억|조)?\s*(개월|개|건|곳|종목|년|월|일|-)?')
+PERCENT = re.compile(r'(?P<sign>[+-]?)(?P<value>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>%p?)(?=(?P<tail>[^\d.,+-]{0,12}))')
+WORD_COUNT = re.compile(r'(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s?(곳|개|건|배|회사|종목|산업군)|절반')
+PERIODS = {'개월', '년', '월', '일'}  # '3개월'의 3을 '3건'과 같은 값으로 보지 않도록 구분
+UNITS = {'만': 1e4, '억': 1e8, '조': 1e12, '': 1}
+
+GUIDE = {
+    'market': '국내 주식시장 전체의 하루를 정리하는 리포트야. 지수와 산업군 순위를 먼저 다루고, 산업군 사이의 차이를 설명해.',
+    'sector': '산업군 1개의 리포트야. 산업군 전체의 변화인지 일부 회사의 변화인지 구분하고, 긍정적 근거와 부정적 근거를 함께 다뤄.',
+}
+SYSTEM = '''너는 주식 초보에게 산업 분석 리포트를 쓰는 작성자야. {guide}
+입력의 facts는 코드가 계산한 값이고, claims는 분석할 항목이야. 여기에 있는 내용만 사용해.
+작성할 것:
+- headline: 가장 중요한 내용 1줄, 50자 이하
+- summary: 핵심 요약 1~3개, 항목마다 1문장. facts와 claims를 모두 사용할 수 있어
+- claims: 입력의 claims마다 분석 문장 1개. no를 그대로 적고, 그 항목의 lines에 있는 내용만 사용해
+규칙:
+- 숫자는 적힌 그대로 옮겨. 새로 계산하거나 개수를 세지 마. 음수는 -를 붙여 그대로 써
+- 이름을 여럿 쓸 때는 이름마다 바로 뒤에 그 값을 붙여. 예: 'A 3%, B 5%'. 'A와 B는 각각 3%, 5%'처럼 묶지 마
+- 강세·약세·부진처럼 흐름을 말할 때는 '하루', '최근 1개월'처럼 기간을 함께 써. 하루 값과 1개월 값은 서로 다른 내용이니 섞지 마
+- 의견과 흐름을 비교하는 항목에는 증권사의 의견이 무엇이었는지 꼭 써
+- 숫자만 나열하지 마. 먼저 무엇이 어떻다는 뜻을 쓰고, 근거가 되는 숫자를 1~3개만 붙여
+  - 나쁜 예: 'A 바이 의견, 최근 1개월 -4.70%, 시장 +2.41%로 달랐어요'
+  - 좋은 예: 'A는 증권사의 바이 의견과 달리 최근 1개월 동안 -4.70%로 시장보다 약했어요'
+- 개수를 '두 곳', '세 개', '절반'처럼 한글로 쓰지 마
+- 같은 시기의 일을 원인으로 단정하지 마. '때문', '인해', '영향으로', '덕분'은 쓰지 마
+- 매수·매도 의견, 추천, 목표주가, '예상'·'전망' 같은 미래 예측은 쓰지 마
+- 해요체로 짧고 쉽게 써. 문장마다 160자 이하
+응답은 JSON 객체 하나:
+{{"headline": "...", "summary": ["..."], "claims": [{{"no": 1, "text": "..."}}]}}'''
+
+
+def signed(value, unit='%', digits=2):
+    return '자료 없음' if value is None else f'{value:+.{digits}f}{unit}'
+
+
+def stock_table(conn, base_date):
+    '''기준일의 종목 {종목코드: {'stock_name', 'sector_name', 'market_cap'}}'''
+    return {code: {'stock_name': name, 'sector_name': sector, 'market_cap': cap or 0} for code, name, sector, cap in conn.execute(
+        """SELECT s.stock_code, s.stock_name, s.sector_name, p.market_cap::float8 FROM stock_sectors s
+           LEFT JOIN raw_prices p ON p.stock_code = s.stock_code AND p.source = 'krx' AND p.trade_date = %s
+           WHERE s.base_date = (SELECT coalesce(max(base_date) FILTER (WHERE base_date <= %s), min(base_date)) FROM stock_sectors)""",
+        (base_date, base_date))}
+
+
+def group_claims(findings, stocks):
+    '''판단을 규칙별로 묶어 분석 문장 목록으로 만듦 (문장은 비어 있음). findings의 항목마다 sector_name 필요'''
+    claims = []
+    for rule in CLAIM_ORDER:
+        found = [f for f in findings if f['rule'] == rule]
+        if not found:
+            continue
+        found.sort(key=lambda f: (-stocks.get(f.get('stock_code'), {}).get('market_cap', 0), -f['values'].get('recent', 0)))
+        items = [{**{k: f[k] for k in ('stock_code', 'stock_name', 'sector_name') if k in f}, **f['values']} for f in found]
+        values = {'count': len(found), 'items': items[:MAX_ITEMS]}
+        tone = 'negative' if rule in RISK_RULES else 'neutral'
+        if rule in ('sector_move', 'stock_move'):
+            ups = {i['sector_median' if rule == 'sector_move' else 'change'] > 0 for i in items}
+            tone = 'neutral' if len(ups) > 1 else 'positive' if True in ups else 'negative'
+        elif rule == 'earnings_turn':
+            turns = Counter(i['turn'] for i in items)
+            values |= {'to_profit': turns['흑자 전환'], 'to_loss': turns['적자 전환']}
+        elif rule == 'audit_risk':
+            values['reasons'] = dict(Counter(reason for i in items for reason in audit_reasons(i)))
+        claims.append({'rule': rule, 'rule_name': RULES[rule], 'tone': tone, 'values': values, 'evidence': pick_evidence(found)})
+    if len(claims) > MAX_CLAIMS:  # 7종이 모두 있으면 산업 동반 움직임과 겹치는 종목 고유 움직임 제외
+        claims = [c for c in claims if c['rule'] != 'stock_move']
+    return claims
+
+
+def pick_evidence(found):
+    '''대상마다 번갈아 근거를 골라 최대 MAX_EVIDENCE개. 공시를 시세보다 먼저 사용'''
+    queues = [sorted(({**e, **{k: f[k] for k in ('stock_code', 'stock_name') if k in f}} for e in f['evidence']),
+                     key=lambda e: e['type'] == 'price') for f in found]
+    longest = max(map(len, queues))
+    return [q[n] for n in range(longest) for q in queues if n < len(q)][:MAX_EVIDENCE]
+
+
+def fill_titles(conn, claims):
+    '''공시 근거에 제목이 없으면 `raw_disclosures`에서 채움'''
+    empty = [e for c in claims for e in c['evidence'] if e['type'] == 'disclosure' and not e.get('title')]
+    titles = dict(conn.execute('SELECT rcept_no, report_nm FROM raw_disclosures WHERE rcept_no = ANY(%s)',
+                               ([e['rcept_no'] for e in empty],)).fetchall())
+    for e in empty:
+        e['title'] = (titles.get(e['rcept_no']) or '').strip() or None
+
+
+def audit_reasons(item):
+    return [f'감사의견 {o}' for o in item['opinions']] + ['계속기업 불확실성'] * item['going_concern']
+
+
+def item_line(rule, i):
+    '''분석 항목의 대상 1개를 설명하는 줄'''
+    if rule == 'sector_move':
+        return (f'{i["sector_name"]} 하루 등락률 중앙값 {signed(i["sector_median"])}, 시장 중앙값 {signed(i["market_median"])}, '
+                f'종목 {i["stock_count"]}개 중 {i["same_direction"]}개가 2% 이상 함께 움직임')
+    if rule == 'stock_move':
+        side = '같은' if i['change'] * i['sector_median'] > 0 else '반대' if i['change'] * i['sector_median'] < 0 else ''
+        return (f'{i["stock_name"]} 하루 {signed(i["change"])}, {i["sector_name"]} 중앙값 {signed(i["sector_median"])}'
+                + (f' (산업군과 {side} 방향)' if side else ''))
+    if rule == 'event_surge':
+        return f'{i["sector_name"]} {i["event_type"]} 공시 최근 1개월 {i["recent"]}건, 월평균 {i["monthly_average"]}건'
+    if rule == 'opinion_gap':
+        return (f'{i.get("stock_name", i["sector_name"])} {i["opinion"]} 의견, 최근 1개월 수익률 {signed(i["return_1m"])}, '
+                f'시장 {signed(i["market_return_1m"])}')
+    if rule == 'financial_burden':
+        return f'{i["stock_name"]} ' + ('자본잠식' if i['capital_impaired'] else f'부채비율 {i["debt_ratio"]:.2f}%')
+    if rule == 'earnings_turn':
+        return f'{i["stock_name"]} 영업이익 {i["turn"]}'
+    return f'{i["stock_name"]} {", ".join(audit_reasons(i))}'
+
+
+def claim_text(claim):
+    '''규칙별 기본 문장'''
+    rule, v = claim['rule'], claim['values']
+    items = v['items']
+    listed = '; '.join(item_line(rule, i) for i in items[:NAME_COUNT])
+    if rule == 'sector_move':
+        return f'산업군 전체가 같은 방향으로 움직였어요: {listed}'
+    if rule == 'stock_move':
+        return f'산업군보다 크게 움직인 종목이 {v["count"]}개 있어요: {listed}'
+    if rule == 'event_surge':
+        return f'평소보다 늘어난 공시가 있어요: {listed}'
+    if rule == 'opinion_gap':
+        return f'증권사 의견과 최근 1개월 흐름이 다른 대상이 {v["count"]}개 있어요: {listed}'
+    year = items[0]['fiscal_year']
+    if rule == 'financial_burden':
+        return f'{year}년 부채비율이 산업군 상위 25%이고 최근 6개월에 자금 조달 공시를 낸 회사가 {v["count"]}개예요: {listed}'
+    if rule == 'earnings_turn':
+        return f'{year}년 영업이익이 흑자로 바뀐 회사는 {v["to_profit"]}개, 적자로 바뀐 회사는 {v["to_loss"]}개예요'
+    reasons = ', '.join(f'{reason} {count}개' for reason, count in v['reasons'].items())
+    return f'{year}년 감사보고서에 주의할 내용이 있는 회사가 {v["count"]}개예요: {reasons}'
+
+
+def claim_lines(claim):
+    return [claim_text(claim), *(item_line(claim['rule'], i) for i in claim['values']['items'])]
+
+
+def body_lines(draft):
+    '''제목과 요약에 쓸 값. 중요한 순서'''
+    body = draft['body']
+    if draft['kind'] == 'market':
+        ranked = [s for s in body['sectors'] if s['excess_1m'] is not None]
+        lines = [f'{i["name"]} {i["value"]:,.2f}, 전 거래일 대비 {signed(i["change"])}' for i in body['market']['indices']]
+        for label, group in (('강한', ranked[:3]), ('약한', ranked[-3:][::-1])):
+            lines += [f'{s["sector_name"]} 최근 1개월 시장 대비 {signed(s["excess_1m"], "%p")}로 {label} 순서 {n}위, 하루 중앙값 {signed(s["median_1d"])}'
+                      for n, s in enumerate(group, start=1)]
+        lines += [f'{r["name"]} 금리 {r["value"]:.3f}%, 직전 발표일 대비 {signed(r["change"], "%p", 3)}' for r in body['market']['rates']]
+        return lines + [f'{e["stock_name"]} {e["title"]} 공시' for e in body['events'][:MAX_ITEMS]]
+    trend = body['trend']
+    lines = [f'최근 {months}개월 수익률 {signed(trend[f"return_{months}m"])}, 시장 대비 {signed(trend[f"excess_{months}m"], "%p")}'
+             for months in (1, 3, 6) if trend[f'return_{months}m'] is not None]
+    lines += [f'{kind} 공시 최근 1개월 {v["recent"]}건, 월평균 {v["monthly_average"]}건' for kind, v in body['events'].items() if v['recent']]
+    for leader in body['leaders']:
+        parts = [f'{name} {leader[key]:.2f}%' for name, key in (('매출 성장률', 'revenue_growth'), ('영업이익률', 'op_margin'),
+                                                                ('부채비율', 'debt_ratio')) if leader[key] is not None]
+        if parts:
+            lines.append(f'{leader["stock_name"]} {body["fiscal_year"]}년 {", ".join(parts)}')
+    return lines
+
+
+def default_written(draft):
+    '''LLM 없이 쓰는 제목, 요약, 분석 문장'''
+    lines = body_lines(draft)
+    if draft['kind'] == 'market':
+        headline = ', '.join(f'{i["name"]} {signed(i["change"])}' for i in draft['body']['market']['indices']) or '오늘의 시장 주요 지표'
+    else:
+        excess = draft['body']['trend']['excess_1m']
+        headline = draft['sector_name'] + (' 주요 지표' if excess is None else f', 최근 1개월 시장 대비 {signed(excess, "%p")}')
+    return {'headline': headline[:HEADLINE_MAX], 'summary': lines[:3], 'claims': [claim_text(c) for c in draft['claims']],
+            'status': 'data_only', 'llm_model': None, 'usage': {}}
+
+
+def name_pattern(names):
+    '''이름 찾기 정규식. 긴 이름부터 찾아 '디스플레이' 속의 '레이' 같은 짧은 이름을 따로 세지 않음'''
+    return re.compile(f'({"|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))})')
+
+
+def numbers(text):
+    '''[(값, 반올림 허용 폭, 뒤에 붙은 단위)]. 억·조 단위는 원으로 환산'''
+    found = []
+    for digits, unit, after in NUMBER.findall(text):
+        scale, exact = UNITS[unit], bool(after) and '.' not in digits
+        places = len(digits.partition('.')[2])
+        found.append((float(digits.replace(',', '')) * scale, 0 if exact else 0.5 * 10 ** -places * scale, after))
+    return found
+
+
+def missing(text, source, pattern, skip=()):
+    '''text의 숫자 중 source에 없는 값. 이름에 든 숫자(예: 3S)는 제외'''
+    have = [(value, after if after in PERIODS else '') for value, _, after in numbers(pattern.sub(' ', source))]
+    return [value for value, margin, after in numbers(pattern.sub(' ', text))
+            if after not in skip and not any(abs(value - h) <= margin + 1e-9 and kind == (after if after in PERIODS else '') for h, kind in have)]
+
+
+def check_text(text, lines, pattern, subject, limit, allow_source_words=False):
+    '''문장 1개의 형식, 금지 표현, 값 대조. 문제가 있으면 ValueError. subject는 어디에나 쓸 수 있는 리포트 대상의 이름'''
+    if not isinstance(text, str) or not text.strip() or '\n' in text.strip() or len(text.strip()) > limit:
+        raise ValueError(f'문장 형식 오류 (1줄, {limit}자 이하): {text!r}')
+    text, source = text.strip(), '\n'.join(lines)
+    banned = [w for w in BANNED if w in text and not (allow_source_words and w in source)]
+    if banned:
+        raise ValueError(f'금지 표현 {banned}: {text}')
+    found, known = set(pattern.findall(text)) - {subject}, set(pattern.findall(source))
+    unknown = sorted(n for n in found - known if len(n) > 2)  # 2자 이하는 일반 단어와 구분할 수 없어 제외
+    if unknown:
+        raise ValueError(f'항목에 없는 이름 {unknown}: {text}')
+    if absent := missing(text, source, pattern):
+        raise ValueError(f'항목에 없는 숫자 {absent}: {text}')
+    if WORD_COUNT.search(text):
+        raise ValueError(f'한글로 쓴 개수: {text}')
+    segments = [(part, set(pattern.findall(part))) for line in lines for part in re.split('; |: ', line)]  # 기본 문장을 대상별로 나눔
+    parts = pattern.split(text)
+    for name, tail in zip(parts[1::2], parts[2::2]):  # 이름 바로 뒤의 숫자는 그 이름이 있는 줄에서 나와야 함. '등 5개', 연도, 기간은 제외
+        own = '\n'.join(part for part, inside in segments if name in inside or not inside)
+        if name in found & known and missing(tail, own, pattern, skip=('개', '년', '개월')):
+            raise ValueError(f'{name}의 값이 아닌 숫자 (이름마다 바로 뒤에 그 값을 쓸 것): {text}')
+    if OPPOSITE.search(text) and '같은 방향' not in text and any(
+            line.startswith(f'{n} 하루') and '(산업군과 같은 방향)' in line for line in lines for n in found):
+        raise ValueError(f'산업군과 같은 방향인 종목을 반대로 설명: {text}')
+    percents = [(float(m['value'].replace(',', '')), m['sign'] == '-') for m in PERCENT.finditer(source)]
+    for m in PERCENT.finditer(text):
+        value, margin = float(m['value'].replace(',', '')), 0.5 * 10 ** -len(m['value'].partition('.')[2]) + 1e-9
+        negative = {minus for other, minus in percents if abs(value - other) <= margin}
+        minus, fall, lower = m['sign'] == '-', FALL.search(m['tail']), LOWER.search(m['tail'])
+        wrong_down = minus or fall or (m['unit'] == '%p' and lower)
+        missing_down = not minus and (UP.search(m['tail']) or not (fall or lower))
+        if (negative == {False} and wrong_down) or (negative == {True} and missing_down):
+            raise ValueError(f'등락 방향이 다름 ({m[0].strip()}): {text}')
+
+
+def check(draft, written):
+    '''제목, 요약, 분석 문장 검사. 규칙 위반이면 ValueError'''
+    pattern, subject = name_pattern(draft['names']), draft['sector_name']
+    claims, texts = draft['claims'], written['claims']
+    everything = body_lines(draft) + [line for c in claims for line in claim_lines(c)]
+    check_text(written['headline'], everything, pattern, subject, HEADLINE_MAX)
+    if TREND_WORD.search(written['headline']) and not PERIOD_WORD.search(written['headline']):
+        raise ValueError(f'제목의 흐름에 기간(하루, 최근 1개월 등)이 없음: {written["headline"]}')
+    if not isinstance(written['summary'], list) or not 1 <= len(written['summary']) <= 3:
+        raise ValueError('summary는 1~3개')
+    for text in written['summary']:
+        check_text(text, everything, pattern, subject, LINE_MAX)
+    if len(texts) != len(claims):
+        raise ValueError(f'분석 문장은 {len(claims)}개')
+    for claim, text in zip(claims, texts):
+        if claim['rule'] not in RULES or not claim['evidence']:
+            raise ValueError(f'규칙 또는 근거가 없는 분석 문장: {text}')
+        check_text(text, claim_lines(claim), pattern, subject, LINE_MAX, allow_source_words=claim['rule'] == 'opinion_gap')
+        if claim['rule'] == 'opinion_gap' and '의견' not in text:
+            raise ValueError(f'의견 비교 문장에 증권사 의견이 없음: {text}')
+
+
+def read_answer(content, model, count):
+    '''LLM 응답을 written 형식으로 변환'''
+    answer = parse_json(content)
+    items = answer.get('claims') if isinstance(answer, dict) else None
+    if not isinstance(items, list) or [i.get('no') if isinstance(i, dict) else None for i in items] != list(range(1, count + 1)):
+        raise ValueError(f'claims는 no 1~{count}를 순서대로 1개씩')
+    return {'headline': answer.get('headline'), 'summary': answer.get('summary'), 'claims': [i.get('text') for i in items],
+            'status': 'generated', 'llm_model': model}
+
+
+def write(client, model, draft):
+    '''LLM으로 작성. 2회 모두 실패하면 기본 문장 (status = 'data_only'). usage는 실패한 호출까지 합한 토큰 수'''
+    subject = draft['sector_name'] or '국내 주식시장'
+    request = {'subject': subject, 'facts': body_lines(draft),
+               'claims': [{'no': n, 'rule': c['rule_name'], 'lines': claim_lines(c)} for n, c in enumerate(draft['claims'], start=1)]}
+    first = [{'role': 'system', 'content': SYSTEM.format(guide=GUIDE[draft['kind']])},
+             {'role': 'user', 'content': json.dumps(request, ensure_ascii=False)}]
+    messages, usage = first, {'input_tokens': 0, 'output_tokens': 0}
+    for _ in range(2):
+        content = ''
+        try:
+            response = client.chat.completions.create(model=model, messages=messages, response_format={'type': 'json_object'},
+                                                      max_completion_tokens=MAX_TOKENS)
+            usage['input_tokens'] += response.usage.prompt_tokens
+            usage['output_tokens'] += response.usage.completion_tokens
+            content = response.choices[0].message.content or ''
+            written = read_answer(content, model, len(draft['claims']))
+            check(draft, written)
+            return {**written, 'usage': usage}
+        except Exception as error:  # noqa: BLE001 - 호출 오류도 검사 실패와 같이 1회 다시 시도 후 기본 문장 사용
+            log(f'  {subject} 작성 실패: {error}')
+            if content:
+                messages = [*first, {'role': 'assistant', 'content': content},
+                            {'role': 'user', 'content': f'검사에서 다음 문제가 나왔어. 고쳐서 전체 JSON을 다시 써 줘: {error}'}]
+    return {**default_written(draft), 'llm_model': model, 'usage': usage}
+
+
+def save(conn, draft, written=None, report_date=None):
+    '''리포트 1건 저장 → report_id. 같은 날짜의 같은 리포트는 번호를 유지하고 내용만 교체. written이 없으면 기본 문장'''
+    written = written or default_written(draft)
+    report_id = conn.execute(
+        '''INSERT INTO reports (report_date, base_date, kind, sector_name, headline, summary, body, status, rule_version, prompt_version,
+                                llm_model, usage)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+           ON CONFLICT ON CONSTRAINT uq_reports_day DO UPDATE SET
+               base_date = EXCLUDED.base_date, headline = EXCLUDED.headline, summary = EXCLUDED.summary, body = EXCLUDED.body,
+               status = EXCLUDED.status, rule_version = EXCLUDED.rule_version, prompt_version = EXCLUDED.prompt_version,
+               llm_model = EXCLUDED.llm_model, usage = EXCLUDED.usage, generated_at = now()
+           RETURNING report_id''',
+        (report_date or datetime.now(KST).date(), draft['base_date'], draft['kind'], draft['sector_name'], written['headline'].strip(),
+         Jsonb(written['summary']), Jsonb(draft['body']), written['status'], RULE_VERSION,
+         PROMPT_VERSION if written['llm_model'] else None, written['llm_model'], Jsonb(written['usage']))).fetchone()[0]
+    conn.execute('DELETE FROM report_claims WHERE report_id = %s', (report_id,))
+    with conn.cursor() as cur:
+        cur.executemany(
+            'INSERT INTO report_claims (report_id, seq, text, tone, rule, values, evidence) VALUES (%s, %s, %s, %s, %s, %s, %s)',
+            [(report_id, n, text.strip(), c['tone'], c['rule'], Jsonb(c['values']), Jsonb(c['evidence']))
+             for n, (c, text) in enumerate(zip(draft['claims'], written['claims']), start=1)])
+    conn.commit()
+    return report_id
