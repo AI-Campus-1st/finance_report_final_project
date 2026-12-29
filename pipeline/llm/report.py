@@ -40,7 +40,8 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
         raise RuntimeError('.env에 LLM_CHAT_MODEL이 없음')
     news_model = ENV.get('LLM_NEWS_MODEL') or os.getenv('LLM_NEWS_MODEL') or model
     with connect() as conn:
-        data = sector_rules.load(conn, cutoff)
+        filing_date = report_market.filing_date(conn, report_date)
+        data = sector_rules.load(conn, cutoff, filing_date)
         done = {r[0] for r in conn.execute(
             '''SELECT sector_name FROM reports
                WHERE base_date = %s AND report_date <= %s AND status = %s
@@ -52,7 +53,7 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
             return
         client = None if data_only else client or make_client()
         result = sector_rules.compute(data)
-        result.update(report_date=report_date, filing_date=report_market.filing_date(conn, report_date))
+        result.update(report_date=report_date, filing_date=filing_date)
         names = {'sectors': set(result['sectors']), 'companies': set(data['sectors']['stock_name'])}
         failed = []
         for sector in targets:

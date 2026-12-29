@@ -29,7 +29,8 @@ def batch(monkeypatch):
         def now(cls, tz):
             return cls(2026, 12, 30, 8, tzinfo=tz)
 
-    def load(conn, cutoff):
+    def load(conn, cutoff, filing_date):
+        assert filing_date == FILING
         args.append(cutoff)
         return {'base_date': BASE, 'sectors': {'stock_name': []}}
 

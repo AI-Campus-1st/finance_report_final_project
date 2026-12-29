@@ -2,7 +2,7 @@
   "report_date": "2026-12-30",
   "base_date": "2026-12-29",
   "status": "generated",
-  "rule_version": "sector-rules-v1",
+  "rule_version": "sector-rules-v2",
   "prompt_version": "report-v1",
   "llm_model": "sample",
   "usage": {

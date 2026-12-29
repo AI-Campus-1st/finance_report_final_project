@@ -49,8 +49,6 @@ export const api = {
   addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
   removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
   watchlistSectorTrends: () => request('/api/me/watchlist/sector-trends'),
-  stockPeers: (stockCode) => request(`/api/stocks/${encodeURIComponent(stockCode)}/peers`),
-
 
   // 챗봇 (CMP-01, F-13~F-19, F-25)
   // webSearch: 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청

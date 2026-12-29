@@ -90,6 +90,34 @@ def test_event_surge_by_type():
     assert found(sr.compute(data(events=events(2, 0))), 'event_surge') == []
 
 
+def test_event_period_ends_at_filing_date():
+    events = [('new', 'A1', '유상증자', date(2026, 12, 3)), ('month', 'A1', '유상증자', date(2026, 11, 5)),
+              ('before', 'A1', '유상증자', date(2026, 11, 4))]
+    source = data(events=events)
+    assert sr.compute({**source, 'filing_date': date(2026, 12, 4)})['sectors'][CHIP]['events'] == {
+        '유상증자': {'recent': 2, 'monthly_average': 0.08}}
+
+
+def test_load_reads_events_and_opinions_until_filing_date():
+    calls = []
+
+    class Result:
+        description = []
+        fetchone = staticmethod(lambda: (BASE,))
+        fetchall = staticmethod(list)
+
+    class Conn:
+        def execute(self, sql, params):
+            calls.append((sql, params))
+            return Result()
+
+    filed = date(2026, 12, 4)
+    assert sr.load(Conn(), BASE, filed)['filing_date'] == filed
+    used = {table: set(params) for table in ('FROM events', 'FROM raw_analyst_opinions', 'FROM raw_disclosures') for sql, params in calls if table in sql}
+    assert used == {'FROM events': {filed}, 'FROM raw_analyst_opinions': {filed}, 'FROM raw_disclosures': {BASE}}
+    assert sr.load(Conn(), BASE)['filing_date'] == BASE
+
+
 def test_financial_burden_top_quarter_with_funding():
     financials = [row for sector in 'ABC' for n, debt in enumerate((50, 80, 100, 300), 1)
                   for row in statements(f'{sector}{n}', debt, 100)]
@@ -109,6 +137,12 @@ def test_audit_risk():
     audits = [('A1', '의견거절', None, 'n1'), ('A2', '적정', '계속 기업 관련 중요한 불확실성', 'n2'), ('A3', '적정', '해당사항 없음', 'n3')]
     assert [(c, v['opinions'], v['going_concern']) for _, c, v in found(sr.compute(data(audits=audits)), 'audit_risk')] == [
         ('A1', ['의견거절'], False), ('A2', [], True)]
+
+
+def test_audit_unknown_counts_companies_without_confirmed_opinion():
+    audits = [('A1', '의견거절', None, 'n1'), ('A2', '확인 불가', None, 'n2'), ('A3', '확인 불가', None, 'n3'), ('A3', '적정', None, 'n3')]
+    sectors = sr.compute(data(audits=audits))['sectors']
+    assert (sectors[CHIP]['audit_unknown'], sectors[BANK]['audit_unknown']) == (2, 4)  # A2는 확인 불가, A4는 자료 없음
 
 
 def test_opinion_gap_uses_latest_opinion():

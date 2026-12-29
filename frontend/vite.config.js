@@ -33,6 +33,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,webp,png,svg}'],
+        globIgnores: ['**/TrendChart-*.js'], // 차트 코드는 산업군 리포트를 열 때만 내려받음
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],

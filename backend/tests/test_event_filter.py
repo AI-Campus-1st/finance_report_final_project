@@ -64,6 +64,7 @@ def test_counts_match_report_period_and_industry(db_session, tables):
     rid = with_facts(db_session, kind='sector')
     with db_session() as db:
         report = db.get(Report, rid)
+        report.base_date = BASE
         report.body = {**report.body, 'filing_date': FILING, 'events': {'전환사채': {'recent': 2}}}
         db.add_all([sector_row('000001'), sector_row('000002', BIO),
                     sector_row('000001', BIO, date(2027, 1, 2))])

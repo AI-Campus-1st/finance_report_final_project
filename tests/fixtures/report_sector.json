@@ -1,8 +1,8 @@
 {
   "report_date": "2026-12-30",
-  "base_date": "2026-12-29",
+  "base_date": "2026-12-28",
   "status": "generated",
-  "rule_version": "sector-rules-v1",
+  "rule_version": "sector-rules-v2",
   "prompt_version": "report-v1",
   "llm_model": "sample",
   "usage": {
@@ -16,6 +16,7 @@
     "최근 1개월 수익률은 +3.10%로 시장보다 4.30%p 높아요"
   ],
   "body": {
+    "filing_date": "2026-12-29",
     "trend": {
       "median_1d": 0.41,
       "return_1m": 3.1,
@@ -31,7 +32,12 @@
         "monthly_average": 2.1
       }
     },
+    "new_events": [
+      {"stock_code": "000001", "stock_name": "가상전지", "event_type": "전환사채", "rcept_no": "20261229000001",
+       "title": "주요사항보고서(전환사채권발행결정)", "event_date": "2026-12-29"}
+    ],
     "fiscal_year": 2025,
+    "audit_unknown": 4,
     "leaders": [
       {
         "stock_code": "000001",
