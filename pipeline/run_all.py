@@ -1,16 +1,16 @@
 '''전체 파이프라인 순차 실행 진입점
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
-  - daily: 매일 cron 실행 (한국거래소 시세·KOSPI·KOSDAQ 지수(공공데이터포털 금융위원회 API), 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
-    공시 목록·원문, 각 적재, 공시 본문 추출, 사건 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
+  - daily: 매일 cron 실행 (한국거래소 시세·KOSPI·KOSDAQ 지수(공공데이터포털 금융위원회 API), 금감원 보도자료 API, 금융위·정책브리핑·소비자경보·한국거래소 보도자료 크롤링, 국고채 금리,
+    공시 목록·원문, 각 적재, 공시 본문 추출, 사건 추출, 새 공시의 유형 판정, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재)
   - news: cron 실행 (오늘의 시장·산업군 리포트 생성)
-  - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
-    (관리종목 지정 공시, 관리종목 현재 목록과 적재, 상장폐지사유 감사의견, 한국거래소 보도자료)
+  - local: KIND가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
+    (관리종목 지정 공시, 관리종목 현재 목록과 적재, 상장폐지사유 감사의견)
   - 보류: pykrx KOSPI 투자지표(PER·PBR·배당수익률, `pykrx_collect.py fundamental`, `load_raw.py pykrx_indicators`)는
     현재 출처(금융위원회 데이터셋)에 없고 사용하는 곳이 없어 daily에서 제외. 필요하면 수동 실행
-  - 미등록: 분할·병합 판정(`price_adjust_events.py`), 급변일 탐지(`price_jumps.py`), 공시 유형 판정(`disclosure_rule_labels.py`),
+  - 미등록: 분할·병합 판정(`price_adjust_events.py`), 급변일 탐지(`price_jumps.py`),
     공시 접수 시각 적재(`load_realdata_inputs.py`)는 수동 실행
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
 - 중복 실행 방지: 같은 schedule이 이미 실행 중이면(`data/logs/run_all_<schedule>.lock` 잠금) 바로 종료 코드 2로 끝냄
@@ -72,12 +72,14 @@ STEPS = {
         ('collect_press_fss', fss_press.run),
         ('load_press', partial(load_raw.run, ['press'])),
         ('collect_press_crawl', press_collect.run),
+        ('collect_press_krx', press_collect.run_krx),
         ('collect_rates', ecos_rates.run),
         ('load_rates', partial(load_raw.run, ['indicators'])),
         ('collect_disclosures', partial(dart_disclosures_collect.run, wait_on_limit=False)),
         ('load_disclosures', partial(load_raw.run, ['disclosures'])),
         ('extract_disclosure_body', disclosure_body.run),
         ('extract_events', disclosure_events.run),  # 공시 본문 추출 뒤. 사건 5종을 events에 저장
+        ('label_disclosures', load_realdata_inputs.label_new_disclosures),  # 챗봇 검색 자료(embed_documents)에서 사용
         ('collect_analyst', mirae_analyst.run),  # 심화 F-54. 첫 실행은 최근 1개월치
         ('load_analyst', partial(load_raw.run, ['analyst'])),
         ('summarize_analyst', analyst_summary.run),  # 심화 F-54. 업계 분석 LLM 요약본 (하루 1회)
@@ -99,7 +101,6 @@ STEPS = {
         ('collect_kind_managed_list', kind_market_actions.run),  # 관리종목 현재 목록 스냅샷 (관리종목 확인용)
         ('load_market_actions', partial(load_realdata_inputs.run, ['market_actions'])),
         ('collect_delisting_audit', dart_audit_opinions.run),
-        ('collect_press_krx', partial(press_collect.run, ['krx'])),
     ],
 }
 

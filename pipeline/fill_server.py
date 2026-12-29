@@ -3,7 +3,7 @@
 - 명령
   - `check`: EC2의 단계별 마지막 성공과 자료별 최신 날짜 표시. 아무것도 바꾸지 않음
   - `missing`: EC2가 받을 수 없는 자료를 먼저 채움. 확인 없이 실행되므로 예약 실행 가능
-    - KIND 관리종목 목록, 한국거래소 보도자료, 새 공시의 유형 판정
+    - KIND 관리종목 목록
     - 직접 내려받은 파일: 빅카인즈 엑셀(`data/raw/bigkinds/`), KRICS 업종 파일(`data/raw/krx/krics/`). EC2보다 새 파일이 있을 때만
   - `full`: 먼저 확인하고, 실패했거나 실행되지 않은 묶음만 이 컴퓨터에서 다시 수집. 실행 전에 물어봄
     - `--all`이면 성공한 묶음도 포함. LLM을 쓰는 단계(LLM_STEPS)는 비용이 다시 들어 항상 제외
@@ -30,15 +30,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'pipeline'))
 
 import run_all  # noqa: E402  (collect·process·llm 폴더를 경로에 추가)
-import disclosure_rule_labels  # noqa: E402
 import load_raw  # noqa: E402
-import load_realdata_inputs  # noqa: E402
 import restore_state  # noqa: E402
 
 KST = timezone(timedelta(hours=9))
 APP_DIR = 'finance_report_final_project'
 KRICS_DIR = ROOT / 'data' / 'raw' / 'krx' / 'krics'
-KRX_MAX_GAP_DAYS = 7  # 한국거래소 보도자료는 거의 매일 나오므로 이보다 오래 새 글이 없으면 수집 실패로 봄
 LLM_STEPS = {'summarize_analyst', 'embed_documents'}
 # 함께 실행해야 하는 단계. 적재는 이 컴퓨터가 받은 파일로 하므로 하나만 실패해도 묶음 전체를 실행
 GROUPS = [
@@ -46,8 +43,9 @@ GROUPS = [
     ('collect_index', 'load_index'),
     ('collect_press_fss', 'load_press'),
     ('collect_press_crawl',),
+    ('collect_press_krx',),
     ('collect_rates', 'load_rates'),
-    ('collect_disclosures', 'load_disclosures', 'extract_disclosure_body', 'extract_events'),
+    ('collect_disclosures', 'load_disclosures', 'extract_disclosure_body', 'extract_events', 'label_disclosures'),
     ('collect_analyst', 'load_analyst'),
 ]
 FRESHNESS = {
@@ -156,29 +154,6 @@ def check(server, conn):
     return missed
 
 
-def label_new_disclosures():
-    '''판정이 없는 공시만 보고서명 규칙으로 판정해 추가. 기존 판정(본문·검수 포함)은 바꾸지 않음'''
-    labels = disclosure_rule_labels.label_all(*disclosure_rule_labels.load_inputs())
-    labels = labels[labels['use'].isin(load_realdata_inputs.LABEL_USES) & labels['risk_type'].fillna('').ne('')]
-    with load_raw.connect() as conn:
-        known = {r[0] for r in conn.execute('SELECT rcept_no FROM mart_disclosure_labels')}
-        rows = [(r.rcept_no, r.risk_type, r.use, 'rule:keyword', 'v1', False) for r in labels.itertuples(index=False)
-                if r.rcept_no not in known]
-        count = load_realdata_inputs.upsert(
-            conn, 'mart_disclosure_labels', ['rcept_no', 'risk_type', 'use_type', 'llm_model', 'prompt_version', 'reviewed'],
-            ['rcept_no'], rows, where='FALSE')
-    print(f'공시 유형 판정: 새로 추가 {count:,}건')
-
-
-def collect_press_krx():
-    '''한국거래소 보도자료 수집. 접속이 막혀도 수집기는 오류 없이 끝나므로 최신 날짜로 실패를 판단'''
-    dict(run_all.STEPS['local'])['collect_press_krx']()
-    with load_raw.connect() as conn:
-        last = conn.execute(FRESHNESS['보도자료 (한국거래소)']).fetchone()[0]
-    if last is None or datetime.now(KST).date() - last > timedelta(days=KRX_MAX_GAP_DAYS):
-        raise RuntimeError(f'한국거래소 보도자료가 {last}에 멈춰 있음. 접속이 막혔을 수 있음')
-
-
 def newest(paths):
     return max((p.stat().st_mtime for p in paths), default=0)
 
@@ -249,8 +224,6 @@ def main(argv=None):
             local = dict(run_all.STEPS['local'])
             return fill('local', [
                 *((name, local[name]) for name in ('collect_kind_managed_list', 'load_market_actions')),
-                ('collect_press_krx', collect_press_krx),
-                ('label_disclosures', label_new_disclosures),
                 ('load_bigkinds', load_new_bigkinds),
                 ('upload_krics', lambda: upload_new_krics(server)),
             ])

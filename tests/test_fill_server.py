@@ -55,25 +55,6 @@ def test_groups_cover_every_daily_step_except_llm():
     assert names(fill_server.steps_to_run([], include_all=True)) == [n for n in DAILY if n not in fill_server.LLM_STEPS]
 
 
-@pytest.mark.parametrize('gap_days, fails', [(1, False), (7, False), (8, True)])
-def test_krx_press_fails_when_no_recent_post(monkeypatch, gap_days, fails):
-    last = (datetime.now(fill_server.KST) - timedelta(days=gap_days)).date()
-
-    class Conn:
-        def __enter__(self): return self
-        def __exit__(self, *_): return False
-        def execute(self, _): return self
-        def fetchone(self): return (last,)
-
-    monkeypatch.setitem(run_all.STEPS, 'local', [('collect_press_krx', lambda: None)])
-    monkeypatch.setattr(fill_server.load_raw, 'connect', Conn)
-    if fails:
-        with pytest.raises(RuntimeError, match='한국거래소'):
-            fill_server.collect_press_krx()
-    else:
-        fill_server.collect_press_krx()
-
-
 def test_full_does_not_run_without_input(monkeypatch):
     def no_input(_):
         raise EOFError

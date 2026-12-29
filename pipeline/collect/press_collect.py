@@ -6,7 +6,7 @@
   | korea_kr | 정책브리핑 보도자료 (재정경제부 A00041, 공정거래위원회 C00001) | newsId | 상세에 본문 텍스트가 없어 첨부(PDF·HWPX)에서 추출 |
   | fss_alert | 금융감독원 소비자경보 (B0000175) | nttId | 상세 HTML + 첨부. 전체를 받고, 주식·투자상품 관련 선별은 분류 단계(tech_spec 6-2) |
   | krx | 한국거래소 보도자료 (open.krx.co.kr) | noti_no | 일회용 코드(OTP)를 받은 뒤 목록 JSON 조회. 본문(contn)은 대부분 "첨부 참조"라 첨부(HWP·PDF)에서 추출 |
-- 한국거래소는 클라우드(해외) IP에서 403으로 막혀 국내 IP(팀원 PC)에서 실행. 법적고지상 사전 동의 없는 복제·배포 금지라
+- 한국거래소는 법적고지상 사전 동의 없는 복제·배포 금지라
   내부 분석·RAG 검색용으로만 쓰고 서비스 화면에는 짧은 인용과 원문 링크만 표시 (data_spec 4-5)
 - 단계: 기간별 목록 → 상세(제목·등록일·담당부서·본문·첨부 목록) → 첨부 내려받기 → 첨부 텍스트 추출 → DB 저장
   - 첨부 파일: data/raw/press/<source>/<연도>/<source_key>/<순번>_<파일명> (git 미포함)
@@ -26,7 +26,7 @@
 - 요청 간격 REQUEST_INTERVAL초(출처별 request_interval로 늘림), 실패 시 재시도. 이미 저장한 게시물은 건너뜀 (--refresh로 다시 수집)
 - 접속 제한(403, 차단 안내 화면으로 이동)이 감지되면 그 출처의 수집을 즉시 멈춤 (차단 중 요청을 계속 보내지 않게)
 - 실행 (저장소 루트, .env에 POSTGRES_* 필요)
-  - 최근 5년 전체: python pipeline/collect/press_collect.py fsc korea_kr fss_alert (krx는 국내 IP에서)
+  - 최근 5년 전체: python pipeline/collect/press_collect.py fsc korea_kr fss_alert krx
   - 기간 지정: --start 2026-11-01 --end 2026-12-02, 시험: --max-posts 5
   - 지정한 게시물만: --keys-file krx_missing_keys.txt (한 줄에 게시물 키 하나. 다른 PC에서 못 받은 것만 나눠 받을 때)
   - 이후 RAG 적재: python pipeline/llm/rag_index.py press
@@ -662,7 +662,8 @@ def _collect(conn, client: Client, site, start: date, end: date, refresh: bool, 
     log(f'{site.source}: 완료 (저장 {saved}, 건너뜀 {skipped}, 실패 {failed})')
 
 
-DAILY_SOURCES = ('fsc', 'korea_kr', 'fss_alert')  # 클라우드에서 실행 가능한 출처 (krx는 국내 IP 필요라 local 일정)
+DAILY_SOURCES = ('fsc', 'korea_kr', 'fss_alert')  # krx는 실패 판단이 달라 run_krx로 따로 실행
+KRX_MAX_GAP_DAYS = 7  # 한국거래소 보도자료는 거의 매일 나오므로 이보다 오래 새 글이 없으면 수집 실패로 봄
 LOOKBACK_DAYS = 7  # 늦게 올라오거나 첨부가 뒤늦게 붙는 게시물을 다시 확인하는 기간
 
 
@@ -673,7 +674,7 @@ def incremental_start(conn, source: str, today: date) -> date:
 
 
 def run(sources=DAILY_SOURCES, end: date | None = None) -> None:
-    '''증분 수집 (`run_all.py`의 daily·local 단계)
+    '''증분 수집 (`run_all.py`의 daily 단계)
 
     - 출처별로 마지막 저장 게시일 직전부터 오늘까지 조회하고, 이미 저장한 게시물은 건너뜀
     - 한 출처가 실패해도 나머지 출처를 계속 수집한 뒤, 실패한 출처가 있으면 예외를 냄
@@ -694,6 +695,15 @@ def run(sources=DAILY_SOURCES, end: date | None = None) -> None:
                 log(f'{source}: 증분 수집 실패 ({type(exc).__name__}: {exc})')
     if failed:
         raise RuntimeError(f'보도자료 증분 수집 실패: {", ".join(failed)}')
+
+
+def run_krx() -> None:
+    '''한국거래소 증분 수집. 접속이 막혀도 collect()는 오류 없이 끝나므로 최신 게시일로 실패를 판단'''
+    run(['krx'])
+    with connect() as conn:
+        last = conn.execute("SELECT max(published_at)::date FROM raw_press_releases WHERE source = 'krx'").fetchone()[0]
+    if last is None or date.today() - last > timedelta(days=KRX_MAX_GAP_DAYS):
+        raise RuntimeError(f'한국거래소 보도자료가 {last}에 멈춰 있음. 접속이 막혔을 수 있음')
 
 
 def main():

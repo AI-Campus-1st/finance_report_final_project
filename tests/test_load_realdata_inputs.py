@@ -1,6 +1,8 @@
 '''관리종목·접수 시각·급변일 적재 행 변환 테스트 (DB 접속 없음)'''
 import importlib.util
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -32,3 +34,24 @@ def test_jump_rows_join(tmp_path):
     pd.DataFrame({'stock_code': ['000660'], 'jump_date': ['2024-01-05'], 'daily_return': [-0.081234567], 'vol_120': [0.0212345]}
                  ).to_csv(tmp_path / 'price_jumps_dates.csv', index=False)
     assert lri.jump_rows(tmp_path) == [('000660', '2024-01-05', -0.08123, 0.02123, '20240105000001', 1, True, lri.RULE_VERSION)]
+
+
+def test_new_disclosure_labels_skip_known_and_undecided(monkeypatch):
+    labels = pd.DataFrame([('1', '자금조달', 'risk'), ('2', '감사·회계', 'risk'), ('3', '', 'needs_body')],
+                          columns=['rcept_no', 'risk_type', 'use'])
+    saved = {}
+
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def execute(self, _): return [('1',)]
+
+    def upsert(conn, table, columns, key, rows, where=None):
+        saved.update(rows=rows, where=where)
+        return len(rows)
+
+    monkeypatch.setitem(sys.modules, 'disclosure_rule_labels', SimpleNamespace(load_inputs=lambda: (), label_all=lambda: labels))
+    monkeypatch.setitem(sys.modules, 'load_raw', SimpleNamespace(connect=Conn))
+    monkeypatch.setattr(lri, 'upsert', upsert)
+    lri.label_new_disclosures()
+    assert saved == {'rows': [('2', '감사·회계', 'risk', 'rule:keyword', 'v1', False)], 'where': 'FALSE'}
