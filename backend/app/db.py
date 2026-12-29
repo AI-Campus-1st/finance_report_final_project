@@ -1,6 +1,7 @@
 '''DB 연결과 세션
 
 - 요청마다 세션 하나를 열고 응답 후 닫음 (`get_db` 의존성)
+- DB에 연결하지 못하면 `CONNECT_TIMEOUT_SECONDS` 안에 실패하고 503 DB_UNAVAILABLE 응답 (app/errors.py)
 - 테이블 정의의 기준은 `docs/schema.sql`. ORM 모델은 같은 구조를 유지
 '''
 
@@ -13,6 +14,9 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.config import get_settings
 
 
+CONNECT_TIMEOUT_SECONDS = 5  # 정하지 않으면 psycopg 기본값 130초를 기다림
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -22,10 +26,10 @@ _session_factory: sessionmaker | None = None
 
 
 def make_engine(url: str) -> Engine:
-    '''SQLite는 스레드 검사를 끄고, 그 외는 연결 확인 옵션 사용'''
+    '''SQLite는 스레드 검사를 끄고, 그 외는 연결 확인 옵션과 연결 제한 시간 사용'''
     if url.startswith('sqlite'):
         return create_engine(url, connect_args={'check_same_thread': False})
-    return create_engine(url, pool_pre_ping=True)
+    return create_engine(url, pool_pre_ping=True, connect_args={'connect_timeout': CONNECT_TIMEOUT_SECONDS})
 
 
 def get_engine() -> Engine:

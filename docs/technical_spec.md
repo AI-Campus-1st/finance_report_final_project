@@ -291,6 +291,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 기존 API 중 계정, 관심 종목, 용어 사전, 데이터 기준 시점, 챗봇 기록은 변경 없음. 오류 형식은 `{"error": {"code", "message"}}`
 
+- DB에 연결하지 못하면 모든 API가 5초 안팎에 503 `DB_UNAVAILABLE` 응답. `GET /api/health`도 DB 연결을 확인
+
 | 주소 | 로그인 | 응답 | 구분 |
 |---|---|---|---|
 | `GET /api/reports/today` | 선택 | 홈 카드 2개 | `GET /api/news/today`에서 변경 |
