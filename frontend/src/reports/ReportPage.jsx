@@ -48,7 +48,7 @@ export default function ReportPage() {
     if (navigationType === 'PUSH') window.scrollTo(0, 0)
   }, [id, navigationType])
 
-  if (error?.status === 401) return <RequireLogin title="산업군 리포트" />
+  if (error?.status === 401) return <RequireLogin title="리포트" />
   if (error?.status === 404) {
     return (
       <Empty
@@ -69,7 +69,7 @@ export default function ReportPage() {
     <article className="page">
       <header className="hero">
         <div className="hero-text">
-          <ReportMeta name={isMarket ? '오늘의 리포트' : report.sector_name} report={report} />
+          <ReportMeta name={isMarket ? '오늘의 리포트' : report.sector_name ?? report.body.stock_name} report={report} />
           <h1 className="hero-title">{report.headline}</h1>
           <Summary lines={report.summary} />
         </div>

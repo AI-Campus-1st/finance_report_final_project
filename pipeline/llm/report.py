@@ -43,7 +43,8 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
         data = sector_rules.load(conn, cutoff)
         done = {r[0] for r in conn.execute(
             '''SELECT sector_name FROM reports
-               WHERE base_date = %s AND report_date <= %s AND status = %s''',
+               WHERE base_date = %s AND report_date <= %s AND status = %s
+                 AND kind IN ('market', 'sector')''',
             (data['base_date'], report_date, 'generated'))}
         targets = [s for s in (None, *report_sector.REPORT_SECTORS) if force or s not in done]
         if not targets:

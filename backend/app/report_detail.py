@@ -30,7 +30,7 @@ class ClaimDetail(BaseModel):
 
 class ReportDetail(BaseModel):
     report_id: int
-    kind: Literal['market', 'sector']
+    kind: Literal['market', 'sector', 'stock']
     sector_name: str | None
     report_date: date
     base_date: date
@@ -51,7 +51,7 @@ def load_report(db: Session, report_id: int, user_id: int | None) -> tuple[Repor
     if not rows:
         raise AppError(404, 'REPORT_NOT_FOUND', '없는 리포트예요')
     report = rows[0][0]
-    if report.kind == 'sector' and user_id is None:
+    if report.kind in ('sector', 'stock') and user_id is None:
         raise AppError(401, 'UNAUTHORIZED', '로그인이 필요해요')
     return report, [claim for _, claim in rows if claim is not None]
 
@@ -59,6 +59,8 @@ def load_report(db: Session, report_id: int, user_id: int | None) -> tuple[Repor
 def suggested_questions(report: Report, rules: set[str]) -> list[str]:
     '''기술 명세 8-4 순서대로 근거가 있는 질문을 최대 3개 선택'''
     body = report.body
+    if report.kind == 'stock':
+        return ['기준 거래일의 종가와 이전 거래일 대비 등락률을 알려 줘']
     if report.kind == 'market':
         sectors = body.get('sectors', [])
         rates = body.get('market', {}).get('rates', [])

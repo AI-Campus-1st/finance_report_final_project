@@ -4,6 +4,7 @@
 // - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), [삭제], "N / 30종목"
 // - E04 개인정보 안내
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { api } from '../api.js'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
@@ -101,6 +102,9 @@ function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
         {lacking && !trend && <p className="small muted">데이터가 쌓이면 최근 1개월 비교를 볼 수 있어요</p>}
       </div>
       <div className="watch-actions">
+        <Link className="small-button" to={'/reports/stocks/' + encodeURIComponent(stock.code)}>
+          종목 리포트
+        </Link>
         <button type="button" className="small-button" onClick={() => onOpinion(stock)}>
           애널리스트 의견
         </button>
