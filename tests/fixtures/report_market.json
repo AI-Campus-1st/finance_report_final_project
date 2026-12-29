@@ -1,0 +1,187 @@
+{
+  "report_date": "2026-12-30",
+  "base_date": "2026-12-29",
+  "status": "generated",
+  "rule_version": "sector-rules-v1",
+  "prompt_version": "report-v1",
+  "llm_model": "sample",
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 900
+  },
+  "kind": "market",
+  "sector_name": null,
+  "headline": "지수는 올랐지만 산업군별 흐름은 엇갈렸어요",
+  "summary": [
+    "KOSPI는 전 거래일보다 +1.22%, KOSDAQ은 +0.07% 움직였어요",
+    "최근 1개월은 반도체 및 디스플레이가 시장 대비 +7.70%p로 가장 강했어요"
+  ],
+  "body": {
+    "market": {
+      "indices": [
+        {
+          "code": "KS11",
+          "name": "KOSPI",
+          "value": 5348.86,
+          "change": 1.22,
+          "date": "2026-12-29"
+        },
+        {
+          "code": "KQ11",
+          "name": "KOSDAQ",
+          "value": 732.2,
+          "change": 0.07,
+          "date": "2026-12-29"
+        }
+      ],
+      "rates": [
+        {
+          "code": "KTB3Y",
+          "name": "국고채 3년",
+          "value": 3.739,
+          "change": 0.046,
+          "date": "2026-12-29"
+        },
+        {
+          "code": "KTB10Y",
+          "name": "국고채 10년",
+          "value": 3.951,
+          "change": -0.012,
+          "date": "2026-12-29"
+        }
+      ],
+      "median_1d": 0.15,
+      "return_1m": -1.2,
+      "return_3m": 2.1,
+      "return_6m": 8.0
+    },
+    "sectors": [
+      {
+        "sector_name": "반도체 및 디스플레이",
+        "median_1d": 0.82,
+        "return_1m": 6.5,
+        "excess_1m": 7.7,
+        "return_3m": 9.1,
+        "excess_3m": 7.0,
+        "return_6m": 15.0,
+        "excess_6m": 7.0
+      },
+      {
+        "sector_name": "배터리 및 전기 장비",
+        "median_1d": 0.41,
+        "return_1m": 3.1,
+        "excess_1m": 4.3,
+        "return_3m": 4.4,
+        "excess_3m": 2.3,
+        "return_6m": 11.2,
+        "excess_6m": 3.2
+      },
+      {
+        "sector_name": "제약 및 바이오",
+        "median_1d": 0.0,
+        "return_1m": 0.4,
+        "excess_1m": 1.6,
+        "return_3m": 1.0,
+        "excess_3m": -1.1,
+        "return_6m": 8.4,
+        "excess_6m": 0.4
+      },
+      {
+        "sector_name": "자본재",
+        "median_1d": 0.36,
+        "return_1m": -1.9,
+        "excess_1m": -0.7,
+        "return_3m": -3.0,
+        "excess_3m": -5.1,
+        "return_6m": 2.2,
+        "excess_6m": -5.8
+      },
+      {
+        "sector_name": "IT 소프트웨어",
+        "median_1d": -0.41,
+        "return_1m": -4.2,
+        "excess_1m": -3.0,
+        "return_3m": -6.6,
+        "excess_3m": -8.7,
+        "return_6m": -3.1,
+        "excess_6m": -11.1
+      },
+      {
+        "sector_name": "콘텐츠",
+        "median_1d": 1.4,
+        "return_1m": -6.1,
+        "excess_1m": -4.9,
+        "return_3m": -9.2,
+        "excess_3m": -11.3,
+        "return_6m": -7.7,
+        "excess_6m": -15.7
+      }
+    ],
+    "events": [
+      {
+        "stock_code": "000001",
+        "stock_name": "가상전지",
+        "sector_name": "배터리 및 전기 장비",
+        "rcept_no": "20261229000001",
+        "title": "주요사항보고서(전환사채권발행결정)"
+      }
+    ],
+    "issues": [
+      {
+        "text": "가상 이슈 한 줄",
+        "sources": [
+          {
+            "title": "기사 제목",
+            "url": "https://example.com/news/1",
+            "publisher": "가상일보"
+          }
+        ]
+      }
+    ],
+    "analyst": [
+      {
+        "broker": "가상증권",
+        "published_at": "2026-12-29",
+        "target": "반도체",
+        "opinion": "비중확대",
+        "post_id": "1"
+      }
+    ]
+  },
+  "claims": [
+    {
+      "seq": 1,
+      "text": "가상전지는 -12.30%로 산업군과 반대 방향으로 움직였어요",
+      "tone": "negative",
+      "rule": "stock_move",
+      "values": {
+        "count": 1,
+        "items": [
+          {
+            "stock_code": "000001",
+            "stock_name": "가상전지",
+            "sector_name": "배터리 및 전기 장비",
+            "change": -12.3,
+            "sector_median": 0.41
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "type": "disclosure",
+          "rcept_no": "20261229000001",
+          "title": "주요사항보고서(전환사채권발행결정)",
+          "stock_code": "000001",
+          "stock_name": "가상전지"
+        },
+        {
+          "type": "price",
+          "date": "2026-12-29",
+          "previous_date": "2026-12-28",
+          "stock_code": "000001",
+          "stock_name": "가상전지"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "report_date": "2026-12-30",
+  "base_date": "2026-12-29",
+  "status": "generated",
+  "rule_version": "sector-rules-v1",
+  "prompt_version": "report-v1",
+  "llm_model": "sample",
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 900
+  },
+  "kind": "sector",
+  "sector_name": "배터리 및 전기 장비",
+  "headline": "자금 조달 공시가 평소보다 늘었어요",
+  "summary": [
+    "최근 1개월 수익률은 +3.10%로 시장보다 4.30%p 높아요"
+  ],
+  "body": {
+    "trend": {
+      "median_1d": 0.41,
+      "return_1m": 3.1,
+      "excess_1m": 4.3,
+      "return_3m": 4.4,
+      "excess_3m": 2.3,
+      "return_6m": 11.2,
+      "excess_6m": 3.2
+    },
+    "events": {
+      "전환사채": {
+        "recent": 5,
+        "monthly_average": 2.1
+      }
+    },
+    "fiscal_year": 2025,
+    "leaders": [
+      {
+        "stock_code": "000001",
+        "stock_name": "가상전지",
+        "market_cap": 5200000000000.0,
+        "revenue_growth": 3.2,
+        "op_margin": 5.1,
+        "debt_ratio": 188.0
+      },
+      {
+        "stock_code": "000002",
+        "stock_name": "예시전기",
+        "market_cap": 1100000000000.0,
+        "revenue_growth": null,
+        "op_margin": null,
+        "debt_ratio": null
+      }
+    ],
+    "issues": [],
+    "analyst": [
+      {
+        "broker": "가상증권",
+        "published_at": "2026-12-20",
+        "target": "가상전지",
+        "opinion": "바이",
+        "post_id": "2"
+      }
+    ],
+    "watch": [
+      "전환사채 발행 조건의 정정 공시와 납입 결과",
+      "다음 정기보고서의 부채비율"
+    ]
+  },
+  "claims": [
+    {
+      "seq": 1,
+      "text": "전환사채 공시가 최근 1개월 5건으로 월평균 2.1건보다 많아요",
+      "tone": "neutral",
+      "rule": "event_surge",
+      "values": {
+        "count": 1,
+        "items": [
+          {
+            "sector_name": "배터리 및 전기 장비",
+            "event_type": "전환사채",
+            "recent": 5,
+            "monthly_average": 2.1
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "type": "disclosure",
+          "rcept_no": "20261229000001",
+          "title": "주요사항보고서(전환사채권발행결정)",
+          "stock_code": "000001",
+          "stock_name": "가상전지"
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "text": "가상전지는 부채비율 188.00%로 산업군 상위 25%에 들고 최근 6개월에 자금 조달 공시를 냈어요",
+      "tone": "negative",
+      "rule": "financial_burden",
+      "values": {
+        "count": 1,
+        "items": [
+          {
+            "stock_code": "000001",
+            "stock_name": "가상전지",
+            "sector_name": "배터리 및 전기 장비",
+            "fiscal_year": 2025,
+            "debt_ratio": 188.0,
+            "capital_impaired": false,
+            "sector_cutoff": 150.0
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "type": "disclosure",
+          "rcept_no": "20260318000001",
+          "title": "사업보고서 (2025.12)",
+          "stock_code": "000001",
+          "stock_name": "가상전지"
+        }
+      ]
+    }
+  ]
+}

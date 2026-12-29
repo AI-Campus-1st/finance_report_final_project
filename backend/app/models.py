@@ -260,6 +260,44 @@ class NewsBrief(Base):
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class Report(Base):
+    '''오늘의 리포트와 산업군 리포트 (파이프라인 적재, 백엔드는 조회만). 시장(market)은 sector_name NULL'''
+
+    __tablename__ = 'reports'
+    __table_args__ = (UniqueConstraint('report_date', 'kind', 'sector_name', name='uq_reports_day'),)
+
+    report_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    report_date: Mapped[date] = mapped_column(Date, nullable=False)  # 만든 날 (한국 시간)
+    base_date: Mapped[date] = mapped_column(Date, nullable=False)  # 계산에 쓴 마지막 거래일
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # market / sector
+    sector_name: Mapped[str | None] = mapped_column(Text)
+    headline: Mapped[str] = mapped_column(String(60), nullable=False)
+    summary: Mapped[list] = mapped_column(JsonData, nullable=False)  # 요약 문장 목록 (3개 이하)
+    body: Mapped[dict] = mapped_column(JsonData, nullable=False)  # 항목별 계산 값
+    status: Mapped[str] = mapped_column(String(10), nullable=False)  # generated / data_only
+    rule_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    llm_model: Mapped[str | None] = mapped_column(String(50))
+    usage: Mapped[dict] = mapped_column(JsonData, nullable=False, default=dict)  # 토큰 수
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class ReportClaim(Base):
+    '''리포트의 분석 문장. 적용 규칙, 계산 값, 근거 목록 포함'''
+
+    __tablename__ = 'report_claims'
+    __table_args__ = (UniqueConstraint('report_id', 'seq', name='uq_report_claims_seq'),)
+
+    claim_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    report_id: Mapped[int] = mapped_column(BigId, ForeignKey('reports.report_id', ondelete='CASCADE'), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    tone: Mapped[str] = mapped_column(String(10), nullable=False)  # positive / negative / neutral
+    rule: Mapped[str] = mapped_column(String(30), nullable=False)  # sector_rules.py의 규칙 이름
+    values: Mapped[dict] = mapped_column(JsonData, nullable=False)  # {count, items: [대상별 계산 값]}
+    evidence: Mapped[list] = mapped_column(JsonData, nullable=False)
+
+
 class UserSectorPref(Base):
     '''가입 직후 고른 관심 업종 1개 (계정 화면에서 변경)'''
 
