@@ -279,7 +279,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|
 | `text`, `tone`, `rule`, `seq` | 분석 문장, 긍정·부정·중립, 규칙 키, 순서 |
 | `values` | `{rule_name, criteria, count, items}`. `items`는 시가총액이 큰 순서로 최대 5개. 실적 전환은 `to_profit`과 `to_loss`, 감사 위험은 `reasons` 추가 |
-| `evidence` | 최대 5개. 아래 형식 |
+| `evidence` | 최대 5개. 여러 산업군을 묶은 문장은 저장할 때 문장에 나온 산업군과 사건 종류의 근거만 고름. 아래 형식 |
 
 | `evidence.type` | 항목 |
 |---|---|

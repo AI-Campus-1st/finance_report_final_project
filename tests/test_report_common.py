@@ -1,6 +1,7 @@
 '''리포트 문장 작성·검사·묶기 테스트 (네트워크·DB 없음, LLM은 가짜 클라이언트)'''
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -81,6 +82,74 @@ def test_pick_evidence_prefers_disclosures_and_alternates():
     found[0]['evidence'] = [price, {'type': 'disclosure', 'rcept_no': '1'}, {'type': 'disclosure', 'rcept_no': '2'}]
     found[1]['evidence'] = [price]
     assert [(e['stock_code'], e.get('rcept_no')) for e in common.pick_evidence(found)] == [('A', '1'), ('B', None), ('A', '2'), ('A', None)]
+
+
+def surge(sector, kind, recent=5):
+    rows = [{'type': 'disclosure', 'rcept_no': f'{sector}-{kind}-{n}', 'stock_code': f'{n}', 'stock_name': f'회사{n}'} for n in range(recent)]
+    return {**finding('event_surge', event_type=kind, recent=recent, monthly_average=1.0, evidence=rows), 'sector_name': sector}
+
+
+SURGES = [surge('제약', '유상증자', 9), surge('제약', '전환사채', 8), surge('자본재', '유상증자', 7), surge('자본재', '최대주주변경', 6), surge('IT', '전환사채')]
+MARKET_NAMES = common.name_pattern(['제약', '자본재', 'IT', '은행', '한국제약'])
+
+
+@pytest.mark.parametrize(('text', 'expected'), [
+    ('최근 1개월 제약 유상증자 공시는 9건이에요', {'제약-유상증자'}),                      # 서버에서 어긋난 문장과 같은 형태
+    ('제약 유상증자 9건, 자본재 최대주주 변경 6건이에요', {'제약-유상증자', '자본재-최대주주변경'}),  # 띄어 쓴 종류
+    ('제약과 자본재의 유상증자 공시가 늘었어요', {'제약-유상증자', '자본재-유상증자'}),
+    ('제약은 유상증자와 전환사채가 모두 늘었어요', {'제약-유상증자', '제약-전환사채'}),
+    ('유상증자는 제약에서 9건, 전환사채는 IT에서 5건이에요', {'제약-유상증자', 'IT-전환사채'}),   # 종류가 먼저 나옴
+    ('유상증자는 제약과 자본재에서 늘었어요', {'제약-유상증자', '자본재-유상증자'}),
+    ('자본재에서 공시가 늘었어요', {'자본재-유상증자', '자본재-최대주주변경'}),              # 종류가 없음
+    ('한국제약이 있는 IT의 전환사채 공시가 늘었어요', {'IT-전환사채'}),                     # 회사 이름 속의 산업군
+])
+def test_match_evidence_follows_sentence(text, expected):
+    claim = common.group_claims(SURGES, STOCKS)[0]
+    picked = common.match_evidence(claim, text, MARKET_NAMES)
+    assert {e['rcept_no'].rpartition('-')[0] for e in picked} == expected and 0 < len(picked) <= common.MAX_EVIDENCE
+
+
+def test_match_evidence_keeps_first_pick_without_target():
+    claim = common.group_claims(SURGES, STOCKS)[0]
+    for text in ('평소보다 늘어난 공시가 있어요', '은행 유상증자 공시가 늘었어요'):
+        assert common.match_evidence(claim, text, MARKET_NAMES) == claim['evidence']
+    burdens = DRAFT['claims'][3]  # 회사가 대상인 규칙은 바꾸지 않음
+    assert common.match_evidence(burdens, TEXTS[3], MARKET_NAMES) == burdens['evidence']
+
+
+def test_match_evidence_in_sector_report_uses_kind():
+    claim = common.group_claims(SURGES[:2], STOCKS)[0]
+    picked = common.match_evidence(claim, '전환사채 공시가 8건으로 늘었어요', MARKET_NAMES, '제약')
+    assert {e['rcept_no'].rpartition('-')[0] for e in picked} == {'제약-전환사채'}
+
+
+def test_match_evidence_for_sector_move():
+    moves = [{**finding('sector_move', sector_median=3.0, market_median=0.2, same_direction=4, stock_count=5,
+                        evidence=[{'type': 'price', 'stock_code': s, 'stock_name': s}]), 'sector_name': s} for s in ('제약', 'IT')]
+    claim = common.group_claims(moves, STOCKS)[0]
+    assert [e['stock_code'] for e in common.match_evidence(claim, 'IT가 하루 +3.00%로 함께 올랐어요', MARKET_NAMES)] == ['IT']
+
+
+def test_save_stores_matching_evidence_with_titles():
+    saved = []
+
+    class Conn:
+        def execute(self, sql, params):
+            rows = [(no, f'제목 {no}') for no in params[0]] if 'raw_disclosures' in sql else [(1,)]
+            return SimpleNamespace(fetchone=lambda: rows[0], fetchall=lambda: rows)
+
+        def cursor(self):
+            return nullcontext(SimpleNamespace(executemany=lambda sql, rows: saved.extend(rows)))
+
+        def commit(self):
+            pass
+
+    draft = {**make_draft(SURGES), 'names': ['제약', '자본재', 'IT'], 'sector_name': None}
+    draft['body'] = {**draft['body'], 'leaders': []}
+    common.save(Conn(), draft, written(['제약 유상증자 공시는 9건이에요'], status='generated', llm_model='m', usage={}))
+    (_, _, text, _, _, values, evidence), = saved
+    assert text == '제약 유상증자 공시는 9건이에요' and values.obj['count'] == 5
+    assert [e['title'] for e in evidence.obj] == [f'제목 제약-유상증자-{n}' for n in range(5)]
 
 
 def test_check_accepts_correct_text():
