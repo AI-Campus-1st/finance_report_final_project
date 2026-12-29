@@ -7,6 +7,7 @@ import { ChatProvider } from './chat/chatContext.jsx'
 import AppLayout from './layout/AppLayout.jsx'
 import AccountPage from './pages/AccountPage.jsx'
 import HomePage from './pages/HomePage.jsx'
+import RelationPage from './reports/RelationPage.jsx'
 import ReportPage from './reports/ReportPage.jsx'
 import StockReportEntry from './reports/StockReportEntry.jsx'
 import SectorPage from './sectors/SectorPage.jsx'
@@ -30,6 +31,7 @@ export default function App() {
               <Route index element={<Navigate to="/home" replace />} />
               <Route path="home" element={<HomePage />} />
               <Route path="reports/:id" element={<ReportPage />} />
+              <Route path="reports/:id/relations" element={<RelationPage />} />
               <Route path="reports/stocks/:code" element={<StockReportEntry />} />
               <Route path="sectors" element={<SectorsPage />} />
               <Route path="sectors/:name" element={<SectorPage />} />
