@@ -76,7 +76,7 @@ export default function ReportPage() {
         <AskButton report={report} className="primary" />
       </header>
       {isMarket && <MarketSections body={report.body} baseDate={report.base_date} />}
-      <ClaimList claims={report.claims} />
+      <ClaimList claims={report.claims} isMarket={isMarket} />
       <EvidenceList report={report} />
     </article>
   )
