@@ -12,6 +12,7 @@
 | 가공 | 급변일 탐지, 공시 유형 판정, 분할·병합 판정, 업종 대장주·트렌드 | 구현 |
 | 생성 | 오늘의 뉴스 카드, 애널리스트 의견 요약, 챗봇 검색 자료 임베딩 | 구현 |
 | 화면 | 홈(오늘의 뉴스, 관심 업종 뉴스), 애널리스트 의견, 관심 종목, 업종 대장주 비교, 챗봇, 계정 | 구현 |
+| 온톨로지 | 개체·관계·규칙 정의 (`shared/ontology.json`). 분석 규칙의 이름과 기준값을 이 파일에서 읽음 | 구현 |
 | 온톨로지 | 사건 5종 추출(유상증자, 전환사채, 최대주주 변경, 감자, 회사분할) | 구현 |
 | 온톨로지 | 주가 움직임과 공시·이슈 연결, 근거 경로 | 예정 |
 | 리포트 | 오늘의 리포트와 산업군 4개 리포트의 내용 선정, 문장 작성, 자동 검사 (`pipeline/llm/report.py`) | 구현 |
@@ -25,7 +26,7 @@ backend/      FastAPI API 서버와 테스트
 frontend/     React + Vite 화면 (PWA)
 pipeline/     수집(collect), 가공(process), LLM 생성(llm), 실행 진입점(run_all.py)
 migrations/   Alembic DB 마이그레이션
-shared/       용어 사전 CSV
+shared/       용어 사전 CSV, 온톨로지 정의(ontology.json)
 tests/        파이프라인 테스트
 docs/         기획안
 data/         수집 원본과 로그 (git 제외)

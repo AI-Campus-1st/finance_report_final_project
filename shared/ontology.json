@@ -1,0 +1,82 @@
+{
+  "version": "ontology-v1",
+  "entities": {
+    "market": {"name": "시장", "table": "raw_indicators", "key": ["indicator_code"]},
+    "sector": {"name": "산업군", "table": "stock_sectors", "key": ["sector_name"]},
+    "company": {"name": "회사", "table": "stock_sectors", "key": ["stock_code"]},
+    "disclosure": {"name": "공시", "table": "raw_disclosures", "key": ["rcept_no"]},
+    "event": {"name": "사건", "table": "events", "key": ["rcept_no"], "types": ["유상증자", "전환사채", "최대주주변경", "감자", "회사분할"]},
+    "financial": {"name": "재무", "table": "raw_financials", "key": ["corp_code", "bsns_year"]},
+    "audit": {"name": "감사의견", "table": "raw_audit_opinions", "key": ["corp_code", "bsns_year"]},
+    "analyst_opinion": {"name": "애널리스트 의견", "table": "raw_analyst_opinions", "key": ["broker", "post_id"]},
+    "price_move": {"name": "주가 움직임", "table": "raw_prices", "key": ["stock_code", "trade_date"]},
+    "claim": {"name": "분석 문장", "table": "report_claims", "key": ["claim_id"]}
+  },
+  "relations": [
+    {"from": "market", "name": "포함", "to": "sector"},
+    {"from": "sector", "name": "포함", "to": "company"},
+    {"from": "company", "name": "제출", "to": "disclosure"},
+    {"from": "disclosure", "name": "알림", "to": "event"},
+    {"from": "company", "name": "보유", "to": "financial"},
+    {"from": "company", "name": "받음", "to": "audit"},
+    {"from": "company", "name": "겪음", "to": "price_move"},
+    {"from": "price_move", "name": "같은 시기", "to": "disclosure"},
+    {"from": "analyst_opinion", "name": "대상", "to": "sector"},
+    {"from": "analyst_opinion", "name": "대상", "to": "company"},
+    {"from": "claim", "name": "근거", "to": "disclosure"},
+    {"from": "claim", "name": "근거", "to": "price_move"},
+    {"from": "claim", "name": "근거", "to": "analyst_opinion"}
+  ],
+  "rules": {
+    "sector_move": {
+      "name": "산업 동반 움직임",
+      "judgment": "산업군 전체의 움직임",
+      "paths": [["market", "sector", "company", "price_move"]],
+      "thresholds": {"move_pct": 2, "market_gap_pp": 1}
+    },
+    "event_surge": {
+      "name": "사건 집중",
+      "judgment": "산업군에서 늘어난 사건",
+      "paths": [["sector", "company", "disclosure", "event"]],
+      "thresholds": {"average_times": 2, "min_count": 3},
+      "watch": "새로 나온 공시의 정정 여부와 실제 진행 결과"
+    },
+    "stock_move": {
+      "name": "종목 고유 움직임",
+      "judgment": "해당 종목에 한정된 움직임",
+      "paths": [["sector", "company", "price_move", "disclosure"]],
+      "thresholds": {"move_pct": 10, "sector_gap_pp": 7, "market_cap_rank": 200},
+      "watch": "크게 움직인 종목의 후속 공시"
+    },
+    "opinion_gap": {
+      "name": "의견과 흐름 비교",
+      "judgment": "의견과 최근 흐름이 다른 산업군·종목",
+      "paths": [["analyst_opinion", "sector", "company", "price_move"], ["analyst_opinion", "company", "price_move"]],
+      "thresholds": {"market_gap_pp": 5},
+      "watch": "증권사 의견의 변경 여부"
+    },
+    "financial_burden": {
+      "name": "재무 부담",
+      "judgment": "확인이 필요한 회사",
+      "risk": true,
+      "paths": [["sector", "company", "financial"], ["sector", "company", "disclosure", "event"]],
+      "thresholds": {"debt_ratio_quantile": 0.75, "event_months": 6, "event_types": ["유상증자", "전환사채"], "excluded_sectors": ["금융"]},
+      "watch": "자금 조달 공시의 납입 결과와 다음 정기보고서의 부채비율"
+    },
+    "earnings_turn": {
+      "name": "실적 전환",
+      "judgment": "실적 변화",
+      "paths": [["sector", "company", "financial"]],
+      "thresholds": {},
+      "watch": "다음 정기보고서의 영업이익"
+    },
+    "audit_risk": {
+      "name": "감사 위험",
+      "judgment": "감사보고서 확인이 필요한 회사",
+      "risk": true,
+      "paths": [["sector", "company", "audit"]],
+      "thresholds": {"opinions": ["한정", "부적정", "의견거절"]},
+      "watch": "다음 감사보고서의 의견과 계속기업 관련 기재"
+    }
+  }
+}
