@@ -7,7 +7,8 @@
 - `check`: 규칙과 근거 존재, 금지 표현, 아래 값 대조
   - 숫자: 반올림과 만·억·조 표기 허용. 개수와 날짜는 그대로여야 함
   - 이름: 사실에 없는 회사, 다른 회사의 값
-  - 기간: 제목에 강세·약세를 쓰면 하루인지 1개월인지 함께 표시
+  - 기간: 제목에 강세·약세나 수익률을 쓰면 하루인지 1개월인지 함께 표시
+  - 조건: 재무 부담 회사는 부채비율과 자금 조달 공시 조건을 모두 만족한 회사이므로 두 조건을 함께 표시
   - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
 - 애널리스트 의견 목록과 이슈는 LLM에 보내지 않고 `body`에 그대로 저장
 '''
@@ -23,11 +24,12 @@ from load_raw import log
 from news_brief import KST, parse_json
 from sector_rules import BURDEN_MONTHS, BURDEN_QUANTILE, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
 
-PROMPT_VERSION = 'report-v1'
+PROMPT_VERSION = 'report-v2'  # v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함
 HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
 LINE_MAX = 160
 MAX_TOKENS = 6000
 MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
+BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
 CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
 
@@ -37,7 +39,7 @@ BANNED = [*ADVICE, *UNCERTAIN]
 UP = re.compile('상승|높|올라|올랐|오른|오름|웃|증가|강세|강한|강했')
 FALL = re.compile('하락|내림|내려|내렸|내린|감소|떨어')
 LOWER = re.compile('낮|밑|약세|약한|약했')  # 양수끼리 비교할 때도 쓰므로 %p(차이 값)에서만 방향으로 봄
-TREND_WORD = re.compile('강세|약세|부진|선방')
+TREND_WORD = re.compile('강세|약세|부진|선방|수익률|낙폭|마이너스|플러스')
 PERIOD_WORD = re.compile('하루|오늘|개월|한 달')
 OPPOSITE = re.compile('반대|다른 방향')
 NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(만|억|조)?\s*(개월|개|건|곳|종목|년|월|일|-)?')
@@ -61,6 +63,7 @@ SYSTEM = '''너는 주식 초보에게 산업 분석 리포트를 쓰는 작성�
 - 이름을 여럿 쓸 때는 이름마다 바로 뒤에 그 값을 붙여. 예: 'A 3%, B 5%'. 'A와 B는 각각 3%, 5%'처럼 묶지 마
 - 강세·약세·부진처럼 흐름을 말할 때는 '하루', '최근 1개월'처럼 기간을 함께 써. 하루 값과 1개월 값은 서로 다른 내용이니 섞지 마
 - 의견과 흐름을 비교하는 항목에는 증권사의 의견이 무엇이었는지 꼭 써
+- 재무 부담 항목의 회사 수는 두 조건을 모두 만족한 회사의 수야. summary에 쓸 때도 '부채비율이 산업군 {burden_top}이고 최근 {burden_months}개월에 자금 조달 공시를 낸 회사'처럼 두 조건을 꼭 함께 써
 - 숫자만 나열하지 마. 먼저 무엇이 어떻다는 뜻을 쓰고, 근거가 되는 숫자를 1~3개만 붙여
   - 나쁜 예: 'A 바이 의견, 최근 1개월 -4.70%, 시장 +2.41%로 달랐어요'
   - 좋은 예: 'A는 증권사의 바이 의견과 달리 최근 1개월 동안 -4.70%로 시장보다 약했어요'
@@ -167,7 +170,7 @@ def claim_text(claim):
         return f'증권사 의견과 최근 1개월 흐름이 다른 대상이 {v["count"]}개 있어요: {listed}'
     year = items[0]['fiscal_year']
     if rule == 'financial_burden':
-        return (f'{year}년 부채비율이 산업군 상위 {round((1 - BURDEN_QUANTILE) * 100)}%이고 최근 {BURDEN_MONTHS}개월에 자금 조달 공시를 낸 '
+        return (f'{year}년 부채비율이 산업군 {BURDEN_TOP}이고 최근 {BURDEN_MONTHS}개월에 자금 조달 공시를 낸 '
                 f'회사가 {v["count"]}개예요: {listed}')
     if rule == 'earnings_turn':
         return f'{year}년 영업이익이 흑자로 바뀐 회사는 {v["to_profit"]}개, 적자로 바뀐 회사는 {v["to_loss"]}개예요'
@@ -272,6 +275,14 @@ def check_text(text, lines, pattern, subject, limit, allow_source_words=False):
             raise ValueError(f'등락 방향이 다름 ({m[0].strip()}): {text}')
 
 
+def check_burden(text, count=None):
+    '''재무 부담 회사를 설명하는 문장에 두 조건이 모두 있는지 검사. count를 주면 그 회사 수를 쓴 문장만 검사'''
+    if count and not (re.search(rf'(?<!\d){count}\s*(개|곳)(?!월)', text) and re.search('자금 조달|부채비율', text)):
+        return
+    if BURDEN_TOP not in text or '자금 조달' not in text:
+        raise ValueError(f'재무 부담 회사의 조건(부채비율 {BURDEN_TOP}, 자금 조달 공시)이 빠짐: {text}')
+
+
 def check(draft, written):
     '''제목, 요약, 분석 문장 검사. 규칙 위반이면 ValueError'''
     pattern, subject = name_pattern(draft['names']), draft['sector_name']
@@ -284,6 +295,9 @@ def check(draft, written):
         raise ValueError('summary는 1~3개')
     for text in written['summary']:
         check_text(text, everything, pattern, subject, LINE_MAX)
+    for count in (c['values']['count'] for c in claims if c['rule'] == 'financial_burden'):
+        for text in (written['headline'], *written['summary']):
+            check_burden(text, count)
     if len(texts) != len(claims):
         raise ValueError(f'분석 문장은 {len(claims)}개')
     for claim, text in zip(claims, texts):
@@ -292,6 +306,8 @@ def check(draft, written):
         check_text(text, claim_lines(claim), pattern, subject, LINE_MAX, allow_source_words=claim['rule'] == 'opinion_gap')
         if claim['rule'] == 'opinion_gap' and '의견' not in text:
             raise ValueError(f'의견 비교 문장에 증권사 의견이 없음: {text}')
+        if claim['rule'] == 'financial_burden':
+            check_burden(text)
 
 
 def read_answer(content, model, count):
@@ -309,7 +325,7 @@ def write(client, model, draft):
     subject = draft['sector_name'] or '국내 주식시장'
     request = {'subject': subject, 'facts': body_lines(draft),
                'claims': [{'no': n, 'rule': c['rule_name'], 'lines': claim_lines(c)} for n, c in enumerate(draft['claims'], start=1)]}
-    first = [{'role': 'system', 'content': SYSTEM.format(guide=GUIDE[draft['kind']])},
+    first = [{'role': 'system', 'content': SYSTEM.format(guide=GUIDE[draft['kind']], burden_top=BURDEN_TOP, burden_months=BURDEN_MONTHS)},
              {'role': 'user', 'content': json.dumps(request, ensure_ascii=False)}]
     messages, usage = first, {'input_tokens': 0, 'output_tokens': 0}
     for _ in range(2):

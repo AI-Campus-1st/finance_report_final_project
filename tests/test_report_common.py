@@ -45,7 +45,7 @@ def make_draft(findings=FINDINGS):
 
 DRAFT = make_draft()
 TEXTS = ['가나전자는 +12.37%, 마바3S는 -10.29%로 크게 움직였어요', '전환사채 공시가 최근 1개월 8건으로 월평균 2.58건보다 많아요',
-         '가나전자는 매수 의견과 달리 최근 1개월 -16.79%예요', '다라화학은 부채비율이 181.13%로 높은 편이에요']
+         '가나전자는 매수 의견과 달리 최근 1개월 -16.79%예요', '부채비율이 산업군 상위 25%이고 최근 6개월에 자금 조달 공시를 낸 회사는 2개이고, 다라화학은 181.13%예요']
 
 
 def written(texts=TEXTS, **change):
@@ -116,9 +116,12 @@ def test_check_rejects(text):
 
 
 @pytest.mark.parametrize('change', [
-    {'headline': '가' * 61}, {'headline': '가나전자 강세'}, {'summary': []}, {'summary': ['a'] * 4}, {'summary': '문장'}, {'claims': TEXTS[:3]},
+    {'headline': '가' * 61}, {'headline': '가나전자 강세'}, {'headline': '산업군 수익률은 마이너스예요'}, {'summary': []}, {'summary': ['a'] * 4}, {'summary': '문장'}, {'claims': TEXTS[:3]},
     {'claims': [*TEXTS[:2], '가나전자는 최근 1개월 -16.79%예요', TEXTS[3]]},   # 의견 누락
     {'claims': [*TEXTS[:3], '전환사채 공시가 8건이에요']},   # 다른 항목의 값
+    {'claims': [*TEXTS[:3], '최근 6개월에 자금 조달 공시를 낸 회사는 2개예요']},   # 부채비율 조건 누락
+    {'claims': [*TEXTS[:3], '부채비율이 산업군 상위 25%인 회사는 2개예요']},   # 공시 조건 누락
+    {'summary': ['자금 조달 공시를 낸 회사는 2개예요']},
 ])
 def test_check_rejects_form(change):
     with pytest.raises(ValueError):
