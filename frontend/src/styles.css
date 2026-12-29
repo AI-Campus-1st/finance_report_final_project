@@ -224,8 +224,13 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .hero-title { font-size: 2.125rem; font-weight: 800; line-height: 1.32; letter-spacing: -0.045em; }
 .hero .muted { color: var(--on-wine-soft); }
 .hero .primary { background: #ffffff; border-color: #ffffff; color: var(--wine-deep); }
+.hero .on-wine { background: transparent; border-color: var(--on-wine-soft); color: #ffffff; }
+.hero-actions { display: grid; gap: var(--space-xs); }
 .hero :focus-visible { outline-color: #ffffff; }
-@media (hover: hover) { .hero .primary:not(:disabled):hover { background: var(--wine-tint); border-color: var(--wine-tint); } }
+@media (hover: hover) {
+  .hero .primary:not(:disabled):hover { background: var(--wine-tint); border-color: var(--wine-tint); }
+  .hero .on-wine:not(:disabled):hover { background: var(--wine-deep); border-color: #ffffff; }
+}
 
 .card { display: grid; gap: var(--space-sm); padding: 24px; border-radius: var(--radius-lg); background: var(--canvas); box-shadow: var(--shadow-card); }
 .soft-panel { padding: 24px; border-radius: var(--radius-lg); background: var(--surface); }
@@ -468,6 +473,8 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .chat-resize-x:hover, .chat-resize-x:focus-visible { background: var(--line-strong); }
 .chat-resize-xy { position: absolute; z-index: 2; left: 0; top: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; }
 .chat-guide { padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.chat-report { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: 2px 12px 2px 20px; border-bottom: 1px solid var(--line); background: var(--wine-tint); }
+.chat-report .link { flex: none; padding: 4px 8px; }
 .chat-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-md); padding: 20px; overflow-y: auto; }
 .chat-suggestions { flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
 .chat-suggestions button { flex: 0 1 auto; font-size: 0.875rem; white-space: normal; }

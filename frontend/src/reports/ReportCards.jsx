@@ -4,12 +4,13 @@
 // - 오늘 만든 리포트가 아니면(일·월요일, 휴장일, 08:00 전, 생성 실패) "지난 리포트" 표시
 // - 시장 리포트가 없으면 "오늘의 리포트를 준비 중이에요", 불러오기 실패는 카드 자리에 [다시 시도]
 // - 로그인 상태가 바뀌거나 관심 업종을 바꾸면(SECTOR_EVENT) 다시 조회
-// - [자세히 보기]는 리포트 상세 화면(/reports/:id)으로 이동. TODO: [챗봇에게 질문하기]는 챗봇 연결(#56)과 함께 추가
+// - [자세히 보기]는 리포트 상세 화면(/reports/:id)으로 이동, [챗봇에게 질문하기]는 그 리포트로 챗봇 창 열기
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import { SECTOR_EVENT } from '../news/SectorPickModal.jsx'
+import AskButton from './AskButton.jsx'
 import { ReportMeta, Summary, shortDate, signed } from './common.jsx'
 
 const PERIODS = [
@@ -55,7 +56,10 @@ function MarketCard({ report }) {
         <h2 className="hero-title">{report.headline}</h2>
         <Summary lines={report.summary} />
       </div>
-      <DetailLink report={report} name="오늘의 리포트" className="primary block-mobile" />
+      <div className="hero-actions">
+        <DetailLink report={report} name="오늘의 리포트" className="primary block-mobile" />
+        <AskButton report={report} className="on-wine" />
+      </div>
     </article>
   )
 }
@@ -68,6 +72,7 @@ function SectorCard({ report }) {
       <Summary lines={report.summary} />
       <div className="actions">
         <DetailLink report={report} name={`${report.sector_name} 리포트`} className="soft block-mobile" />
+        <AskButton report={report} />
       </div>
     </article>
   )

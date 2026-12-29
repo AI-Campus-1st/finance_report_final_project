@@ -56,8 +56,9 @@ export const api = {
 
   // 챗봇 (CMP-01, F-13~F-19, F-25)
   // webSearch: 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청
-  chatAsk: (question, webSearch = false) =>
-    request('/api/chat', { method: 'POST', body: JSON.stringify({ question, web_search: webSearch }) }),
+  // reportId: 질문 기준 리포트. 없으면 null
+  chatAsk: (question, { webSearch = false, reportId = null } = {}) =>
+    request('/api/chat', { method: 'POST', body: JSON.stringify({ question, web_search: webSearch, report_id: reportId }) }),
   chatHistory: () => request('/api/chat/history'),
 
   // 리포트: 홈 카드 (HOM-01·HOM-02), 상세 (RPT-01·RPT-02)

@@ -5,6 +5,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import AnalystPage from './analyst/AnalystPage.jsx'
 import { AuthProvider } from './auth.jsx'
+import { ChatProvider } from './chat/chatContext.jsx'
 import { Loading } from './components/StatusView.jsx'
 import AppLayout from './layout/AppLayout.jsx'
 import AccountPage from './pages/AccountPage.jsx'
@@ -22,7 +23,13 @@ export default function App() {
       <ToastProvider>
         <BrowserRouter>
           <Routes>
-            <Route element={<AppLayout />}>
+            <Route
+              element={
+                <ChatProvider>
+                  <AppLayout />
+                </ChatProvider>
+              }
+            >
               <Route index element={<Navigate to="/home" replace />} />
               <Route path="home" element={<HomePage />} />
               <Route path="reports/:id" element={<ReportPage />} />
