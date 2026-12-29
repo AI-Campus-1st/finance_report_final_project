@@ -6,18 +6,11 @@
 // - 로그인 상태가 바뀌거나 관심 업종을 바꾸면(SECTOR_EVENT) 다시 조회
 // - [자세히 보기]는 리포트 상세 화면(/reports/:id)으로 이동, [챗봇에게 질문하기]는 그 리포트로 챗봇 창 열기
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import { SECTOR_EVENT } from '../news/SectorPickModal.jsx'
 import AskButton from './AskButton.jsx'
-import { ReportMeta, Summary, shortDate, signed } from './common.jsx'
-
-const PERIODS = [
-  ['1m', '1개월'],
-  ['3m', '3개월'],
-  ['6m', '6개월'],
-]
+import { DetailLink, ReportMeta, Summary, TrendTable, shortDate } from './common.jsx'
 
 function useReportsToday(isLoggedIn) {
   const [state, setState] = useState({ loading: true, data: null, error: null })
@@ -37,15 +30,6 @@ function useReportsToday(isLoggedIn) {
   }, [reload, isLoggedIn])
 
   return { ...state, reload }
-}
-
-// 화면 읽기 프로그램에서 두 카드의 버튼을 구분하도록 카드 이름을 함께 읽음
-function DetailLink({ report, name, className }) {
-  return (
-    <Link to={`/reports/${report.report_id}`} className={`button ${className}`}>
-      <span className="visually-hidden">{name}</span> 자세히 보기
-    </Link>
-  )
 }
 
 function MarketCard({ report }) {
@@ -88,25 +72,7 @@ function TrendCard({ trend, baseDate }) {
       </p>
       <h2 className="section-title">{trend.sector_name}</h2>
       <p className="muted">이 산업군 리포트는 준비 중이에요</p>
-      <table className="table">
-        <caption className="visually-hidden">{trend.sector_name}의 최근 수익률과 시장 대비 차이</caption>
-        <thead>
-          <tr>
-            <th scope="col">기간</th>
-            <th scope="col">수익률</th>
-            <th scope="col">시장 대비</th>
-          </tr>
-        </thead>
-        <tbody>
-          {PERIODS.map(([key, label]) => (
-            <tr key={key}>
-              <th scope="row">최근 {label}</th>
-              <td>{signed(trend[`return_${key}`], '%')}</td>
-              <td>{signed(trend[`excess_${key}`], '%p')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <TrendTable trend={trend} />
     </article>
   )
 }

@@ -1,5 +1,13 @@
-// 리포트 화면 공통: 날짜·값 표시, 원문 주소, 머리글, 요약 (홈 카드와 상세 화면)
+// 리포트 화면 공통: 날짜·값 표시, 원문 주소, 머리글, 요약 (홈 카드, 상세 화면, 산업군 화면)
+import { Link } from 'react-router-dom'
 import GlossaryText from '../components/GlossaryText.jsx'
+
+// 흐름을 보여 주는 기간: 응답 값의 이름 끝부분과 표시 이름
+export const PERIODS = [
+  ['1m', '1개월'],
+  ['3m', '3개월'],
+  ['6m', '6개월'],
+]
 
 // 'YYYY-MM-DD' → 'M월 D일'
 export function shortDate(iso) {
@@ -48,5 +56,39 @@ export function Summary({ lines }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+// 화면 읽기 프로그램에서 리포트마다 버튼을 구분하도록 리포트 이름을 함께 읽음
+export function DetailLink({ report, name, className }) {
+  return (
+    <Link to={`/reports/${report.report_id}`} className={`button ${className}`}>
+      <span className="visually-hidden">{name}</span> 자세히 보기
+    </Link>
+  )
+}
+
+// 산업군의 최근 1·3·6개월 수익률과 시장 대비 차이
+export function TrendTable({ trend }) {
+  return (
+    <table className="table">
+      <caption className="visually-hidden">{trend.sector_name}의 최근 수익률과 시장 대비 차이</caption>
+      <thead>
+        <tr>
+          <th scope="col">기간</th>
+          <th scope="col">수익률</th>
+          <th scope="col">시장 대비</th>
+        </tr>
+      </thead>
+      <tbody>
+        {PERIODS.map(([key, label]) => (
+          <tr key={key}>
+            <th scope="row">최근 {label}</th>
+            <td>{signed(trend[`return_${key}`], '%')}</td>
+            <td>{signed(trend[`excess_${key}`], '%p')}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }

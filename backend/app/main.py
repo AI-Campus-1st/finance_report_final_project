@@ -22,6 +22,7 @@ from app.news import router as news_router
 from app.peers import router as peers_router
 from app.report_detail import router as report_detail_router
 from app.reports import router as reports_router
+from app.sector_reports import router as sector_reports_router
 from app.sectors import router as sectors_router
 from app.watchlist import router as watchlist_router
 
@@ -40,6 +41,7 @@ app.include_router(accounts_router)
 app.include_router(news_router)
 app.include_router(reports_router)
 app.include_router(report_detail_router)
+app.include_router(sector_reports_router)
 app.include_router(sectors_router)
 app.include_router(interest_router)
 app.include_router(analyst_router)

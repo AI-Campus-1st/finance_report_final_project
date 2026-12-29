@@ -11,6 +11,8 @@ import AppLayout from './layout/AppLayout.jsx'
 import AccountPage from './pages/AccountPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import ReportPage from './reports/ReportPage.jsx'
+import SectorPage from './sectors/SectorPage.jsx'
+import SectorsPage from './sectors/SectorsPage.jsx'
 import { ToastProvider } from './toast.jsx'
 import WatchlistPage from './watchlist/WatchlistPage.jsx'
 
@@ -33,6 +35,8 @@ export default function App() {
               <Route index element={<Navigate to="/home" replace />} />
               <Route path="home" element={<HomePage />} />
               <Route path="reports/:id" element={<ReportPage />} />
+              <Route path="sectors" element={<SectorsPage />} />
+              <Route path="sectors/:name" element={<SectorPage />} />
               <Route path="analyst" element={<AnalystPage />} />
               <Route path="watchlist" element={<WatchlistPage />} />
               <Route

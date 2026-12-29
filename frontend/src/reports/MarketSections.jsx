@@ -1,6 +1,8 @@
 // 오늘의 리포트 본문 (RPT-01): 시장 흐름, 산업군 순위, 주요 사건, 오늘의 이슈, 애널리스트 의견
 // - 값은 저장된 body를 그대로 표시. 이슈와 의견은 자료가 없으면 항목을 숨김
+import { Link } from 'react-router-dom'
 import GlossaryText from '../components/GlossaryText.jsx'
+import { sectorPath } from '../sectors/paths.js'
 import { SourceLink, dartUrl, signed } from './common.jsx'
 
 const RANK_COUNT = 3
@@ -35,19 +37,21 @@ function MarketFlow({ indices, rates, baseDate }) {
   )
 }
 
-// TODO: 산업군 화면(/sectors/:name, RPT-04)이 생기면 이름을 누를 때 이동
+// 누르면 그 산업군 화면으로 이동
 function RankList({ title, sectors }) {
   return (
     <div>
       <h3 className="eyebrow">{title}</h3>
       <ol className="list">
         {sectors.map((s) => (
-          <li key={s.sector_name} className="list-row">
-            <span className="list-title">{s.sector_name}</span>
-            <span className="rank-value">
-              <strong>{signed(s.excess_1m, '%p', 2)}</strong>
-              <span className="small muted">수익률 {signed(s.return_1m, '%', 2)}</span>
-            </span>
+          <li key={s.sector_name}>
+            <Link to={sectorPath(s.sector_name)} className="list-row">
+              <span className="list-title">{s.sector_name}</span>
+              <span className="rank-value">
+                <strong>{signed(s.excess_1m, '%p', 2)}</strong>
+                <span className="small muted">수익률 {signed(s.return_1m, '%', 2)}</span>
+              </span>
+            </Link>
           </li>
         ))}
       </ol>
