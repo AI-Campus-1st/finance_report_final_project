@@ -347,6 +347,21 @@ def write(client, model, draft):
     return {**default_written(draft), 'llm_model': model, 'usage': usage}
 
 
+def report_facts(draft):
+    '''리포트에 저장할 챗봇 근거. 기존 계산 결과와 순위 사용'''
+    body = draft['body']
+    facts = body_lines(draft)
+    if draft['kind'] == 'market':
+        for key, label, unit in (('median_1d', '하루 중앙값', '%'), ('excess_1m', '1개월 시장 대비', '%p')):
+            ranked = sorted((s for s in body['sectors'] if s[key] is not None), key=lambda s: -s[key])
+            facts.extend(f'{label} {n}위 {s["sector_name"]} {signed(s[key], unit)}'
+                         for n, s in enumerate(ranked, start=1))
+    elif body['events']:
+        count = sum(event['recent'] for event in body['events'].values())
+        facts.append(f'최근 1개월 사건 공시 {count}건')
+    return facts + [line for claim in draft['claims'] for line in claim_lines(claim)]
+
+
 def save(conn, draft, written=None, report_date=None):
     '''리포트 1건 저장 → report_id. 같은 날짜의 같은 리포트는 번호를 유지하고 내용만 교체. written이 없으면 기본 문장'''
     written = written or default_written(draft)
@@ -360,7 +375,7 @@ def save(conn, draft, written=None, report_date=None):
                llm_model = EXCLUDED.llm_model, usage = EXCLUDED.usage, generated_at = now()
            RETURNING report_id''',
         (report_date or datetime.now(KST).date(), draft['base_date'], draft['kind'], draft['sector_name'], written['headline'].strip(),
-         Jsonb(written['summary']), Jsonb(draft['body']), written['status'], RULE_VERSION,
+         Jsonb(written['summary']), Jsonb({**draft['body'], 'facts': report_facts(draft)}), written['status'], RULE_VERSION,
          PROMPT_VERSION if written['llm_model'] else None, written['llm_model'], Jsonb(written['usage']))).fetchone()[0]
     conn.execute('DELETE FROM report_claims WHERE report_id = %s', (report_id,))
     with conn.cursor() as cur:

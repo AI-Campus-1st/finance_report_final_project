@@ -178,3 +178,8 @@ def test_write_uses_default_after_two_failures(bad):
     result = common.write(FakeClient(bad, bad), 'm', DRAFT)
     assert result['status'] == 'data_only' and result['llm_model'] == 'm'
     assert result['claims'] == [common.claim_text(c) for c in DRAFT['claims']]
+
+def test_report_facts_include_calculated_values_and_event_total():
+    facts = common.report_facts(make_draft())
+    assert '최근 1개월 사건 공시 8건' in facts
+    assert any('가나전자' in item and '+12.37%' in item for item in facts)
