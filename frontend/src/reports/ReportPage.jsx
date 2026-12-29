@@ -12,6 +12,7 @@ import AskButton from './AskButton.jsx'
 import ClaimList from './ClaimList.jsx'
 import EvidenceList from './EvidenceList.jsx'
 import MarketSections from './MarketSections.jsx'
+import StockTimeline from './StockTimeline.jsx'
 import { ReportMeta, Summary } from './common.jsx'
 
 const NOT_FOUND = { status: 404 }
@@ -76,6 +77,7 @@ export default function ReportPage() {
         <AskButton report={report} className="primary" />
       </header>
       {isMarket && <MarketSections body={report.body} baseDate={report.base_date} />}
+      {report.kind === 'stock' && <StockTimeline timeline={report.timeline} />}
       <ClaimList claims={report.claims} isMarket={isMarket} />
       <EvidenceList report={report} />
     </article>

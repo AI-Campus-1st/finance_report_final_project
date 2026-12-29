@@ -5,7 +5,7 @@
     공시 목록·원문, 각 적재, 공시 본문 추출, 사건 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재)
-  - news: cron 실행 (오늘의 시장·산업군 리포트 생성)
+  - news: cron 실행 (오늘의 시장·산업군 리포트 생성, 주가 급변일의 공시·이슈 연결)
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 관리종목 현재 목록과 적재, 상장폐지사유 감사의견, 한국거래소 보도자료)
   - 보류: pykrx KOSPI 투자지표(PER·PBR·배당수익률, `pykrx_collect.py fundamental`, `load_raw.py pykrx_indicators`)는
@@ -45,6 +45,7 @@ import dart_disclosures_collect  # noqa: E402
 import dart_full_collect  # noqa: E402
 import disclosure_body  # noqa: E402
 import disclosure_events  # noqa: E402
+import event_links  # noqa: E402
 import ecos_rates  # noqa: E402
 import fsc_corp_info  # noqa: E402
 import fsc_index  # noqa: E402
@@ -93,6 +94,7 @@ STEPS = {
     ],
     'news': [
         ('build_reports', report.run),
+        ('link_price_events', event_links.run),
     ],
     'local': [
         ('collect_kind', kind_managed_disclosures.run),

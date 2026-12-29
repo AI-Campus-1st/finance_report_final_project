@@ -287,6 +287,21 @@ class Report(Base):
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class EventLink(Base):
+    '''같은 시기에 나온 종목 공시·이슈 연결'''
+
+    __tablename__ = 'event_links'
+
+    link_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    stock_code: Mapped[str] = mapped_column(String(12), nullable=False)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False)
+    change: Mapped[float] = mapped_column(Numeric(8, 4), nullable=False)
+    rcept_no: Mapped[str | None] = mapped_column(String(14))
+    report_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('reports.report_id', ondelete='CASCADE'))
+    issue_idx: Mapped[int | None] = mapped_column(Integer)
+    evidence: Mapped[dict] = mapped_column(JsonData, nullable=False)
+
+
 class ReportClaim(Base):
     '''리포트의 분석 문장. 적용 규칙, 계산 값, 근거 목록 포함'''
 
