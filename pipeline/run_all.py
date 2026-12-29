@@ -5,9 +5,9 @@
     공시 목록·원문, 각 적재, 공시 본문 추출, 사건 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재)
-  - news: 매일 08:00 KST cron 실행 (오늘의 뉴스 카드 LLM 생성). daily보다 먼저 실행해 장 시작 전에 카드 준비
+  - news: 매일 08:00 KST cron 실행 (오늘의 뉴스 카드 LLM 생성). 장 시작 전에 카드 준비
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
-    (관리종목 지정 공시, 관리종목 현재 목록, 상장폐지사유 감사의견, 한국거래소 보도자료)
+    (관리종목 지정 공시, 관리종목 현재 목록과 적재, 상장폐지사유 감사의견, 한국거래소 보도자료)
   - 보류: pykrx KOSPI 투자지표(PER·PBR·배당수익률, `pykrx_collect.py fundamental`, `load_raw.py pykrx_indicators`)는
     현재 출처(금융위원회 데이터셋)에 없고 사용하는 곳이 없어 daily에서 제외. 필요하면 수동 실행
   - 미등록: 분할·병합 판정(`price_adjust_events.py`), 급변일 탐지(`price_jumps.py`), 공시 유형 판정(`disclosure_rule_labels.py`),
@@ -53,6 +53,7 @@ import kind_managed_disclosures  # noqa: E402
 import kind_market_actions  # noqa: E402
 import krx_daily_prices  # noqa: E402
 import load_raw  # noqa: E402
+import load_realdata_inputs  # noqa: E402
 import mirae_analyst  # noqa: E402
 import press_collect  # noqa: E402
 import pykrx_collect  # noqa: E402
@@ -96,6 +97,7 @@ STEPS = {
     'local': [
         ('collect_kind', kind_managed_disclosures.run),
         ('collect_kind_managed_list', kind_market_actions.run),  # 관리종목 현재 목록 스냅샷 (관리종목 확인용)
+        ('load_market_actions', partial(load_realdata_inputs.run, ['market_actions'])),
         ('collect_delisting_audit', dart_audit_opinions.run),
         ('collect_press_krx', partial(press_collect.run, ['krx'])),
     ],

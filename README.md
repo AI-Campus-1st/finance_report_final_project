@@ -120,8 +120,8 @@ docker compose exec db rm /tmp/finance.dump
 
 덤프만으로 되지 않는 것
 
-- 매일 수집을 이어서 실행: 수집 단계는 DB가 아니라 `data/raw/`의 원본 파일로 이어 받을 위치를 정함. 이어서 수집하려면 수집을 맡은 팀원의 `data/raw/`도 필요
-- 업종 대장주·트렌드 재계산(`sector_trend.py`): KRICS 업종 파일과 시세 원본 파일 필요
+- 매일 수집을 이어서 실행: 수집 단계는 DB가 아니라 `data/raw/`의 원본 파일로 이어 받을 위치를 정함. `pipeline/collect/restore_state.py`를 먼저 실행하면 DB 기준으로 이어받기 기록을 만듦. 서버 수집 방법은 [docs/수집.md](docs/수집.md)
+- 업종 대장주·트렌드 재계산(`sector_trend.py`): KRICS 업종 파일 필요. 시세 파일은 `restore_state.py`가 DB에서 만듦
   - KRICS 파일은 담당자가 한국거래소 정보데이터시스템에서 중분류별 `.xls` 24개를 직접 내려받아 `data/raw/krx/krics/`에 저장 (자동 수집 금지)
 - 오늘의 뉴스 카드와 챗봇 검색 자료(`news_briefs`, `public_docs`): 현재 덤프에 없음. `OPENAI_API_KEY` 입력 후 `news_brief.py`, `rag_index.py`로 생성 (비용 발생)
 
