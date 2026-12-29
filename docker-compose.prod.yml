@@ -45,6 +45,9 @@ services:
       - frontend
     logging: *logging
 
+  pipeline:
+    logging: *logging
+
 networks:
   default:
     ipam:

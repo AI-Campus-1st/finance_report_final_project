@@ -10,8 +10,8 @@ git checkout "$BRANCH"
 git pull --ff-only origin "$BRANCH"
 
 # 메모리가 작은 서버에서 동시에 빌드하지 않도록 하나씩 진행
-for service in backend frontend; do
-  docker compose --profile app build "$service"
+for service in backend frontend pipeline; do
+  docker compose --profile app --profile batch build "$service"
 done
 docker compose up -d --wait db
 docker compose --profile app run --rm --no-deps backend sh -c 'cd /app && alembic upgrade head'
