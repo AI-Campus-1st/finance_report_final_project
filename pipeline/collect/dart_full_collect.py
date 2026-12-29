@@ -11,7 +11,6 @@
   - 손익계산서(IS·CIS): `thstrm_amount`는 3개월 값, `thstrm_add_amount`는 연초부터 누적 값.
     전년 같은 기간은 `frmtrm_q_amount`(3개월), `frmtrm_add_amount`(누적)
   - 현금흐름표(CF): `thstrm_amount`가 누적 값이고 `thstrm_add_amount`는 없음. 재무상태표(BS)는 기말 잔액
-  - 누적·전년 동기 금액은 `raw_financials`에 열이 없어 JSONL에만 보관
 - 결과: `data/raw/dart/full/` 아래 JSONL 파일 (한 줄에 응답 1건, git 미포함)
   - `audit_opinions.jsonl`, `financials.jsonl`
 - 재시작: 이미 저장된 (회사, 사업연도, 보고서 종류) 조합은 건너뜀. 중간에 멈춰도 다시 실행하면 이어서 수집
