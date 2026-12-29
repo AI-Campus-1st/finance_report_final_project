@@ -373,17 +373,17 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | `trend` | 객체 | `median_1d`, `return_*`(%), `median_*`(%), `excess_*`(%p). 기간은 `1m`, `3m`, `6m` |
 | `events` | 객체 | `{사건 종류: {recent, monthly_average}}`. 최근 1개월 건수와 이전 12개월 월평균 |
-| `new_events` (추가) | 목록 | `stock_code`, `stock_name`, `event_type`, `rcept_no`, `title`, `event_date` |
+| `new_events` | 목록 | `stock_code`, `stock_name`, `event_type`, `rcept_no`, `title`, `event_date` |
 | `fiscal_year` | 숫자 | 재무와 감사의견의 사업연도 |
 | `leaders` | 목록 최대 5개 | `stock_code`, `stock_name`, `market_cap`(원), `revenue_growth`, `op_margin`, `debt_ratio`(%) |
-| `audit_unknown` (추가) | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
+| `audit_unknown` | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
 | `watch` | 문자열 목록 최대 3개 | 확인할 점. `shared/ontology.json`의 `watch` 문구 |
 
 공통
 
 | 항목 | 형식 | 내용 |
 |---|---|---|
-| `filing_date` (추가) | `YYYY-MM-DD` | 공시 기준일 |
+| `filing_date` | `YYYY-MM-DD` | 공시 기준일 |
 | `issues` | 목록 최대 3개 | `text`, `sectors`, `companies`, `sources`(`title`, `url`, `publisher`, 추가할 `published_at`) |
 | `analyst` | 목록 | `broker`, `published_at`, `target`, `opinion`, `post_id`. 최신순 |
 | `facts` (추가) | 문자열 목록 | 챗봇이 읽는 사실. 화면에는 보내지 않음 |

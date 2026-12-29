@@ -217,7 +217,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 @media (max-width: 639px) { .form { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- 7-3. 강조 영역, 카드, 묶음 ---------- */
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-lg) var(--space-2xl); padding: 32px; border-radius: var(--radius-xl); background: var(--wine); color: #ffffff; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-lg) var(--space-2xl); padding: 32px; border-radius: var(--radius-lg); background: var(--wine); color: #ffffff; box-shadow: var(--shadow-card); }
 .hero-text { display: grid; gap: var(--space-xs); max-width: 40rem; }
 .hero-title { font-size: 2.125rem; font-weight: 800; line-height: 1.32; letter-spacing: -0.045em; }
 .hero .muted { color: var(--on-wine-soft); }

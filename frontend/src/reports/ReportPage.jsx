@@ -1,6 +1,6 @@
-// 리포트 상세 (/reports/:id, RPT-01·RPT-03). GET /api/reports/{id}
+// 리포트 상세 (/reports/:id, RPT-01·RPT-02·RPT-03). GET /api/reports/{id}
 // - 공통: 날짜, 제목, 요약, 분석 문장과 근거. 문장 작성에 실패해 기본 문장으로 저장된 리포트(data_only)도 같은 화면
-// - 본문: 시장은 MarketSections. TODO: 산업군 본문(RPT-02)은 SectorSections로 추가
+// - 본문: 시장은 MarketSections, 산업군은 SectorSections
 // - 비로그인으로 산업군 리포트를 열면(401) 로그인 안내, 없는 리포트(404)는 홈으로 가는 안내
 // - [챗봇에게 질문하기]는 이 리포트로 챗봇 창 열기
 import { useCallback, useEffect, useState } from 'react'
@@ -12,6 +12,7 @@ import AskButton from './AskButton.jsx'
 import ClaimList from './ClaimList.jsx'
 import EvidenceList from './EvidenceList.jsx'
 import MarketSections from './MarketSections.jsx'
+import SectorSections, { WatchPoints } from './SectorSections.jsx'
 import { ReportMeta, Summary } from './common.jsx'
 
 const NOT_FOUND = { status: 404 }
@@ -76,7 +77,9 @@ export default function ReportPage() {
         <AskButton report={report} className="primary" />
       </header>
       {isMarket && <MarketSections body={report.body} baseDate={report.base_date} />}
+      {report.kind === 'sector' && <SectorSections report={report} />}
       <ClaimList claims={report.claims} isMarket={isMarket} />
+      <WatchPoints items={report.body.watch} />
       <EvidenceList report={report} />
     </article>
   )

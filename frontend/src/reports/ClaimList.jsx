@@ -1,6 +1,6 @@
 // 분석 문장과 [근거 보기] (RPT-03). 문장마다 적용한 규칙, 계산 값, 공시·시세·의견 근거를 펼쳐서 표시
 import { IconChevron } from '../components/icons.jsx'
-import { SourceLink, dartUrl, receiptDate, signed } from './common.jsx'
+import { SourceLink, auditReasons, dartUrl, receiptDate, signed } from './common.jsx'
 
 // 규칙 이름이 저장되지 않은 리포트에 사용 (shared/ontology.json의 이름과 같음)
 const RULE_NAMES = {
@@ -29,8 +29,7 @@ const ITEM_TEXT = {
       : `${i.fiscal_year}년 부채비율 ${i.debt_ratio?.toFixed(2) ?? '-'}%` +
         (i.sector_cutoff == null ? '' : `, 산업군 기준 ${i.sector_cutoff.toFixed(2)}%`),
   earnings_turn: (i) => `${i.fiscal_year}년 영업이익 ${i.turn}`,
-  audit_risk: (i) =>
-    `${i.fiscal_year}년 ${[...i.opinions.map((o) => `감사의견 ${o}`), ...(i.going_concern ? ['계속기업 불확실성'] : [])].join(', ')}`,
+  audit_risk: (i) => `${i.fiscal_year}년 ${auditReasons(i).join(', ')}`,
 }
 
 function EvidenceItem({ evidence: e, items }) {

@@ -39,7 +39,8 @@ def make_draft(findings=FINDINGS):
     trend = {'median_1d': 0.41, **{f'{k}_{m}m': v for m in (1, 3, 6) for k, v in (('return', -8.92), ('excess', -3.8), ('median', -5.07))}}
     return {'kind': 'sector', 'sector_name': SECTOR, 'base_date': '2026-12-02', 'claims': common.group_claims(findings, STOCKS),
             'names': ['가나전자', '다라화학', '마바3S', '레이', '바사제약', SECTOR],
-            'body': {'trend': trend, 'events': {'전환사채': {'recent': 8, 'monthly_average': 2.58}}, 'fiscal_year': 2025,
+            'body': {'filing_date': '2026-12-04', 'trend': trend, 'events': {'전환사채': {'recent': 8, 'monthly_average': 2.58}},
+                     'new_events': [], 'fiscal_year': 2025, 'audit_unknown': 0, 'watch': ['증권사 의견의 변경 여부'],
                      'leaders': [{'stock_name': '가나전자', 'revenue_growth': 10.88, 'op_margin': None, 'debt_ratio': 29.94}]}}
 
 
@@ -158,6 +159,73 @@ def test_check_rejects_claim_without_evidence():
         common.check(draft, written(['다라화학 부채비율은 181.13%예요']))
 
 
+def audit(name, *opinions, going_concern=False):
+    return finding('audit_risk', name, name, fiscal_year=2025, opinions=list(opinions), going_concern=going_concern)
+
+
+# 저장된 리포트의 회사와 사유. '회사6'처럼 번호가 있는 이름은 개수를 맞추는 가상 회사이고 values.items에는 앞의 5개만 저장
+AUDITS = {
+    '반도체': [audit('아이에이', going_concern=True)],
+    '배터리': [*(audit(n, '의견거절') for n in ('성원에너텍', '대진첨단소재', '광명전기', '캐리')), audit('하이드로리튬', going_concern=True)],
+    '제약': [*(audit(n, '의견거절') for n in ('아이티켐', '엔지켐생명과학', '카이노스메드', '유틸렉스')), audit('텔콘RF제약', going_concern=True),
+           audit('회사6', '의견거절'), audit('회사7', going_concern=True)],
+    '자본재': [audit('삼영이엔씨', '의견거절', going_concern=True), *(audit(n, '의견거절') for n in ('다원시스', '셀루메드', '제일엠앤에스', '테라사이언스', '회사6', '회사7', '회사8')),
+            audit('회사9', going_concern=True), audit('회사10', '한정'), audit('회사11', '한정')],
+}
+
+
+def check_audit(sector, text, **change):
+    draft = make_draft(AUDITS[sector])
+    draft['names'] = [*draft['names'], '대상', *(f['stock_name'] for f in AUDITS[sector])]
+    common.check(draft, written([text or common.claim_text(draft['claims'][0])], **change))
+
+
+@pytest.mark.parametrize('sector, text', [
+    ('반도체', '2025년 감사보고서에 주의할 내용이 있는 회사는 1개였고, 아이에이는 계속기업 불확실성이 있었어요.'),
+    ('배터리', '2025년 감사보고서에서 성원에너텍은 감사의견 의견거절, 대진첨단소재는 감사의견 의견거절, 광명전기는 감사의견 의견거절, '
+            '캐리는 감사의견 의견거절, 하이드로리튬은 계속기업 불확실성이 있었어요.'),
+    ('자본재', '2025년 감사보고서에 주의할 내용이 있는 회사는 11개예요; 의견거절은 8개, 계속기업 불확실성은 2개, 한정은 2개이며 '
+            '삼영이엔씨는 의견거절과 계속기업 불확실성이 함께 있어요.'),
+    ('배터리', '성원에너텍, 광명전기와 캐리는 의견거절이고 하이드로리튬은 계속기업 불확실성이 있어요'),
+    ('배터리', '의견거절은 성원에너텍, 캐리 등 4개, 계속기업 불확실성은 하이드로리튬이에요'),
+    ('제약', '의견거절 5개와 계속기업 불확실성 2개로 주의할 대상이 7개이며 아이티켐과 엔지켐생명과학은 의견거절이에요'),
+    ('제약', '아이티켐 등 7개 회사의 감사보고서에 의견거절이나 계속기업 불확실성이 있어요'),
+    ('자본재', '삼영이엔씨는 의견거절, 계속기업 불확실성이 함께 있어요'),
+    ('제약', '텔콘RF제약은 계속기업 불확실성이 있고, 의견거절을 받은 회사도 있어요'),   # 뒤 구절은 다른 회사
+    *((sector, None) for sector in AUDITS),   # 기본 문장
+])
+def test_check_accepts_audit_reasons(sector, text):
+    check_audit(sector, text)
+
+
+@pytest.mark.parametrize('text', [
+    '2025년 감사보고서에 주의할 내용이 있는 회사는 7개로, 감사의견 의견거절 5개와 계속기업 불확실성 2개예요; '
+    '아이티켐은 계속기업 불확실성, 엔지켐생명과학은 의견거절이에요.',
+    '아이티켐은 의견거절과 계속기업 불확실성이 함께 있어요',   # 없는 사유 추가
+    '아이티켐과 텔콘RF제약은 의견거절이에요',               # 묶은 회사 중 하나가 다름
+    '계속기업 불확실성이 있는 회사는 아이티켐이에요',         # 사유를 먼저 쓴 문장
+    '아이티켐 등 2개는 계속기업 불확실성이 있어요',
+    '유틸렉스는 감사의견 한정이에요',
+    '유틸렉스는 감사의견 부적정이에요',
+    '아이티켐은 의견거절, 계속기업 불확실성이 있어요',        # 이름이 앞 구절에만 있는 문장
+    '아이티켐은 의견거절을 받았고 계속기업 불확실성도 있어요',
+])
+def test_check_rejects_wrong_audit_reason(text):
+    with pytest.raises(ValueError, match='감사 사유'):
+        check_audit('제약', text)
+
+
+@pytest.mark.parametrize('change', [{'headline': '아이티켐 계속기업 불확실성'}, {'summary': ['아이티켐은 계속기업 불확실성이 있어요']},
+                                    {'summary': ['가나전자는 의견거절이에요']}])   # 감사 위험이 없는 회사
+def test_check_rejects_wrong_audit_reason_in_headline_and_summary(change):
+    with pytest.raises(ValueError, match='감사 사유'):
+        check_audit('제약', None, **change)
+
+
+def test_check_ignores_general_word_like_audit_reason():
+    check_audit('제약', None, summary=['가나전자처럼 일부 회사에 한정된 변화예요'])
+
+
 @pytest.mark.parametrize('text, ok', [('2,001억원', True), ('0.2조원', True), ('2,000.5억원', True), ('2,100억원', False), ('2,000.5조원', False)])
 def test_amount_units(text, ok):
     assert (not common.missing(text, '금액 2,000.5억원', common.name_pattern(['가나전자']))) == ok
@@ -207,3 +275,21 @@ def test_report_facts_include_calculated_values_and_event_total():
     facts = common.report_facts(make_draft())
     assert '최근 1개월 사건 공시 8건' in facts
     assert any('가나전자' in item and '+12.37%' in item for item in facts)
+
+
+NEW_EVENT = {'stock_code': 'B', 'stock_name': '다라화학', 'event_type': '유상증자', 'rcept_no': '20261204000001',
+             'title': '주요사항보고서(유상증자결정)', 'event_date': '2026-12-04'}
+PERIOD = '시세 기준일(2026-12-02) 뒤부터 공시 기준일(2026-12-04)까지'
+
+
+@pytest.mark.parametrize('events, recent', [({'전환사채': {'recent': 8, 'monthly_average': 2.58}}, 8),
+                                            ({'전환사채': {'recent': 0, 'monthly_average': 0.08}}, 0), ({}, 0)])   # 최근 1개월 사건 없음
+@pytest.mark.parametrize('new_events, lines', [
+    ([NEW_EVENT], [f'{PERIOD} 새로 접수된 사건 공시 1건', '새로 접수된 사건 공시: 다라화학 유상증자, 2026-12-04 접수']),
+    ([], [f'{PERIOD} 새로 접수된 사건 공시 0건']),
+])
+def test_report_facts_add_sector_facts(events, recent, new_events, lines):
+    draft = make_draft()
+    draft['body'] |= {'events': events, 'new_events': new_events}
+    added = [f'최근 1개월 사건 공시 {recent}건', *lines, '2025년 사업연도 감사의견을 확인할 수 없는 회사 0개', '확인할 점: 증권사 의견의 변경 여부']
+    assert common.report_facts(draft) == [*common.body_lines(draft), *added, *(line for c in draft['claims'] for line in common.claim_lines(c))]

@@ -101,11 +101,11 @@ function Events({ events }) {
   )
 }
 
-function Issues({ issues }) {
+export function Issues({ title = '오늘의 이슈', issues }) {
   if (issues.length === 0) return null
   return (
     <section className="section">
-      <h2 className="section-title">오늘의 이슈</h2>
+      <h2 className="section-title">{title}</h2>
       <ul className="list">
         {issues.map((issue, i) => (
           <li key={i} className="source-row">
@@ -135,6 +135,25 @@ function Issues({ issues }) {
   )
 }
 
+export function OpinionList({ opinions }) {
+  return (
+    <ul className="list">
+      {opinions.map((o) => (
+        <li key={`${o.broker}/${o.post_id}`} className="list-row">
+          <span>
+            <span className="list-title">{o.target}</span>
+            <span className="meta">
+              <span>{o.broker}</span>
+              <span>{o.published_at}</span>
+            </span>
+          </span>
+          <strong className="nowrap">{o.opinion}</strong>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function Opinions({ opinions, headline }) {
   if (opinions.length === 0) return null
   return (
@@ -144,20 +163,7 @@ function Opinions({ opinions, headline }) {
         <p className="small muted">증권사가 낸 제3자 의견이며 투자 권유가 아니에요</p>
       </div>
       {headline && <p>{headline}</p>}
-      <ul className="list">
-        {opinions.map((o) => (
-          <li key={`${o.broker}/${o.post_id}`} className="list-row">
-            <span>
-              <span className="list-title">{o.target}</span>
-              <span className="meta">
-                <span>{o.broker}</span>
-                <span>{o.published_at}</span>
-              </span>
-            </span>
-            <strong className="nowrap">{o.opinion}</strong>
-          </li>
-        ))}
-      </ul>
+      <OpinionList opinions={opinions} />
     </section>
   )
 }

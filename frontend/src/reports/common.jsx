@@ -25,6 +25,12 @@ const isReceipt = (no) => /^\d{14}$/.test(no ?? '')
 export const dartUrl = (no) => (isReceipt(no) ? `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}` : null)
 export const receiptDate = (no) => (isReceipt(no) ? `${no.slice(0, 4)}-${no.slice(4, 6)}-${no.slice(6, 8)}` : null)
 
+// 감사 위험 회사의 사유 목록. 항목은 pipeline/process/sector_rules.py의 audit_risk 값
+export const auditReasons = (item) => [
+  ...item.opinions.map((o) => `감사의견 ${o}`),
+  ...(item.going_concern ? ['계속기업 불확실성'] : []),
+]
+
 // 새 창으로 여는 원문 링크. 웹 주소가 아니면 글자만 표시
 export function SourceLink({ url, children }) {
   if (!/^https?:\/\//.test(url ?? '')) return <span>{children}</span>

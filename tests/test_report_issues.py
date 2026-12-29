@@ -70,6 +70,7 @@ def test_one_failed_report_does_not_stop_others(monkeypatch):
     saved, rolled_back = [], []
     conn = SimpleNamespace(execute=lambda *args: [], rollback=lambda: rolled_back.append(1))
     monkeypatch.setattr(report, 'connect', lambda: nullcontext(conn))
+    monkeypatch.setattr(report, 'check_events', lambda conn: None)
     monkeypatch.setattr(report.sector_rules, 'load', lambda *args: {'base_date': date(2026, 12, 28), 'sectors': {'stock_name': []}})
     monkeypatch.setattr(report.sector_rules, 'compute', lambda data: {'sectors': {}})
     monkeypatch.setattr(report.report_market, 'filing_date', lambda *args: None)
