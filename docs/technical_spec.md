@@ -375,6 +375,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `report` | `body.facts`와 증권사 의견 목록 | "리포트", 리포트 이름과 날짜. 원문 링크 없음 |
 | `disclosure` | 분석 문장과 해당 공시 제목 | "공시", DART 원문 링크. 날짜는 접수번호 앞 8자리 |
 | `web` | 이슈 문장 | "웹 검색", 기사 링크 |
+| `glossary` | 질문에 든 용어의 사전 풀이. 개념 질문일 때만 추가 | "용어 사전" |
 
 - `retrieval.py`의 `SOURCE_LABELS`에 `report` 추가. 날짜가 없는 기사도 넣을 수 있게 `context_block`과 `source_cards`에서 빈 날짜 허용
 - 공시의 `source_key`는 접수번호. `public_docs`의 키와 같아 업종 관심 신호 적립(`record_chat_signals`)을 수정 없이 사용

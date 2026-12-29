@@ -11,7 +11,14 @@ from app.models import Report, ReportClaim
 
 RECEIPT = re.compile(r'[0-9]{14}')
 DATE = re.compile(r'(?<!\d)(\d{4})(?:-|년\s*)(\d{1,2})(?:-|월\s*)(\d{1,2})(?:일)?(?!\d)')
+MONTH_DAY = re.compile(r'(?<!\d)(\d{1,2})월\s*(\d{1,2})일')
 NUMBER = re.compile(r'(?<!\d)([+\-−]?\d[\d,]*(?:\.\d+)?)\s*(%p|%|개월|년|월|일|조|억|만|원|주|건|곳|개|배)?')
+# '0.007%p 내렸고'처럼 숫자 바로 뒤에서 방향을 적은 말. '3.456%로 내렸어요'는 내린 뒤의 값이므로 제외
+FALL = re.compile(r'\s*(?:정도|가량|만큼|씩|나|의)?\s*(?:더\s*)?'
+                  r'(?:하락|내렸|내려|내린|내리|내림|떨어|빠졌|빠진|낮|감소|줄었|줄어|줄인|줄고|'
+                  r'약했|약한|약하|약세|부진|저조|밀렸|밀려|밀린|뒤처|뒤졌|뒤떨|밑돌|하회)')
+# '0.007%p, 10년은 0.018%p 내렸어요'처럼 뒤 숫자와 방향을 함께 쓰는 나열
+LISTED = re.compile(r'\s*(?:,|·|와|과|및)[^.\n]{0,20}')
 
 
 def parse_date(value: str) -> date | None:
@@ -64,21 +71,43 @@ def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
 
 
 def number_values(text: str) -> set[tuple]:
-    '''날짜는 한 항목으로 묶고 수치의 부호와 단위를 유지'''
+    '''날짜는 한 항목으로 묶고 수치의 부호와 단위를 유지. 연도 없는 날짜는 월·일만, 회사 수의 '곳'은 '개'로 비교'''
     dates = set()
     for value in DATE.finditer(text):
-        dates.add(tuple(int(part) for part in value.groups()))
+        year, month, day = (int(part) for part in value.groups())
+        dates |= {(year, month, day), (month, day)}
+    rest = DATE.sub(' ', text)
+    dates.update((int(month), int(day)) for month, day in MONTH_DAY.findall(rest))
     values = set()
-    for digits, unit in NUMBER.findall(DATE.sub(' ', text)):
+    for digits, unit in NUMBER.findall(MONTH_DAY.sub(' ', rest)):
         value = Decimal(digits.replace(',', '').replace('−', '-'))
-        values.add((value, unit))
+        values.add((value, '개' if unit == '곳' else unit))
     return dates | values
 
 
+def directed_values(text: str) -> set[tuple]:
+    '''부호 없이 하락으로 적은 비율은 음수로 바꾼 수치. 나머지는 number_values와 같음'''
+    rates = [m for m in NUMBER.finditer(text) if m.group(2) in ('%', '%p')]
+    falling = [False] * len(rates)
+    for i in reversed(range(len(rates))):
+        rate, following = rates[i], rates[i + 1] if i + 1 < len(rates) else None
+        if rate.group(1)[0] in '+-−':
+            continue
+        if FALL.match(text, rate.end()):
+            falling[i] = True
+        elif following and following.group(2) == rate.group(2):
+            falling[i] = falling[i + 1] and bool(LISTED.fullmatch(text, rate.end(), following.start()))
+    for rate, falls in reversed(list(zip(rates, falling))):
+        if falls:
+            text = f'{text[:rate.start()]}-{text[rate.start():]}'
+    return number_values(text)
+
+
 def numbers_supported(answer: str, chunks: list[Chunk]) -> bool:
-    '''인용한 근거에 있는 수치만 허용'''
+    '''인용한 근거에 있는 수치만 허용. 하락으로 적은 비율은 근거에서도 하락이어야 함'''
     allowed = set()
     for chunk in chunks:
         published = chunk.published_at or ''
-        allowed.update(number_values(f'{published}\n{chunk.title}\n{chunk.content}'))
-    return number_values(answer) <= allowed
+        text = f'{published}\n{chunk.title}\n{chunk.content}'
+        allowed |= number_values(text) | directed_values(text)
+    return directed_values(answer) <= allowed
