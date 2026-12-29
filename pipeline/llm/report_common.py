@@ -32,7 +32,8 @@ CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'finan
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
 
 # 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외
-BANNED = [*ADVICE, '예상', '전망', '때문', '인해', '영향으로', '덕분']
+UNCERTAIN = ['예상', '전망', '때문', '인해', '영향으로', '덕분']
+BANNED = [*ADVICE, *UNCERTAIN]
 UP = re.compile('상승|높|올라|올랐|오른|오름|웃|증가|강세|강한|강했')
 FALL = re.compile('하락|내림|내려|내렸|내린|감소|떨어')
 LOWER = re.compile('낮|밑|약세|약한|약했')  # 양수끼리 비교할 때도 쓰므로 %p(차이 값)에서만 방향으로 봄

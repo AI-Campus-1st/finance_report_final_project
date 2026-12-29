@@ -10,6 +10,7 @@
     "audit": {"name": "감사의견", "table": "raw_audit_opinions", "key": ["corp_code", "bsns_year"]},
     "analyst_opinion": {"name": "애널리스트 의견", "table": "raw_analyst_opinions", "key": ["broker", "post_id"]},
     "price_move": {"name": "주가 움직임", "table": "raw_prices", "key": ["stock_code", "trade_date"]},
+    "issue": {"name": "이슈", "table": "reports", "key": ["body"]},
     "claim": {"name": "분석 문장", "table": "report_claims", "key": ["claim_id"]}
   },
   "relations": [
@@ -23,6 +24,8 @@
     {"from": "price_move", "name": "같은 시기", "to": "disclosure"},
     {"from": "analyst_opinion", "name": "대상", "to": "sector"},
     {"from": "analyst_opinion", "name": "대상", "to": "company"},
+    {"from": "issue", "name": "언급", "to": "sector"},
+    {"from": "issue", "name": "언급", "to": "company"},
     {"from": "claim", "name": "근거", "to": "disclosure"},
     {"from": "claim", "name": "근거", "to": "price_move"},
     {"from": "claim", "name": "근거", "to": "analyst_opinion"}

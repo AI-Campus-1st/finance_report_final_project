@@ -1,7 +1,7 @@
 '''산업군 리포트의 내용 선정 (LLM 없음). 판단을 규칙별로 묶어 분석 문장 최대 6개로 만듦
 
 - 흐름, 최근 1개월 사건, 대표 기업은 새 판단이 없는 날도 `body`에 항상 포함
-- `issues`는 이슈 수집 함수를 만들기 전이라 빈 목록
+- `issues`는 `report.py`가 `report_issues.collect`로 채움
 '''
 from report_common import fill_titles, group_claims, stock_table
 from sector_rules import ANALYST_SECTOR_MAP, ONTOLOGY
