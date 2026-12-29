@@ -11,6 +11,9 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/app ./app
+# 서버에서 마이그레이션 실행용: cd /app && alembic upgrade head
+COPY alembic.ini /app/
+COPY migrations /app/migrations
 
 RUN useradd --create-home appuser
 USER appuser
