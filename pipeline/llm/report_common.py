@@ -123,8 +123,8 @@ def group_claims(findings, stocks):
 
 
 def pick_evidence(found):
-    '''대상마다 번갈아 근거를 골라 최대 MAX_EVIDENCE개. 공시를 시세보다 먼저 사용'''
-    queues = [sorted(({**e, **{k: f[k] for k in ('stock_code', 'stock_name') if k in f}} for e in f['evidence']),
+    '''대상마다 번갈아 근거를 골라 최대 MAX_EVIDENCE개. 공시를 시세보다 먼저 사용. 근거마다 회사와 산업군 이름 추가'''
+    queues = [sorted(({**e, **{k: f[k] for k in ('stock_code', 'stock_name', 'sector_name') if k in f}} for e in f['evidence']),
                      key=lambda e: e['type'] == 'price') for f in found]
     longest = max(map(len, queues))
     return [q[n] for n in range(longest) for q in queues if n < len(q)][:MAX_EVIDENCE]

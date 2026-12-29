@@ -181,14 +181,16 @@
           "rcept_no": "20261229000001",
           "title": "주요사항보고서(전환사채권발행결정)",
           "stock_code": "000001",
-          "stock_name": "가상전지"
+          "stock_name": "가상전지",
+          "sector_name": "배터리 및 전기 장비"
         },
         {
           "type": "price",
           "date": "2026-12-29",
           "previous_date": "2026-12-28",
           "stock_code": "000001",
-          "stock_name": "가상전지"
+          "stock_name": "가상전지",
+          "sector_name": "배터리 및 전기 장비"
         }
       ]
     }
