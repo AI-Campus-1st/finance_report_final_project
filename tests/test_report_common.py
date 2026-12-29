@@ -97,6 +97,30 @@ def test_check_accepts_default_sentences():
     common.check(DRAFT, default)
 
 
+@pytest.mark.parametrize(('rule', 'lead', 'fields'), [
+    ('sector_move', '산업군 전체가 같은 방향으로 움직였어요',
+     {'sector_median': 7.44, 'market_median': 3.97, 'stock_count': 212, 'same_direction': 189}),
+    ('stock_move', '산업군보다 크게 움직인 종목이 12개 있어요',
+     {'change': 13.76, 'sector_median': 5.39}),
+    ('opinion_gap', '증권사 의견과 최근 1개월 흐름이 다른 대상이 12개 있어요',
+     {'opinion': '바이', 'return_1m': -27.15, 'market_return_1m': -20.66}),
+])
+def test_default_claim_keeps_whole_examples_within_limit(rule, lead, fields):
+    items = [{'stock_name': f'가상예시대형회사{n}', 'sector_name': f'가상산업군이름을길게준예시{n}', **fields}
+             for n in range(1, 4)]
+    claim = {'rule': rule, 'values': {'count': 12, 'items': items}, 'evidence': [{'rcept_no': '20261202000001'}]}
+    lines = [common.item_line(rule, item) for item in items]
+    assert len(lead + ': ' + '; '.join(lines)) > common.LINE_MAX
+
+    sentence = common.claim_text(claim)
+    examples = sentence.removeprefix(lead + ': ').split('; ')
+    assert sentence.startswith(lead + ': ')
+    assert examples == lines[:len(examples)] and 0 < len(examples) < len(lines)
+    assert len(sentence) <= common.LINE_MAX
+    assert common.claim_lines(claim)[1:] == lines
+    assert len(claim['evidence']) == 1
+
+
 @pytest.mark.parametrize('text', [
     '산업군 1개월 수익률은 -8.5%예요',              # 틀린 숫자
     '산업군 1개월 수익률은 8.92% 상승했어요',        # 방향 반대

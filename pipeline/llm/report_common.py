@@ -156,27 +156,34 @@ def item_line(rule, i):
 
 
 def claim_text(claim):
-    '''규칙별 기본 문장'''
+    '''분석 요지는 유지하고 160자 안에 들어가는 예시만 순서대로 표시'''
     rule, v = claim['rule'], claim['values']
     items = v['items']
-    listed = '; '.join(item_line(rule, i) for i in items[:NAME_COUNT])
     if rule == 'sector_move':
-        return f'산업군 전체가 같은 방향으로 움직였어요: {listed}'
-    if rule == 'stock_move':
-        return f'산업군보다 크게 움직인 종목이 {v["count"]}개 있어요: {listed}'
-    if rule == 'event_surge':
-        return f'평소보다 늘어난 공시가 있어요: {listed}'
-    if rule == 'opinion_gap':
-        return f'증권사 의견과 최근 1개월 흐름이 다른 대상이 {v["count"]}개 있어요: {listed}'
-    year = items[0]['fiscal_year']
-    if rule == 'financial_burden':
-        return (f'{year}년 부채비율이 산업군 {BURDEN_TOP}이고 최근 {BURDEN_MONTHS}개월에 자금 조달 공시를 낸 '
-                f'회사가 {v["count"]}개예요: {listed}')
-    if rule == 'earnings_turn':
-        return f'{year}년 영업이익이 흑자로 바뀐 회사는 {v["to_profit"]}개, 적자로 바뀐 회사는 {v["to_loss"]}개예요'
-    reasons = ', '.join(f'{reason} {count}개' for reason, count in v['reasons'].items())
-    return f'{year}년 감사보고서에 주의할 내용이 있는 회사가 {v["count"]}개예요: {reasons}'
+        lead = '산업군 전체가 같은 방향으로 움직였어요'
+    elif rule == 'stock_move':
+        lead = f'산업군보다 크게 움직인 종목이 {v["count"]}개 있어요'
+    elif rule == 'event_surge':
+        lead = '평소보다 늘어난 공시가 있어요'
+    elif rule == 'opinion_gap':
+        lead = f'증권사 의견과 최근 1개월 흐름이 다른 대상이 {v["count"]}개 있어요'
+    else:
+        year = items[0]['fiscal_year']
+        if rule == 'earnings_turn':
+            return f'{year}년 영업이익이 흑자로 바뀐 회사는 {v["to_profit"]}개, 적자로 바뀐 회사는 {v["to_loss"]}개예요'
+        if rule == 'audit_risk':
+            reasons = ', '.join(f'{reason} {count}개' for reason, count in v['reasons'].items())
+            return f'{year}년 감사보고서에 주의할 내용이 있는 회사가 {v["count"]}개예요: {reasons}'
+        lead = (f'{year}년 부채비율이 산업군 {BURDEN_TOP}이고 최근 {BURDEN_MONTHS}개월에 자금 조달 공시를 낸 '
+                f'회사가 {v["count"]}개예요')
 
+    text, separator = lead, ': '
+    for item in items[:NAME_COUNT]:
+        candidate = text + separator + item_line(rule, item)
+        if len(candidate) > LINE_MAX:
+            break
+        text, separator = candidate, '; '
+    return text
 
 def claim_lines(claim):
     return [claim_text(claim), *(item_line(claim['rule'], i) for i in claim['values']['items'])]
