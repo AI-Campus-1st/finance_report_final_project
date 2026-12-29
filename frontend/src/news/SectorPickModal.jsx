@@ -42,8 +42,8 @@ export default function SectorPickModal({ current = null, onClose, onDone }) {
   }
 
   return (
-    <Modal title="어떤 업종 소식이 궁금해요?" onClose={onClose} className="sector-modal">
-      <p className="small">홈 탭에 이 업종 뉴스를 함께 보여 드려요. 계정 화면에서 바꿀 수 있어요</p>
+    <Modal title="어떤 업종 소식이 궁금해요?" onClose={onClose} className="is-wide">
+      <p className="small muted">홈에 이 업종 뉴스를 함께 보여 드려요. 계정 화면에서 바꿀 수 있어요</p>
       {sectors.loading && <Loading lines={2} />}
       {sectors.error && <ErrorState message={sectors.error} onRetry={load} />}
       {!sectors.loading && !sectors.error && (
@@ -60,9 +60,11 @@ export default function SectorPickModal({ current = null, onClose, onDone }) {
           {error}
         </p>
       )}
-      <button type="button" className="primary" disabled={!picked || saving} onClick={save}>
-        선택 완료
-      </button>
+      <div className="modal-actions">
+        <button type="button" className="primary" disabled={!picked || saving} onClick={save}>
+          선택 완료
+        </button>
+      </div>
     </Modal>
   )
 }

@@ -1,38 +1,44 @@
 // SCR-00-E04 주요 메뉴: [홈] [애널리스트] [관심 종목]
-// - 데스크톱은 헤더 안 가로 메뉴, 모바일은 화면 아래 탭 (모양은 styles.css에서만 바뀜)
-// - 모바일에서는 [홈]을 가운데에 배치하고 검은 원으로 다른 탭보다 크게 표시 (main: true → CSS .tab-home)
-// - NavLink가 현재 주소와 비교해 현재 탭에 aria-current="page"를 붙임 (CSS로 강조)
-// - 비로그인 시 홈 외 탭에 잠금 아이콘과 "로그인하면 열려요" 안내
-import { NavLink } from 'react-router-dom'
+// - 데스크톱은 헤더 가운데, 1039px 이하는 헤더 둘째 줄 (같은 HTML, 위치는 styles.css에서만 바뀜)
+// - 메뉴가 화면 폭을 넘으면 현재 메뉴가 보이도록 가로 위치를 맞춤
+// - NavLink가 현재 주소와 비교해 현재 메뉴에 aria-current="page"를 붙임 (CSS로 강조)
+// - 비로그인 시 홈 외 메뉴에 잠금 아이콘과 "로그인하면 열려요" 안내
+import { useEffect, useRef } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
-import { IconHome, IconLock, IconReport, IconStar } from '../components/icons.jsx'
+import { IconLock } from '../components/icons.jsx'
 
 const TABS = [
-  { to: '/home', label: '홈', Icon: IconHome, main: true },
-  { to: '/analyst', label: '애널리스트', Icon: IconReport },
-  { to: '/watchlist', label: '관심 종목', Icon: IconStar },
+  { to: '/home', label: '홈', open: true },
+  { to: '/analyst', label: '애널리스트' },
+  { to: '/watchlist', label: '관심 종목' },
 ]
 const LOCK_MESSAGE = '로그인하면 열려요'
 
 export default function TabBar() {
   const { isLoggedIn } = useAuth()
+  const { pathname } = useLocation()
+  const navRef = useRef(null)
+
+  useEffect(() => {
+    const nav = navRef.current
+    const current = nav.querySelector('[aria-current="page"]')
+    if (current) nav.scrollLeft = current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2
+  }, [pathname])
 
   return (
-    <nav className="tabbar" aria-label="주요 메뉴">
-      {TABS.map(({ to, label, Icon, main }) => {
-        const locked = !main && !isLoggedIn
+    <nav ref={navRef} className="nav" aria-label="주요 메뉴">
+      {TABS.map(({ to, label, open }) => {
+        const locked = !open && !isLoggedIn
         return (
-          <NavLink key={to} to={to} className={main ? 'tab tab-home' : 'tab'} title={locked ? LOCK_MESSAGE : undefined}>
-            <span className="tab-icon">
-              <Icon />
-              {locked && (
-                <span className="tab-lock">
-                  <IconLock />
-                </span>
-              )}
-            </span>
-            <span>{label}</span>
-            {locked && <span className="visually-hidden">({LOCK_MESSAGE})</span>}
+          <NavLink key={to} to={to} title={locked ? LOCK_MESSAGE : undefined}>
+            {label}
+            {locked && (
+              <>
+                <IconLock />
+                <span className="visually-hidden">({LOCK_MESSAGE})</span>
+              </>
+            )}
           </NavLink>
         )
       })}

@@ -12,7 +12,7 @@ import NewPasswordModal from '../account/NewPasswordModal.jsx'
 import WithdrawModal from '../account/WithdrawModal.jsx'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { IconUser } from '../components/icons.jsx'
+import { IconChevron } from '../components/icons.jsx'
 import SectorPickModal from '../news/SectorPickModal.jsx'
 import { useToast } from '../toast.jsx'
 
@@ -78,14 +78,15 @@ export default function AccountPage() {
   }
 
   return (
-    <section className="page account-page">
+    <section className="page">
       <h1 className="page-title">계정</h1>
 
-      <article className="panel account-head">
-        <span className="state-icon">
-          <IconUser width={28} height={28} />
-        </span>
-        {isLoggedIn ? (
+      {isLoggedIn ? (
+        <div className="account-head">
+          {/* 사진 대신 닉네임 첫 글자 */}
+          <span className="avatar" aria-hidden="true">
+            {user.nickname[0]}
+          </span>
           <div>
             <p>
               <strong>{user.nickname}</strong> 님
@@ -93,26 +94,36 @@ export default function AccountPage() {
             {/* SCR-09-E02 가입일 (한국 시간 기준) */}
             {user.joinedOn && <p className="small muted">가입일 {user.joinedOn}</p>}
           </div>
-        ) : (
-          <p>로그인하면 관심 업종과 관심 종목을 저장할 수 있어요</p>
-        )}
-      </article>
+        </div>
+      ) : (
+        <p>로그인하면 관심 업종과 관심 종목을 저장할 수 있어요</p>
+      )}
 
       {isLoggedIn ? (
-        <div className="account-menu">
-          <button type="button" onClick={() => setModal({ type: 'password' })}>
-            비밀번호 변경
-          </button>
-          <button type="button" onClick={openSector}>
-            관심 업종 변경
-          </button>
-          <button type="button" onClick={handleLogout} disabled={busy}>
-            로그아웃
-          </button>
-          <button type="button" className="danger" onClick={() => setModal({ type: 'withdraw' })}>
-            회원탈퇴
-          </button>
-        </div>
+        <>
+          <ul className="list">
+            <li>
+              <button type="button" className="list-row" onClick={() => setModal({ type: 'password' })}>
+                <span className="list-title">비밀번호 변경</span>
+                <IconChevron />
+              </button>
+            </li>
+            <li>
+              <button type="button" className="list-row" onClick={openSector}>
+                <span className="list-title">관심 업종 변경</span>
+                <IconChevron />
+              </button>
+            </li>
+          </ul>
+          <div className="actions">
+            <button type="button" onClick={handleLogout} disabled={busy}>
+              로그아웃
+            </button>
+            <button type="button" className="danger" onClick={() => setModal({ type: 'withdraw' })}>
+              회원탈퇴
+            </button>
+          </div>
+        </>
       ) : (
         <div className="actions">
           <button type="button" className="primary" onClick={() => setModal({ type: 'login', tab: 'login' })}>

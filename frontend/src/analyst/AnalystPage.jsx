@@ -28,19 +28,19 @@ function AnalystBody() {
     <>
       {/* E09 안내·출처: 의견이 없어도 유지 */}
       <p className="notice warn small">
-        증권사 의견이며 투자 권유가 아니에요 · 출처: 미래에셋증권 리서치 리포트
+        증권사 의견이며 투자 권유가 아니에요. 출처: 미래에셋증권 리서치 리포트
       </p>
 
       {/* E10 업계 분석 요약: 요약본 없으면 숨김. 문장은 줄바꿈으로 구분되어 옴 */}
       {summary && (
-        <article className="panel block block-lilac">
-          <p className="eyebrow">업계 분석 요약</p>
+        <article className="soft-panel summary-lines">
+          <h2 className="section-title">업계 분석 요약</h2>
           {summary.text.split('\n').map((line) => (
-            <p key={line} className="summary-line">
+            <p key={line}>
               {line}
             </p>
           ))}
-          <p className="small muted">AI가 증권사 의견을 요약했어요 · {summary.generated_on}</p>
+          <p className="small muted">AI가 증권사 의견을 요약했어요 ({summary.generated_on})</p>
         </article>
       )}
 
@@ -49,20 +49,25 @@ function AnalystBody() {
       ) : (
         <ul className="sector-list">
           {sectors.map((s) => (
-            <li key={s.sector} className="panel">
+            <li key={s.sector}>
               <div className="row-between">
-                <strong className="panel-title">{s.sector}</strong>
-                <span className="small muted">기준일 {asOf}</span>
+                <h2 className="section-title">{s.sector}</h2>
+                <span className="small muted nowrap">기준일 {asOf}</span>
               </div>
-              <p className="small">
-                비중확대 {s.counts['비중확대'] ?? 0} · 중립 {s.counts['중립'] ?? 0} · 비중축소 {s.counts['비중축소'] ?? 0}
+              <p className="meta">
+                {['비중확대', '중립', '비중축소'].map((level) => (
+                  <span key={level}>
+                    {level} {s.counts[level] ?? 0}
+                  </span>
+                ))}
               </p>
-              <ul className="opinion-list">
+              <ul className="list">
                 {s.opinions.map((o) => (
-                  <li key={o.broker} className="row-between small">
+                  <li key={o.broker} className="opinion-row">
                     <span>{o.broker}</span>
-                    <span>
-                      <strong>{o.opinion}</strong> · {o.published_at}
+                    <span className="meta">
+                      <strong>{o.opinion}</strong>
+                      <span>{o.published_at}</span>
                     </span>
                   </li>
                 ))}

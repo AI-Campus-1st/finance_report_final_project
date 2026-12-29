@@ -4,13 +4,13 @@
 // - 누르기는 열기만 함: 누르면 포커스가 먼저 와서 열리므로, 누르기로 열고 닫기를 바꾸면 바로 다시 닫힘
 // - 풀이는 부르는 쪽에서 넘김
 // - aria-describedby: 화면 낭독기가 용어를 읽은 뒤 풀이도 함께 읽도록 연결
-// - 위치: 풀이 상자가 감싸는 카드(단어 카드·패널·모달·가로 스크롤 표, 없으면 화면) 넓이 안에 들어오도록 너비를 줄이고 좌우 위치를 옮김
+// - 위치: 풀이 상자가 감싸는 영역(강조 영역·카드·모달·가로 스크롤 표, 없으면 화면) 넓이 안에 들어오도록 너비를 줄이고 좌우 위치를 옮김
 //   - 넘치면 모달에 가로 스크롤이 생기고, 스크롤하려고 마우스를 옮기면 툴팁이 닫혀 끝까지 읽을 수 없음
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 
 // - nested: 뉴스 카드처럼 버튼 안에 들어가는 경우. 버튼 안에 버튼을 넣을 수 없어 글자(span)로 그리고
 //   마우스 올림·누르기로 엶. 누르면 감싼 버튼(보기 고르기)도 함께 눌림
-const BOUNDS = '.word-card, .panel, .modal, .table-scroll, .chat-bubble' // 가까운 순서로 찾는 감싸는 영역 (.table-scroll: 가로 스크롤 표)
+const BOUNDS = '.hero, .card, .soft-panel, .modal, .table-scroll, .chat-bubble' // 가까운 순서로 찾는 감싸는 영역 (.table-scroll: 가로 스크롤 표)
 const MAX_WIDTH = 260 // 풀이 상자 최대 너비(px)
 const GAP = 8 // 감싸는 영역 가장자리와의 여백(px)
 

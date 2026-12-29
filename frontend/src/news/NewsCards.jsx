@@ -1,11 +1,11 @@
 // 홈 탭 오늘의 뉴스 카드(SCR-14-E01·E02)와 상세 팝업(POP-13). screen_spec 21절
 // - E01 일반 시황 카드는 누구나, E02 관심 업종 카드는 로그인 사용자에게 개인화 업종 카드가 있을 때만 (GET /api/news/today)
-// - 카드를 누르면 POP-13: 헤드라인, 요약, 심화 내용(사전 용어 툴팁), 출처
+// - E01은 와인색 강조 영역(화면에 1개)과 [자세히 보기] 버튼, E02는 통째로 누르는 카드
+// - 누르면 POP-13: 헤드라인, 요약, 심화 내용(사전 용어 툴팁), 출처
 // - 뉴스 카드가 없으면 E01 자리에 "오늘의 뉴스를 준비 중이에요", 불러오기 실패는 E01 자리에만 [다시 시도]
 // - 로그인 상태가 바뀌거나 관심 업종을 바꾸면(SECTOR_EVENT) 다시 조회
-// - 용어 풀이 툴팁(CMP-02): 카드 요약과 팝업의 헤드라인·요약·심화 내용 안의 사전 용어(DB 용어 사전, GET /api/glossary)
-//   - 카드는 전체가 버튼이라 버튼 안에 버튼을 넣을 수 없어 nested 툴팁(글자, 마우스 올림으로 열림) 사용
-//   - 카드 헤드라인은 1줄 말줄임(overflow: hidden)이라 툴팁 상자가 잘리므로 툴팁 없이 표시
+// - 용어 풀이 툴팁(CMP-02): 요약과 팝업의 헤드라인·요약·심화 내용 안의 사전 용어(DB 용어 사전, GET /api/glossary)
+//   - E02 카드는 전체가 버튼이라 버튼 안에 버튼을 넣을 수 없어 nested 툴팁(글자, 마우스 올림으로 열림) 사용
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import GlossaryText from '../components/GlossaryText.jsx'
@@ -19,9 +19,9 @@ function shortDate(iso) {
   return `${m}월 ${d}일`
 }
 
-// 카드 머리글 작은 제목: 일반 시황은 "오늘의 뉴스", 업종 카드는 "관심 업종 · 업종명"
+// 작은 제목: 일반 시황은 "오늘의 뉴스", 업종 카드는 "관심 업종 업종명"
 function cardTitle(card) {
-  return card.kind === 'sector' ? `관심 업종 · ${card.sector_name}` : '오늘의 뉴스'
+  return card.kind === 'sector' ? `관심 업종 ${card.sector_name}` : '오늘의 뉴스'
 }
 
 function useNewsToday(isLoggedIn) {
@@ -44,24 +44,43 @@ function useNewsToday(isLoggedIn) {
   return { ...state, reload }
 }
 
-// 카드 색: 일반 시황(주 카드)은 연두, 관심 업종 카드는 연보라
-const CARD_COLOR = { market: 'block-lime', sector: 'block-lilac' }
+// E01 일반 시황: 강조 영역
+function NewsHero({ card, onOpen }) {
+  return (
+    <article className="hero">
+      <div className="hero-text">
+        <p className="meta muted">
+          <span>{cardTitle(card)}</span>
+          <span>{shortDate(card.brief_date)}</span>
+        </p>
+        <h2 className="hero-title">{card.headline}</h2>
+        <ul className="news-summary">
+          {card.summary.map((s, i) => (
+            <li key={i}>
+              <GlossaryText text={s} />
+            </li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" className="primary" onClick={() => onOpen(card)}>
+        자세히 보기
+      </button>
+    </article>
+  )
+}
 
+// E02 관심 업종: 통째로 누르는 카드
 function NewsCard({ card, onOpen }) {
   return (
-    <button
-      type="button"
-      className={`panel panel-link news-card block ${CARD_COLOR[card.kind]}`}
-      onClick={() => onOpen(card)}
-    >
-      <span className="news-card-head">
-        <span className="eyebrow">{cardTitle(card)}</span>
-        <span className="small muted">{shortDate(card.brief_date)}</span>
+    <button type="button" className="card news-card" onClick={() => onOpen(card)}>
+      <span className="meta">
+        <span>{cardTitle(card)}</span>
+        <span>{shortDate(card.brief_date)}</span>
       </span>
-      <strong className="panel-title news-headline">{card.headline}</strong>
+      <strong className="section-title">{card.headline}</strong>
       <span className="news-summary">
         {card.summary.map((s, i) => (
-          <span key={i} className="small">
+          <span key={i}>
             <GlossaryText text={s} nested />
           </span>
         ))}
@@ -81,7 +100,7 @@ export default function NewsCards({ isLoggedIn }) {
   return (
     <>
       {data.market ? (
-        <NewsCard card={data.market} onOpen={setOpen} />
+        <NewsHero card={data.market} onOpen={setOpen} />
       ) : (
         <Empty title="오늘의 뉴스를 준비 중이에요" />
       )}
@@ -103,13 +122,15 @@ function SourceItem({ source }) {
       label = source.url
     }
   }
-  const meta = [source.publisher, source.published_at].filter(Boolean).join(' · ')
   return (
     <li className="small">
       <a href={source.url} target="_blank" rel="noopener noreferrer">
         {label}
       </a>
-      {meta && <span className="muted"> · {meta}</span>}
+      <span className="meta">
+        {source.publisher && <span>{source.publisher}</span>}
+        {source.published_at && <span>{source.published_at}</span>}
+      </span>
     </li>
   )
 }
@@ -130,14 +151,14 @@ function NewsDetailModal({ card, onClose }) {
   const d = state.data
 
   return (
-    <Modal title={cardTitle(card)} onClose={onClose} className="news-modal">
+    <Modal title={cardTitle(card)} onClose={onClose} className="is-wide news-modal">
       <p className="small muted">{shortDate(card.brief_date)}</p>
-      <p className="panel-title">
+      <p className="section-title">
         <GlossaryText text={card.headline} />
       </p>
       <div className="news-summary">
         {card.summary.map((s, i) => (
-          <p key={i} className="small">
+          <p key={i}>
             <GlossaryText text={s} />
           </p>
         ))}
