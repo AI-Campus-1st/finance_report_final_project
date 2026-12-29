@@ -23,6 +23,7 @@ def replace_queries(monkeypatch):
         monkeypatch.setattr(module, 'fill_titles', lambda conn, claims: None)
     monkeypatch.setattr(report_sector, 'analyst_opinions', lambda *args: [])
     monkeypatch.setattr(report_market, 'major_events', lambda *args: [])
+    monkeypatch.setattr(report_market, 'news_date', lambda *args: BASE)
     monkeypatch.setattr(report_market, 'new_opinions', lambda *args: [])
     monkeypatch.setattr(report_market, 'indicators', lambda conn, base_date, codes: {
         c: [(BASE, 102.0), (BASE.replace(day=1), 100.0)] for c in codes})
