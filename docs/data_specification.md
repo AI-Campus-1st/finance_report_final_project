@@ -79,6 +79,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 애널리스트 의견 | 미래에셋증권 리서치 게시판 목록 | `collect_analyst` / `load_analyst` | `mirae/report_list.jsonl` | `raw_analyst_opinions` | 매일 |
 | 금융감독원 보도자료 | 금융감독원 API | `collect_press_fss` / `load_press` | `fss/press/` | `raw_press_releases` (`fss`) | 매일 |
 | 금융위원회·정책브리핑 보도자료, 소비자경보 | 각 홈페이지 | `collect_press_crawl` | `press/<출처>/` | `raw_press_releases` (`fsc`, `korea_kr`, `fss_alert`) | 매일 |
+| 한국거래소 보도자료 | 한국거래소 홈페이지 | `collect_press_krx` | `press/krx/` | `raw_press_releases` (`krx`) | 매일 |
 | 회사 고유번호 | DART `corpCode.xml` | `collect_corp_codes` / `load_corp_codes` | `dart/corp_codes.csv` | `raw_corp_codes` | 매주 |
 | 재무제표, 감사의견 | DART `fnlttSinglAcntAll`, `accnutAdtorNmNdAdtOpinion` | `collect_financials` / `load_financials` | `dart/full/*.jsonl` | `raw_financials`, `raw_audit_opinions` | 매주 |
 
@@ -94,7 +95,6 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|---|---|
 | KRICS 업종 분류 | 한국거래소 정보데이터시스템 | 담당자가 중분류별 `.xls` 24개를 내려받아 `data/raw/krx/krics/`에 저장. `sector_trend` 단계가 매일 읽음 | `stock_sectors`, `mart_sector_*` | 산업군이 필요한 모든 기능 |
 | 용어 사전 | `shared/glossary_terms.csv` 2,599행 | `load_raw.py glossary` | `glossary` | CHT-02 |
-| 한국거래소 보도자료 | 한국거래소 홈페이지 | 국내 IP PC에서 `run_all.py --schedule local` | `raw_press_releases` (`krx`) | CHT-02 |
 | 관리종목 현재 목록 | KIND | 국내 IP PC에서 `run_all.py --schedule local` | `raw_market_actions` | 없음 |
 | 뉴스 | 빅카인즈 | 사람이 엑셀을 내려받아 `load_raw.py news` | `raw_news` | 선택 기능 (12장) |
 
@@ -527,7 +527,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | 2026-12-02까지의 공시가 기획 당시보다 323건 많음. 서버 DB도 같은 값이며 원인 미확인 | 사건 건수가 기획안 6장의 값과 다를 수 있음 |
 | 분기·반기 재무제표에서 자산과 부채·자본의 합이 맞지 않는 7건, 분기 매출 합계가 누적과 다른 65개 회사 | 현재 규칙은 사업보고서만 사용하므로 영향 없음 |
 | 애널리스트 의견이 증권사 1곳이고 대부분 긍정 | 의견 수와 증권사 수를 함께 표시 |
-| 한국거래소 보도자료는 2024-11-21 ~ 2026-12-03만 있음. 그 뒤의 수집은 접속 실패 | 챗봇이 그 밖의 기간 자료를 찾지 못함 |
+| 한국거래소 보도자료는 2024-11-21 ~ 2026-12-03만 있음. 그 뒤는 EC2의 `collect_press_krx`가 이어서 수집 | 챗봇이 그 밖의 기간 자료를 찾지 못함 |
 | 과거의 업종 변경이 반영되지 않음 | 지난 날짜의 리포트에도 현재 산업군 사용 |
 
 ## 11. 갱신과 보관
