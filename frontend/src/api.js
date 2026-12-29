@@ -60,8 +60,9 @@ export const api = {
     request('/api/chat', { method: 'POST', body: JSON.stringify({ question, web_search: webSearch }) }),
   chatHistory: () => request('/api/chat/history'),
 
-  // 홈 리포트 카드 (HOM-01·HOM-02)
+  // 리포트: 홈 카드 (HOM-01·HOM-02), 상세 (RPT-01·RPT-02)
   reportsToday: () => request('/api/reports/today'),
+  report: (reportId) => request(`/api/reports/${reportId}`),
   // 관심 업종 (F-58): 업종 목록, 선택한 업종 조회·변경 (POP-12)
   sectors: () => request('/api/sectors'),
   mySector: () => request('/api/me/sector'),

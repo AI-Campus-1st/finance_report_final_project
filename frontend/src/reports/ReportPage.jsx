@@ -1,0 +1,81 @@
+// 리포트 상세 (/reports/:id, RPT-01·RPT-03). GET /api/reports/{id}
+// - 공통: 날짜, 제목, 요약, 분석 문장과 근거. 문장 작성에 실패해 기본 문장으로 저장된 리포트(data_only)도 같은 화면
+// - 본문: 시장은 MarketSections. TODO: 산업군 본문(RPT-02)은 SectorSections로 추가
+// - 비로그인으로 산업군 리포트를 열면(401) 로그인 안내, 없는 리포트(404)는 홈으로 가는 안내
+// - TODO: [챗봇에게 질문하기]는 챗봇 연결(#56)과 함께 추가
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigationType, useParams } from 'react-router-dom'
+import { api } from '../api.js'
+import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
+import RequireLogin from '../pages/RequireLogin.jsx'
+import ClaimList from './ClaimList.jsx'
+import EvidenceList from './EvidenceList.jsx'
+import MarketSections from './MarketSections.jsx'
+import { ReportMeta, Summary } from './common.jsx'
+
+const NOT_FOUND = { status: 404 }
+
+function useReport(id) {
+  const [state, setState] = useState({ report: null, error: null })
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let ignore = false // 다른 리포트로 이동한 뒤 늦게 온 응답은 버림
+    setState({ report: null, error: null })
+    // 숫자가 아닌 번호는 조회하지 않음 (/reports/today가 홈 카드 API로 이어지는 것도 막음)
+    const request = /^\d{1,15}$/.test(id) ? api.report(id) : Promise.reject(NOT_FOUND)
+    request.then(
+      (report) => ignore || setState({ report, error: null }),
+      (error) => ignore || setState({ report: null, error }),
+    )
+    return () => {
+      ignore = true
+    }
+  }, [id, attempt])
+
+  const reload = useCallback(() => setAttempt((n) => n + 1), [])
+  return { ...state, reload }
+}
+
+export default function ReportPage() {
+  const { id } = useParams()
+  const { report, error, reload } = useReport(id)
+
+  // 홈에서 아래로 내린 채 열어도 맨 위부터 표시. 뒤로 가기는 브라우저가 기억한 위치 유지
+  const navigationType = useNavigationType()
+  useEffect(() => {
+    if (navigationType === 'PUSH') window.scrollTo(0, 0)
+  }, [id, navigationType])
+
+  if (error?.status === 401) return <RequireLogin title="산업군 리포트" />
+  if (error?.status === 404) {
+    return (
+      <Empty
+        title="없는 리포트예요"
+        action={
+          <Link to="/home" className="button primary">
+            홈으로 가기
+          </Link>
+        }
+      />
+    )
+  }
+  if (error) return <ErrorState message={`리포트를 불러오지 못했어요. ${error.message}`} onRetry={reload} />
+  if (!report) return <Loading lines={4} label="리포트를 불러오는 중이에요" />
+
+  const isMarket = report.kind === 'market'
+  return (
+    <article className="page">
+      <header className="hero">
+        <div className="hero-text">
+          <ReportMeta name={isMarket ? '오늘의 리포트' : report.sector_name} report={report} />
+          <h1 className="hero-title">{report.headline}</h1>
+          <Summary lines={report.summary} />
+        </div>
+      </header>
+      {isMarket && <MarketSections body={report.body} baseDate={report.base_date} />}
+      <ClaimList claims={report.claims} />
+      <EvidenceList report={report} />
+    </article>
+  )
+}
