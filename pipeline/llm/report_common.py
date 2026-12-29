@@ -21,7 +21,7 @@ from psycopg.types.json import Jsonb
 from analyst_summary import BANNED as ADVICE
 from load_raw import log
 from news_brief import KST, parse_json
-from sector_rules import RULE_VERSION, RULES
+from sector_rules import BURDEN_MONTHS, BURDEN_QUANTILE, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
 
 PROMPT_VERSION = 'report-v1'
 HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
@@ -29,7 +29,7 @@ LINE_MAX = 160
 MAX_TOKENS = 6000
 MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
 CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
-RISK_RULES = {'financial_burden', 'audit_risk'}
+RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
 
 # 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외
 BANNED = [*ADVICE, '예상', '전망', '때문', '인해', '영향으로', '덕분']
@@ -134,7 +134,7 @@ def item_line(rule, i):
     '''분석 항목의 대상 1개를 설명하는 줄'''
     if rule == 'sector_move':
         return (f'{i["sector_name"]} 하루 등락률 중앙값 {signed(i["sector_median"])}, 시장 중앙값 {signed(i["market_median"])}, '
-                f'종목 {i["stock_count"]}개 중 {i["same_direction"]}개가 2% 이상 함께 움직임')
+                f'종목 {i["stock_count"]}개 중 {i["same_direction"]}개가 {SECTOR_MOVE}% 이상 함께 움직임')
     if rule == 'stock_move':
         side = '같은' if i['change'] * i['sector_median'] > 0 else '반대' if i['change'] * i['sector_median'] < 0 else ''
         return (f'{i["stock_name"]} 하루 {signed(i["change"])}, {i["sector_name"]} 중앙값 {signed(i["sector_median"])}'
@@ -166,7 +166,8 @@ def claim_text(claim):
         return f'증권사 의견과 최근 1개월 흐름이 다른 대상이 {v["count"]}개 있어요: {listed}'
     year = items[0]['fiscal_year']
     if rule == 'financial_burden':
-        return f'{year}년 부채비율이 산업군 상위 25%이고 최근 6개월에 자금 조달 공시를 낸 회사가 {v["count"]}개예요: {listed}'
+        return (f'{year}년 부채비율이 산업군 상위 {round((1 - BURDEN_QUANTILE) * 100)}%이고 최근 {BURDEN_MONTHS}개월에 자금 조달 공시를 낸 '
+                f'회사가 {v["count"]}개예요: {listed}')
     if rule == 'earnings_turn':
         return f'{year}년 영업이익이 흑자로 바뀐 회사는 {v["to_profit"]}개, 적자로 바뀐 회사는 {v["to_loss"]}개예요'
     reasons = ', '.join(f'{reason} {count}개' for reason, count in v['reasons'].items())

@@ -4,19 +4,12 @@
 - `issues`는 이슈 수집 함수를 만들기 전이라 빈 목록
 '''
 from report_common import fill_titles, group_claims, stock_table
-from sector_rules import ANALYST_SECTOR_MAP
+from sector_rules import ANALYST_SECTOR_MAP, ONTOLOGY
 
 REPORT_SECTORS = ('반도체 및 디스플레이', '배터리 및 전기 장비', '제약 및 바이오', '자본재')
 TREND = ('median_1d', *(f'{name}_{label}' for label in ('1m', '3m', '6m') for name in ('return', 'median', 'excess')))
 LEADER = ('stock_code', 'stock_name', 'market_cap', 'revenue_growth', 'op_margin', 'debt_ratio')
-WATCH = {
-    'event_surge': '새로 나온 공시의 정정 여부와 실제 진행 결과',
-    'stock_move': '크게 움직인 종목의 후속 공시',
-    'opinion_gap': '증권사 의견의 변경 여부',
-    'financial_burden': '자금 조달 공시의 납입 결과와 다음 정기보고서의 부채비율',
-    'earnings_turn': '다음 정기보고서의 영업이익',
-    'audit_risk': '다음 감사보고서의 의견과 계속기업 관련 기재',
-}
+WATCH = {key: rule['watch'] for key, rule in ONTOLOGY['rules'].items() if 'watch' in rule}  # 확인할 점. 앞의 규칙부터 표시
 
 
 def analyst_opinions(conn, base_date, sector, stocks):

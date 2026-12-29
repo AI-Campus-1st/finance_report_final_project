@@ -5,13 +5,13 @@
   - 1·3·6개월(20·60·120거래일) 수익률: 시작일 시가총액으로 가중한 평균, 같은 방식의 시장 전체 수익률과 차이, 종목 중앙값
   - 사건 수: 종류별 최근 1개월 건수와 이전 12개월 월평균 (철회한 사건 제외)
   - 대표 기업: 시가총액 상위 5개의 매출 성장률, 영업이익률, 부채비율 (사업보고서, 연결 우선)
-- 규칙: RULES의 이름과 아래 기준값. 판단(finding)마다 규칙, 계산 값(values), 근거 목록(evidence)을 함께 반환
-  - 산업 동반 움직임: 산업군 중앙값이 2% 이상 움직이고, 같은 방향으로 시장 중앙값보다 1%p 이상 더 움직임
-  - 종목 고유 움직임: 시가총액 상위 200개 종목이 10% 이상 움직이고 산업군 중앙값과 7%p 이상 차이
-  - 사건 집중: 사건 종류별 최근 1개월 건수가 3건 이상이고 이전 12개월 월평균의 2배 이상
-  - 재무 부담: 부채비율이 산업군 상위 25%이고 최근 6개월에 유상증자·전환사채 공시 있음. 금융은 부채비율이 원래 높아 제외
+- 규칙: 이름과 기준값은 `shared/ontology.json`에서 읽고, 계산식은 이 파일에 둠. 판단(finding)마다 규칙, 계산 값(values), 근거 목록(evidence)을 함께 반환
+  - 산업 동반 움직임: 산업군 중앙값이 크게 움직이고, 같은 방향으로 시장 중앙값보다 더 움직임
+  - 종목 고유 움직임: 시가총액 상위 종목이 크게 움직이고 산업군 중앙값과 차이가 큼
+  - 사건 집중: 사건 종류별 최근 1개월 건수가 최소 건수 이상이고 이전 12개월 월평균보다 크게 많음
+  - 재무 부담: 부채비율이 산업군 상위권이고 최근에 자금 조달 공시 있음. 금융은 부채비율이 원래 높아 제외
   - 감사 위험: 감사의견이 한정·부적정·의견거절이거나 강조사항에 계속기업 불확실성 있음
-  - 의견과 흐름 비교: 최근 1개월 의견이 긍정인데 1개월 수익률이 시장보다 5%p 이상 낮음, 또는 반대
+  - 의견과 흐름 비교: 최근 1개월 의견이 긍정인데 1개월 수익률이 시장보다 크게 낮음, 또는 반대
     - 종목은 KOSPI·KOSDAQ 지수, 산업군은 시장 전체 수익률과 비교
   - 실적 전환: 사업보고서의 영업이익이 전년과 부호가 바뀜
 - 하루 수익률: KRX 종가의 전 거래일 대비 변화율
@@ -39,19 +39,22 @@ from sector_trend import WINDOWS  # noqa: E402
 
 OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
 RULE_VERSION = 'sector-rules-v1'
-RULES = {
-    'sector_move': '산업 동반 움직임', 'stock_move': '종목 고유 움직임', 'event_surge': '사건 집중',
-    'financial_burden': '재무 부담', 'audit_risk': '감사 위험', 'opinion_gap': '의견과 흐름 비교',
-    'earnings_turn': '실적 전환',
-}
-SECTOR_MOVE, SECTOR_GAP = 2, 1  # 산업군 중앙값(%), 시장과 차이(%p)
-STOCK_MOVE, STOCK_GAP, STOCK_LIMIT = 10, 7, 200  # 종목 등락률(%), 산업군과 차이(%p), 시가총액 순위
-SURGE_TIMES, SURGE_MIN = 2, 3
-BURDEN_QUANTILE, BURDEN_MONTHS = 0.75, 6
-FUNDING_TYPES = ('유상증자', '전환사채')
-NO_DEBT_RULE = {'금융'}
-BAD_AUDITS = {'한정', '부적정', '의견거절'}
-OPINION_GAP = 5  # 시장과 차이(%p)
+ONTOLOGY = json.loads((ROOT / 'shared' / 'ontology.json').read_text(encoding='utf-8'))  # 개체, 관계, 규칙의 정의
+RULES = {key: rule['name'] for key, rule in ONTOLOGY['rules'].items()}
+
+
+def limits(rule, *names):
+    '''온톨로지에 정의한 규칙의 기준값'''
+    return [ONTOLOGY['rules'][rule]['thresholds'][name] for name in names]
+
+
+SECTOR_MOVE, SECTOR_GAP = limits('sector_move', 'move_pct', 'market_gap_pp')
+STOCK_MOVE, STOCK_GAP, STOCK_LIMIT = limits('stock_move', 'move_pct', 'sector_gap_pp', 'market_cap_rank')
+SURGE_TIMES, SURGE_MIN = limits('event_surge', 'average_times', 'min_count')
+BURDEN_QUANTILE, BURDEN_MONTHS, FUNDING_TYPES, NO_DEBT_RULE = limits(
+    'financial_burden', 'debt_ratio_quantile', 'event_months', 'event_types', 'excluded_sectors')
+BAD_AUDITS = set(*limits('audit_risk', 'opinions'))
+OPINION_GAP, = limits('opinion_gap', 'market_gap_pp')
 POSITIVE, NEGATIVE = {'바이', '비중확대'}, {'셀', '비중축소'}
 PRICE_LIMIT = 30.1  # 가격제한폭 30%. 정확히 30%인 날이 소수 오차로 빠지지 않도록 0.1 여유
 SHARES_CHANGE_MIN = 0.01
