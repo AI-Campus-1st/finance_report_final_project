@@ -11,57 +11,6 @@ const base = {
   'aria-hidden': true,
 }
 
-// 서비스 로고: 검은 둥근 사각형 + 흰 막대 3개 (앱 아이콘 public/icons/*.png와 같은 모양)
-export function Logo({ size = 32 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="8" fill="var(--primary)" />
-      <g fill="var(--on-primary)">
-        <rect x="8" y="14" width="4" height="10" rx="1" />
-        <rect x="14" y="8" width="4" height="16" rx="1" />
-        <rect x="20" y="11" width="4" height="13" rx="1" />
-      </g>
-    </svg>
-  )
-}
-
-export function IconUser(props) {
-  return (
-    <svg {...base} {...props}>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
-    </svg>
-  )
-}
-
-export function IconHome(props) {
-  return (
-    <svg {...base} {...props}>
-      <path d="M3 11.5L12 4l9 7.5" />
-      <path d="M5.5 9.5V20h13V9.5" />
-      <path d="M10 20v-5.5h4V20" />
-    </svg>
-  )
-}
-
-// 리포트: 종이와 막대그래프
-export function IconReport(props) {
-  return (
-    <svg {...base} {...props}>
-      <path d="M6 3h8l4 4v14H6z" />
-      <path d="M9.5 17v-3M12 17v-6M14.5 17v-4" />
-    </svg>
-  )
-}
-
-export function IconStar(props) {
-  return (
-    <svg {...base} {...props}>
-      <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
-    </svg>
-  )
-}
-
 // 비밀번호 보기·숨기기
 export function IconEye(props) {
   return (
@@ -115,6 +64,15 @@ export function IconClose(props) {
   return (
     <svg {...base} {...props}>
       <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  )
+}
+
+// 이동하거나 여는 줄의 오른쪽 꺾쇠
+export function IconChevron(props) {
+  return (
+    <svg {...base} width={18} height={18} className="icon-chevron" {...props}>
+      <path d="M9 5l7 7-7 7" />
     </svg>
   )
 }

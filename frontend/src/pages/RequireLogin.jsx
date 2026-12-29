@@ -10,8 +10,7 @@ export default function RequireLogin({ title, children }) {
 
   return (
     <Locked
-      title={title}
-      condition="로그인하면 열려요"
+      title={`${title} 화면은 로그인하면 열려요`}
       action={
         <Link to="/account?auth=login" className="button primary">
           로그인하기

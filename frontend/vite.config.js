@@ -22,7 +22,7 @@ export default defineConfig({
         start_url: '/home',
         scope: '/',
         display: 'standalone',
-        // 색 체계는 흑백 + 파스텔 (styles.css). 상태 바·시작 화면도 앱 바탕(--canvas)과 같은 흰색
+        // 상태 바·시작 화면도 앱 바탕(--canvas)과 같은 흰색
         background_color: '#ffffff',
         theme_color: '#ffffff',
         icons: [

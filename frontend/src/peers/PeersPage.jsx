@@ -8,14 +8,15 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api } from '../api.js'
+import { useAuth } from '../auth.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
 import TermTip from '../components/TermTip.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 
 const SIMILAR_THRESHOLD = 3 // %p. 서버(backend/app/peers.py)와 같은 값
 
-// 선 색: 종목은 1번(파랑), 대장주는 순서대로 2~4번. 색은 종목을 따라가며 순위로 다시 칠하지 않음
-const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600']
+// 선 색: 종목은 1번(와인색 계열), 대장주는 순서대로 2~4번. 색은 종목을 따라가며 순위로 다시 칠하지 않음
+const COLORS = ['#9c3347', '#2a78d6', '#c98500', '#1baf7a']
 const PERIOD_LABEL = { '1m': '1개월', '6m': '6개월' }
 
 // E05 용어 풀이 (용어 사전 API 연동 전. "업종 흐름"·"매출 성장률"은 용어 사전에 없어 화면용 풀이)
@@ -48,11 +49,11 @@ const RESULT = {
 
 function Summary({ name, period, c }) {
   if (c.label == null) {
-    return <p className="peers-summary">최근 {PERIOD_LABEL[period]} 시세가 부족해 대장주와 비교하지 못했어요</p>
+    return <p className="lead">최근 {PERIOD_LABEL[period]} 시세가 부족해 대장주와 비교하지 못했어요</p>
   }
   return (
     <>
-      <p className="peers-summary">
+      <p className="lead">
         최근 {PERIOD_LABEL[period]} {name} 수익률은 <strong>{pct(c.stock_return)}</strong>, 같은 업종 대장주 평균은{' '}
         <strong>{pct(c.leader_return)}</strong>로 <strong>{RESULT[c.label]}</strong>
       </p>
@@ -109,14 +110,14 @@ function ReturnChart({ chart, rows }) {
       <div className="chart-box" role="img" aria-label="기간 시작일을 0%로 둔 종목과 대장주의 누적 수익률 선 차트. 값은 아래 표에도 있음">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-            <CartesianGrid stroke="var(--hairline-soft)" vertical={false} />
+            <CartesianGrid stroke="var(--line)" vertical={false} />
             <XAxis
               dataKey="date"
               tickFormatter={(d) => d.slice(5).replace('-', '.')}
               tick={{ fontSize: 12 }}
               minTickGap={24}
               tickLine={false}
-              axisLine={{ stroke: 'var(--hairline)' }}
+              axisLine={{ stroke: 'var(--line-strong)' }}
             />
             <YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 12 }} width={44} tickLine={false} axisLine={false} />
             <ReferenceLine y={0} stroke="var(--ink)" strokeOpacity={0.4} />
@@ -149,9 +150,9 @@ function CompareTables({ data }) {
 
   return (
     <>
-      <div className="table-scroll">
-        <table className="peers-table">
-          <caption className="small">주가 수익률 · {data.base_date} 기준</caption>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="주가 수익률 비교 표">
+        <table className="table">
+          <caption>주가 수익률, {data.base_date} 기준</caption>
           <thead>
             <tr>
               <th scope="col">종목</th>
@@ -161,7 +162,7 @@ function CompareTables({ data }) {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.code} className={r.role === 'stock' ? 'is-stock' : undefined}>
+              <tr key={r.code} className={r.role === 'stock' ? 'is-key' : undefined}>
                 <th scope="row">{r.name}</th>
                 <td>{pct(r.return_1m)}</td>
                 <td>{pct(r.return_6m)}</td>
@@ -177,11 +178,11 @@ function CompareTables({ data }) {
       </div>
 
       {financial ? (
-        <p className="panel panel-soft small">금융업은 재무비율을 비교하지 않아요. 재무제표 구조가 달라 주가만 비교해요</p>
+        <p className="notice small">금융업은 재무비율을 비교하지 않아요. 재무제표 구조가 달라 주가만 비교해요</p>
       ) : (
-        <div className="table-scroll">
-          <table className="peers-table">
-            <caption className="small">재무비율 · {year ? `${year}년 사업보고서` : '사업보고서'} 기준</caption>
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="재무비율 비교 표">
+          <table className="table">
+            <caption>재무비율, {year ? `${year}년 사업보고서` : '사업보고서'} 기준</caption>
             <thead>
               <tr>
                 <th scope="col">종목</th>
@@ -192,7 +193,7 @@ function CompareTables({ data }) {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.code} className={r.role === 'stock' ? 'is-stock' : undefined}>
+                <tr key={r.code} className={r.role === 'stock' ? 'is-key' : undefined}>
                   <th scope="row">{r.name}</th>
                   <td>{ratio(r.debt_ratio)}</td>
                   <td>{ratio(r.op_margin)}</td>
@@ -208,6 +209,9 @@ function CompareTables({ data }) {
 }
 
 /* ---------- 화면 ---------- */
+
+// 종목명을 알기 전(불러오는 중, 오류, 비로그인)에 표시하는 화면 제목
+const PageTitle = () => <h1 className="page-title">업종 대장주 비교</h1>
 
 function PeersBody({ code }) {
   const [state, setState] = useState({ data: null, error: null })
@@ -227,28 +231,38 @@ function PeersBody({ code }) {
   const { data, error } = state
   if (error?.code === 'SECTOR_NOT_FOUND') {
     return (
-      <article className="panel panel-soft">
-        <strong>업종 정보 없음</strong>
-        <p className="small">거래소 업종 분류(KRICS)에 없는 종목이라 대장주와 비교할 수 없어요</p>
+      <article className="state">
+        <h1 className="state-title">업종 정보 없음</h1>
+        <p className="small muted">거래소 업종 분류(KRICS)에 없는 종목이라 대장주와 비교할 수 없어요</p>
         <Link to="/watchlist" className="button small-button">
           관심 종목
         </Link>
       </article>
     )
   }
-  if (error) return <ErrorState message={error.message} onRetry={load} />
-  if (!data) return <Loading />
+  if (!data) {
+    return (
+      <>
+        <PageTitle />
+        {error ? <ErrorState message={error.message} onRetry={load} /> : <Loading />}
+      </>
+    )
+  }
 
   const { stock } = data
   return (
     <>
       {/* E01 종목 헤더 */}
-      <header className="peers-header">
+      <header>
         <h1 className="page-title">{stock.name}</h1>
-        <p className="small muted">
-          {stock.code} · {stock.market} · {tip('업종')} {stock.sector}
+        <p className="meta">
+          <span>{stock.code}</span>
+          <span>{stock.market}</span>
+          <span>
+            {tip('업종')} {stock.sector}
+          </span>
+          <span>시세 {data.base_date} 기준</span>
         </p>
-        <p className="small muted">시세 {data.base_date} 기준</p>
       </header>
 
       {/* 상태 안내 */}
@@ -259,23 +273,28 @@ function PeersBody({ code }) {
         <p className="small muted">이 종목은 업종 시가총액 {data.rank}위라 자신을 뺀 다음 순위 3종목과 비교해요</p>
       )}
 
-      {/* E02 한 줄 안내 */}
-      <article className="panel block block-cream">
-        <p className="eyebrow">
-          {tip('업종 대장주')} {data.leaders.map((l) => l.name).join(' · ')}
-        </p>
-        <Summary name={stock.name} period={period} c={data.comparison[period]} />
-        {data.comparison[period].leaders_used < data.leaders.length && (
-          <p className="small muted">
-            대장주 중 {data.comparison[period].leaders_used}종목만 계산에 썼어요 (기간 시작일 시세 없음)
-          </p>
+      {/* E02 한 줄 안내: 이 종목의 수익률만 크게 표시 */}
+      <article className="peers-summary">
+        {data.comparison[period].stock_return != null && (
+          <p className="key-number">{pct(data.comparison[period].stock_return)}</p>
         )}
+        <div className="peers-summary-text">
+          <p className="small muted">
+            {tip('업종 대장주')} {data.leaders.map((l) => l.name).join(', ')}
+          </p>
+          <Summary name={stock.name} period={period} c={data.comparison[period]} />
+          {data.comparison[period].leaders_used < data.leaders.length && (
+            <p className="small muted">
+              대장주 중 {data.comparison[period].leaders_used}종목만 계산에 썼어요 (기간 시작일 시세 없음)
+            </p>
+          )}
+        </div>
       </article>
 
-      <div className="peers-grid">
+      <div className="cols">
         {/* E03 수익률 겹쳐 보기 */}
-        <section aria-labelledby="peers-chart-title">
-          <div className="row-between">
+        <section className="section" aria-labelledby="peers-chart-title">
+          <div className="section-head">
             <h2 id="peers-chart-title" className="section-title">
               수익률 겹쳐 보기
             </h2>
@@ -297,7 +316,7 @@ function PeersBody({ code }) {
         </section>
 
         {/* E04 비교 표 */}
-        <section aria-labelledby="peers-table-title">
+        <section className="section" aria-labelledby="peers-table-title">
           <h2 id="peers-table-title" className="section-title">
             비교 표
           </h2>
@@ -314,8 +333,10 @@ function PeersBody({ code }) {
 
 export default function PeersPage() {
   const { code } = useParams()
+  const { isLoggedIn } = useAuth()
   return (
     <section className="page">
+      {!isLoggedIn && <PageTitle />}
       <RequireLogin title="업종 대장주 비교">
         <PeersBody code={code} />
       </RequireLogin>

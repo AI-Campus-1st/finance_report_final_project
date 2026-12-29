@@ -52,10 +52,10 @@ export default function AnalystStockModal({ stock, onClose }) {
   const data = state.data
 
   return (
-    <Modal title={`${stock.name} 애널리스트 의견`} onClose={onClose} className="analyst-modal">
-      <p className="small muted">
-        {stock.code}
-        {data && ` · 기준일 ${data.as_of}`}
+    <Modal title={`${stock.name} 애널리스트 의견`} onClose={onClose}>
+      <p className="meta">
+        <span>{stock.code}</span>
+        {data && <span>기준일 {data.as_of}</span>}
       </p>
 
       {state.loading && <Loading />}
@@ -70,12 +70,13 @@ export default function AnalystStockModal({ stock, onClose }) {
             {data.latest_only && (
               <p className="notice small">최근 1주일 의견이 없어 가장 최근 의견을 보여 줘요</p>
             )}
-            <ul className="opinion-list">
+            <ul className="list">
               {data.opinions.map((o) => (
-                <li key={o.broker} className="row-between small">
+                <li key={o.broker} className="opinion-row">
                   <span>{o.broker}</span>
-                  <span>
-                    <strong>{o.level}</strong> · {o.published_at}
+                  <span className="meta">
+                    <strong>{o.level}</strong>
+                    <span>{o.published_at}</span>
                   </span>
                 </li>
               ))}
@@ -84,7 +85,7 @@ export default function AnalystStockModal({ stock, onClose }) {
         ))}
 
       {/* E04 안내·출처: 의견이 없어도 유지 */}
-      <p className="notice warn small">증권사 의견이며 투자 권유가 아니에요 · 출처: 미래에셋증권 리서치 리포트</p>
+      <p className="notice warn small">증권사 의견이며 투자 권유가 아니에요. 출처: 미래에셋증권 리서치 리포트</p>
     </Modal>
   )
 }

@@ -1,5 +1,5 @@
 // 앱 틀(F-45): 주소별 화면 연결 (react-router-dom)
-// - 모든 화면은 AppLayout(헤더, 하단 탭, 챗봇 버튼) 안에 표시
+// - 모든 화면은 AppLayout(헤더와 메뉴, 푸터, 챗봇 버튼) 안에 표시
 // - "/"나 없는 주소로 들어오면 첫 화면인 홈 탭(/home)으로 이동
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'

@@ -68,8 +68,9 @@ function StockSearch({ inputRef, registered, full, onPick }) {
               <li key={s.code}>
                 <button type="button" className="stock-result" disabled={done} onClick={() => pick(s)}>
                   <strong>{s.name}</strong>
-                  <span className="small muted">
-                    {s.code} · {s.market}
+                  <span className="meta">
+                    <span>{s.code}</span>
+                    <span>{s.market}</span>
                   </span>
                   {done && <span className="tag">등록됨</span>}
                 </button>
@@ -87,18 +88,20 @@ function StockSearch({ inputRef, registered, full, onPick }) {
 function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
   const lacking = stock.data_status === 'insufficient'
   return (
-    <li className="watch-manage-row">
+    <li className="list-row watch-row">
       <div>
         <p className="list-title">
-          {stock.name} {lacking && <span className="tag tag-retry">데이터 부족</span>}
+          {stock.name} {lacking && <span className="tag">데이터 부족</span>}
         </p>
-        <p className="small muted">
-          {stock.code} · {stock.sector} · {stock.added_on} 등록
+        <p className="meta">
+          <span>{stock.code}</span>
+          <span>{stock.sector}</span>
+          <span>{stock.added_on} 등록</span>
         </p>
         {trend && <p className="small">{trend}</p>}
         {lacking && <p className="small muted">데이터가 쌓이면 대장주 비교에 들어가요</p>}
       </div>
-      <div className="watch-manage-actions">
+      <div className="watch-actions">
         <button type="button" className="small-button" onClick={() => onOpinion(stock)}>
           애널리스트 의견
         </button>
@@ -111,7 +114,7 @@ function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
             대장주 비교
           </Link>
         )}
-        <button type="button" className="small-button" disabled={busy} onClick={() => onRemove(stock)}>
+        <button type="button" className="link small-button" disabled={busy} onClick={() => onRemove(stock)}>
           삭제
         </button>
       </div>
@@ -190,8 +193,8 @@ function WatchlistBody() {
   const registered = new Set(items.map((s) => s.code))
 
   return (
-    <div className="watch-layout">
-      <div className="watch-side">
+    <>
+      <div className="stack">
         <StockSearch
           inputRef={inputRef}
           registered={registered}
@@ -205,19 +208,19 @@ function WatchlistBody() {
         )}
       </div>
 
-      <section className="watch-main" aria-labelledby="watch-list-title">
-        <div className="row-between">
+      <section className="section" aria-labelledby="watch-list-title">
+        <div className="section-head">
           <h2 id="watch-list-title" className="section-title">
             등록한 종목
           </h2>
-          <span className="small">
+          <span className="small muted nowrap">
             {items.length} / {WATCHLIST_LIMIT}종목
           </span>
         </div>
         {items.length === 0 ? (
-          <p className="panel panel-soft small">관심 종목을 등록하면 업종 대장주와 비교할 수 있어요</p>
+          <p className="notice">관심 종목을 등록하면 업종 대장주와 비교할 수 있어요</p>
         ) : (
-          <ul className="list watch-manage-list">
+          <ul className="list">
             {items.map((s) => (
               <WatchRow
                 key={s.code}
@@ -232,9 +235,9 @@ function WatchlistBody() {
         )}
       </section>
 
-      <p className="small muted watch-note">관심 종목은 대장주 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량·금액은 받지 않아요</p>
+      <p className="small muted">관심 종목은 대장주 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량과 금액은 받지 않아요</p>
       {opinion && <AnalystStockModal stock={opinion} onClose={() => setOpinion(null)} />}
-    </div>
+    </>
   )
 }
 

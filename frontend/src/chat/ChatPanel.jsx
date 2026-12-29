@@ -9,7 +9,7 @@
 // - 창을 닫아도 대화를 유지하도록 ChatbotButton이 이 컴포넌트를 지우지 않고 숨김(hidden)
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { IconChat, IconClose } from '../components/icons.jsx'
+import { IconClose } from '../components/icons.jsx'
 import usePanelResize from '../hooks/usePanelResize.js'
 import ChatAnswer from './ChatAnswer.jsx'
 
@@ -130,7 +130,6 @@ export default function ChatPanel({ open, onClose }) {
           tabIndex={0}
           onKeyDown={(e) => resizeByKey(e, { ArrowUp: [0, KEY_STEP], ArrowDown: [0, -KEY_STEP] })}
         />
-        <IconChat />
         <strong>챗봇에게 질문하기</strong>
         <button type="button" className="icon-button" onClick={onClose} aria-label="챗봇 닫기">
           <IconClose />
@@ -150,7 +149,7 @@ export default function ChatPanel({ open, onClose }) {
       <p className="chat-guide small muted">
         매매 권유 없이 공식 문서를 근거로 답해요
         <br />
-        공시·보도자료·용어 사전에서 찾아요
+        공시, 보도자료, 용어 사전에서 찾아요
       </p>
 
       <div className="chat-body" aria-live="polite">

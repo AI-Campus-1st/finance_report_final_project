@@ -1,13 +1,12 @@
 // 상태·예외 화면 공통 구성요소 (screen_spec 16절)
 // - UI-LOADING: 뼈대 화면, UI-EMPTY: 결과 없음, UI-LOCKED: 잠금과 열리는 조건
 // - UI-ERROR: 오류와 다시 시도, UI-OFFLINE: 연결 안내와 다시 시도
-import { IconLock } from './icons.jsx'
 
 export function Loading({ lines = 3, label = '불러오는 중이에요' }) {
   return (
     <div className="skeleton" role="status" aria-label={label}>
       {Array.from({ length: lines }, (_, i) => (
-        <span key={i} className="skeleton-line" style={{ width: `${90 - i * 15}%` }} />
+        <span key={i} style={{ width: `${90 - i * 15}%` }} />
       ))}
     </div>
   )
@@ -26,11 +25,8 @@ export function Empty({ title, hint, action }) {
 export function Locked({ title, condition, action }) {
   return (
     <div className="state">
-      <span className="state-icon">
-        <IconLock width={28} height={28} />
-      </span>
       <p className="state-title">{title}</p>
-      <p className="muted small">{condition}</p>
+      {condition && <p className="muted small">{condition}</p>}
       {action}
     </div>
   )
