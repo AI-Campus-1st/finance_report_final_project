@@ -11,7 +11,7 @@ import fill_server  # noqa: E402
 import run_all  # noqa: E402
 
 UTC = timezone.utc
-CRON = '0 23 * * * x --schedule news\n0 5 * * * x --schedule daily >> log\n0 18 * * 6 x --schedule weekly\n'
+CRON = '0 5 * * * x { --schedule daily >> log; --schedule news >> log; }\n0 18 * * 6 x --schedule weekly\n'
 SINCE = datetime(2026, 12, 29, 5, tzinfo=UTC)
 DAILY = [name for name, _ in run_all.STEPS['daily']]
 

@@ -83,7 +83,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 회사 고유번호 | DART `corpCode.xml` | `collect_corp_codes` / `load_corp_codes` | `dart/corp_codes.csv` | `raw_corp_codes` | 매주 |
 | 재무제표, 감사의견 | DART `fnlttSinglAcntAll`, `accnutAdtorNmNdAdtOpinion` | `collect_financials` / `load_financials` | `dart/full/*.jsonl` | `raw_financials`, `raw_audit_opinions` | 매주 |
 
-- 시세와 지수는 다음 영업일 13시 이후 공개. 08:00 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
+- 시세와 지수는 다음 영업일 13시 이후 공개. 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
 - 공시 원문은 주요사항보고서 전체와, 제목에 위험 관련 단어가 있는 거래소 공시만 수집. 거래소 공시인 최대주주변경은 이 단어 목록에 포함
 - 재무제표는 연결을 먼저 요청하고, 없으면 별도를 저장
 - 이어 받는 위치는 DB가 아니라 `data/raw/`의 원본 파일로 정함. DB만 복원한 컴퓨터에서는 첫 수집 전에 `pipeline/collect/restore_state.py`로 이어받기 기록을 만듦. 만들지 않으면 공시를 2021년, 재무제표를 2015년부터 다시 받음
@@ -503,7 +503,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
        (SELECT max(published_at) FROM raw_analyst_opinions) AS last_opinion;
 ```
 
-| 값 | 정상 (08:00 기준) | 다를 때 |
+| 값 | 정상 (`daily` 직후 기준) | 다를 때 |
 |---|---|---|
 | `base_date` | 직전 거래일보다 한 거래일 앞선 날 | `collect_prices`, `load_prices` 확인 |
 | `filing_date` | 직전 거래일 | `collect_disclosures`, `load_disclosures` 확인 |

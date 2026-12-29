@@ -17,7 +17,7 @@
 | DB 표, 마이그레이션 | 없음 | develop에 있는 `events`, `reports`, `report_claims`. 추가 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
 | 외부 패키지 | 없음 | `openai`, `pandas`, `recharts`, `react-router-dom` |
 | 환경 변수 | 없음 | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
-| 실행 주기 | 없음 | 08:00 `news` 주기의 단계만 교체 |
+| 실행 주기 | 없음 | `news` 주기의 단계를 교체하고 `daily`에 이어서 실행 |
 
 ### 1-2. 구현 상태
 
@@ -109,7 +109,7 @@
 | `base_date` | 시세 기준일 | `raw_prices`(출처 `krx`)의 마지막 거래일 | `reports.base_date` |
 | `filing_date` | 공시 기준일 | `raw_disclosures`에서 `report_date`보다 앞선 마지막 접수일 | `reports.body.filing_date` |
 
-휴장일이 없는 주의 08:00 실행 결과
+휴장일이 없는 주의 실행 결과
 
 | 실행 | `base_date` | `filing_date` | 처리 |
 |---|---|---|---|
@@ -136,7 +136,7 @@
 | 주기 | 시각 | 단계 | 바꿀 점 |
 |---|---|---|---|
 | `daily` | 06:00 | 시세 → 업종 → 보도자료 → 금리 → 공시 → 사건 → 의견 → 업계 의견 요약 → 임베딩 | 시작 시각을 06:00으로 변경 |
-| `news` | 08:00 | `build_reports` | `build_news_briefs`를 교체 |
+| `news` | `daily`가 끝난 직후 | `build_reports` | `build_news_briefs`를 교체하고 `daily`와 같은 cron 줄에서 실행 |
 | `weekly` | 일요일 00:30 | 고유번호, 기업 정보, 재무, 감사의견 | 시작 시각을 00:30으로 변경 |
 
 - `run_all.py`의 `STEPS['news']`를 `('build_reports', report.run)`으로 교체
@@ -577,7 +577,7 @@ DB와 API 키 없이 실행하는 기존 방식(SQLite, 가짜 LLM) 유지. CI �
 
 | 항목 | 제안 | 이유 |
 |---|---|---|
-| `daily` 시작 시각 | 06:00으로 설정. EC2 소요 시간을 잰 뒤 확정 ([수집.md](수집.md) 2번) | 08:00까지 `daily`가 끝나지 않으면 새 시세가 없어 그날 리포트를 건너뜀 |
+| `daily` 시작 시각 | 06:00으로 설정. EC2 소요 시간을 잰 뒤 확정 ([수집.md](수집.md) 2번) | 리포트가 `daily` 직후에 생성되므로 `daily`의 소요 시간만큼 리포트가 늦어짐 |
 | 조건 질문의 범위 | 리포트에서 연 경우에만 사용 | 오른쪽 아래 버튼까지 넓히면 기존 분류 지시문이 바뀌어 챗봇 재평가 필요 |
 | 이슈 출처 확인 | 응답의 인용 주소와 비교 | 인용 주소가 항상 오는지 실제 호출로 확인 필요 |
 
