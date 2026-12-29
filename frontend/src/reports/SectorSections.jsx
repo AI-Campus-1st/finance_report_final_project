@@ -19,7 +19,7 @@ const EVENT_LABELS = {
   회사분할: '회사 분할',
 }
 
-const ratio = (x) => (x == null ? '-' : `${x.toFixed(1)}%`)
+const ratio = (x) => (x == null ? '-' : `${x.toFixed(2)}%`)
 
 function Flow({ trend }) {
   return (

@@ -40,7 +40,7 @@ export default function TrendChart({ trend }) {
           </li>
         ))}
       </ul>
-      <div className="chart-box" role="img" aria-label={`${trend.sector_name}과 시장 전체의 기간별 수익률 막대 차트. 값은 수익률 표에도 있음`}>
+      <div className="chart-box" role="img" aria-label={`${trend.sector_name} 산업군과 시장 전체의 기간별 수익률 막대 차트. 값은 수익률 표에도 있음`}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={2}>
             <CartesianGrid stroke="var(--line)" vertical={false} />
