@@ -93,7 +93,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 자료 | 출처 | 방법 | 저장 | 사용하는 기능 |
 |---|---|---|---|---|
 | KRICS 업종 분류 | 한국거래소 정보데이터시스템 | 담당자가 중분류별 `.xls` 24개를 내려받아 `data/raw/krx/krics/`에 저장. `sector_trend` 단계가 매일 읽음 | `stock_sectors`, `mart_sector_*` | 산업군이 필요한 모든 기능 |
-| 용어 사전 | `shared/glossary_terms.csv` 2,599행 | `load_raw.py glossary` | `glossary` | COM-02, CHT-02 |
+| 용어 사전 | `shared/glossary_terms.csv` 2,599행 | `load_raw.py glossary` | `glossary` | CHT-02 |
 | 한국거래소 보도자료 | 한국거래소 홈페이지 | 국내 IP PC에서 `run_all.py --schedule local` | `raw_press_releases` (`krx`) | CHT-02 |
 | 관리종목 현재 목록 | KIND | 국내 IP PC에서 `run_all.py --schedule local` | `raw_market_actions` | 없음 |
 | 뉴스 | 빅카인즈 | 사람이 엑셀을 내려받아 `load_raw.py news` | `raw_news` | 선택 기능 (12장) |
@@ -576,7 +576,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 
 | 항목 | 제안 | 이유 |
 |---|---|---|
-| 서버 DB에만 있는 용어 186개 | `shared/glossary_terms.csv`에 추가 | CSV로 새 DB를 만들면 용어 풀이와 검색 자료에서 빠짐 |
+| 서버 DB에만 있는 용어 186개 | `shared/glossary_terms.csv`에 추가 | CSV로 새 DB를 만들면 챗봇의 용어 답변과 검색 자료에서 빠짐 |
 | 2026년 분기·반기 재무제표 | 서비스 DB를 확정하기 전에 `load_raw.py financials` 실행 | 스톡냥이 서버 DB에 없음 |
 | KRICS 파일 갱신 주기 | 월 1회와 발표 전 1회 | 새로 상장한 종목이 산업군에서 빠짐. 자동 수집 금지라 담당자 필요 |
 | 탈퇴한 회원의 `llm_usage` | 탈퇴할 때 함께 삭제 | 회원 번호와 질문 수만 남지만 삭제 규칙이 없음 |

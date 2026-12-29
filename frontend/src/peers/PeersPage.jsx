@@ -1,7 +1,7 @@
 // 지금은 연결된 경로가 없음. 산업군 리포트 본문(#72)이 재무비율 표와 차트 설정을 옮겨 쓴 뒤 제거 (docs/technical_spec.md 9-2, 10장)
 // SCR-07 업종 대장주 비교 (screen_spec 11절, F-33, F-27)
 // - 진입: 관심 종목(SCR-06)의 [대장주 비교]. 로그인 사용자만
-// - E01 종목 헤더, E02 한 줄 안내, E03 수익률 겹쳐 보기(1개월·6개월 전환), E04 비교 표, E05 용어 풀이 툴팁
+// - E01 종목 헤더, E02 한 줄 안내, E03 수익률 겹쳐 보기(1개월·6개월 전환), E04 비교 표
 // - 상태: 업종 상위 3개 안의 종목(자신을 뺀 다음 순위 3개), 업종 종목 4개 미만, 금융업(재무비율 미비교), 업종 정보 없음
 // - 표시 원칙: 지난 기간의 비교 정보만 보여 줌. 종목 교체 권유·앞으로의 주가 예측 표현 없음
 //   - 수익률 차트 아래 고정 문구 "과거 데이터 기준이며 미래를 보장하지 않아요" (screen_spec 고정 문구)
@@ -11,7 +11,6 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
-import TermTip from '../components/TermTip.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 
 const SIMILAR_THRESHOLD = 3 // %p. 서버(backend/app/peers.py)와 같은 값
@@ -19,18 +18,6 @@ const SIMILAR_THRESHOLD = 3 // %p. 서버(backend/app/peers.py)와 같은 값
 // 선 색: 종목은 1번(와인색 계열), 대장주는 순서대로 2~4번. 색은 종목을 따라가며 순위로 다시 칠하지 않음
 const COLORS = ['#9c3347', '#2a78d6', '#c98500', '#1baf7a']
 const PERIOD_LABEL = { '1m': '1개월', '6m': '6개월' }
-
-// E05 용어 풀이 (용어 사전 API 연동 전. "업종 흐름"·"매출 성장률"은 용어 사전에 없어 화면용 풀이)
-const TERMS = {
-  업종: '비슷한 사업을 하는 회사들의 묶음',
-  '업종 대장주': '같은 업종에서 시가총액이 가장 큰 종목. 여기서는 이 종목을 뺀 상위 3종목',
-  '업종 흐름': '같은 업종 대장주들의 시가총액이 함께 오르거나 내린 방향과 크기',
-  부채비율: '부채총계를 자본총계로 나눈 비율. 높을수록 빚에 기대는 정도가 큼',
-  영업이익률: '매출액 중 영업이익이 차지하는 비율',
-  '매출 성장률': '작년보다 매출액이 얼마나 늘었거나 줄었는지 나타낸 비율',
-}
-
-const tip = (term) => <TermTip term={term}>{TERMS[term]}</TermTip>
 
 // +1.2% / -3.4% / 값 없음은 "-". toFixed(1): 소수 첫째 자리까지 항상 표시(-10 → -10.0)
 function pct(x) {
@@ -187,9 +174,9 @@ function CompareTables({ data }) {
             <thead>
               <tr>
                 <th scope="col">종목</th>
-                <th scope="col">{tip('부채비율')}</th>
-                <th scope="col">{tip('영업이익률')}</th>
-                <th scope="col">{tip('매출 성장률')}</th>
+                <th scope="col">부채비율</th>
+                <th scope="col">영업이익률</th>
+                <th scope="col">매출 성장률</th>
               </tr>
             </thead>
             <tbody>
@@ -260,7 +247,7 @@ function PeersBody({ code }) {
           <span>{stock.code}</span>
           <span>{stock.market}</span>
           <span>
-            {tip('업종')} {stock.sector}
+            업종 {stock.sector}
           </span>
           <span>시세 {data.base_date} 기준</span>
         </p>
@@ -281,7 +268,7 @@ function PeersBody({ code }) {
         )}
         <div className="peers-summary-text">
           <p className="small muted">
-            {tip('업종 대장주')} {data.leaders.map((l) => l.name).join(', ')}
+            업종 대장주 {data.leaders.map((l) => l.name).join(', ')}
           </p>
           <Summary name={stock.name} period={period} c={data.comparison[period]} />
           {data.comparison[period].leaders_used < data.leaders.length && (
@@ -326,7 +313,7 @@ function PeersBody({ code }) {
       </div>
 
       <p className="small muted">
-        {tip('업종 흐름')}은 지난 기간의 흐름을 요약한 것이며 앞으로의 주가를 예측하지 않아요
+        업종 흐름은 지난 기간의 흐름을 요약한 것이며 앞으로의 주가를 예측하지 않아요
       </p>
     </>
   )

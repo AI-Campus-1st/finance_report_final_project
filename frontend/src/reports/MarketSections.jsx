@@ -1,7 +1,6 @@
 // 오늘의 리포트 본문 (RPT-01): 시장 흐름, 산업군 순위, 주요 사건, 오늘의 이슈, 애널리스트 의견
 // - 값은 저장된 body를 그대로 표시. 이슈와 의견은 자료가 없으면 항목을 숨김
 import { Link } from 'react-router-dom'
-import GlossaryText from '../components/GlossaryText.jsx'
 import { sectorPath } from '../sectors/paths.js'
 import { SourceLink, dartUrl, signed } from './common.jsx'
 
@@ -110,9 +109,7 @@ function Issues({ issues }) {
       <ul className="list">
         {issues.map((issue, i) => (
           <li key={i} className="source-row">
-            <p>
-              <GlossaryText text={issue.text} />
-            </p>
+            <p>{issue.text}</p>
             {(issue.sectors.length > 0 || issue.companies.length > 0) && (
               <p className="meta">
                 {[...issue.sectors, ...issue.companies].map((name) => (
@@ -146,11 +143,7 @@ function Opinions({ opinions, headline }) {
         <h2 className="section-title">애널리스트 의견</h2>
         <p className="small muted">증권사가 낸 제3자 의견이며 투자 권유가 아니에요</p>
       </div>
-      {headline && (
-        <p>
-          <GlossaryText text={headline} />
-        </p>
-      )}
+      {headline && <p>{headline}</p>}
       <ul className="list">
         {opinions.map((o) => (
           <li key={`${o.broker}/${o.post_id}`} className="list-row">

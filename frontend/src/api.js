@@ -51,7 +51,6 @@ export const api = {
   watchlistSectorTrends: () => request('/api/me/watchlist/sector-trends'),
   stockPeers: (stockCode) => request(`/api/stocks/${encodeURIComponent(stockCode)}/peers`),
 
-  glossary: () => request('/api/glossary'),
 
   // 챗봇 (CMP-01, F-13~F-19, F-25)
   // webSearch: 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청
