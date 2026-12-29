@@ -47,7 +47,7 @@ export default function AppLayout() {
       {/* 계정 화면에는 같은 버튼이 있어 표시하지 않음 */}
       {!isLoggedIn && !isAccount && (
         <div className="login-bar" role="status">
-          <span>로그인하면 관심 업종 뉴스와 챗봇을 쓸 수 있어요</span>
+          <span>로그인하면 관심 업종 리포트와 챗봇을 쓸 수 있어요</span>
           {/* 계정 화면으로 이동하며 POP-01 로그인·가입 모달을 바로 열기 */}
           <Link to="/account?auth=login" className="login-link">
             로그인

@@ -343,22 +343,14 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .data-as-of { display: flex; align-items: center; gap: var(--space-xs); }
 .data-as-of.stale { color: var(--ink); font-weight: 650; }
 
-/* 홈: 오늘의 뉴스(강조 영역)와 관심 업종 뉴스(통째로 누르는 카드) */
-.news-summary { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.news-summary > * { position: relative; padding-left: 1em; }
-.news-summary > *::before { content: '\2022'; position: absolute; left: 0.2em; }
-.hero .news-summary { margin-top: var(--space-xs); color: var(--on-wine-soft); }
-.news-card {
-  justify-content: stretch; justify-items: start; align-items: start; width: 100%; padding: 24px;
-  border: none; border-radius: var(--radius-lg); font-weight: 400; line-height: 1.5; text-align: left;
-}
-.news-card:active { transform: scale(0.99); }
-.news-card .section-title { transition: color 0.16s ease; }
-.news-modal .section-title { margin: var(--space-xxs) 0 var(--space-md); }
-.news-modal .news-summary { margin-bottom: var(--space-md); padding: 16px; border-radius: var(--radius-md); background: var(--surface); }
-.news-body { display: grid; gap: var(--space-sm); line-height: 1.7; }
-.news-sources { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--line); }
-.news-sources ul { display: grid; gap: var(--space-xs); margin: var(--space-xs) 0 0; padding: 0; list-style: none; }
+/* 홈: 오늘의 리포트(강조 영역)와 관심 업종 카드 */
+.report-summary { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.report-summary > li { position: relative; padding-left: 1em; }
+.report-summary > li::before { content: '\2022'; position: absolute; left: 0.2em; }
+.hero .meta { color: var(--on-wine-soft); }
+.hero .report-summary { margin-top: var(--space-xs); color: var(--on-wine-soft); }
+/* 카드 안의 표는 가로로 넘기지 않으므로 오른쪽 여백 없이 카드 끝에 맞춤 */
+.card > .table th:last-child, .card > .table td:last-child { padding-right: 0; }
 
 /* 관심 업종 선택: 고를 항목이 모두 보여야 하므로 모바일에서도 줄바꿈 */
 .sector-chips { flex-wrap: wrap; max-height: 50dvh; margin: var(--space-md) -4px 0; padding: 4px; overflow: hidden auto; }
@@ -482,12 +474,10 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 
 @media (hover: hover) {
   .term-tip-term:not(:disabled):hover, .password-toggle:not(:disabled):hover, .list button.list-row:not(:disabled):hover { background: none; }
-  .list button.list-row:hover .list-title, .news-card:hover .section-title { color: var(--wine); }
-  .news-card:not(:disabled):hover { background: var(--canvas); }
+  .list button.list-row:hover .list-title { color: var(--wine); }
 }
 
 @media (max-width: 639px) {
-  .news-card { padding: 20px; }
   .hero .button, .hero button.primary { width: 100%; }
   .watch-row { flex-direction: column; align-items: stretch; gap: var(--space-sm); }
   .watch-actions { flex-wrap: wrap; }
