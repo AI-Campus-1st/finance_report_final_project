@@ -38,7 +38,7 @@ from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.report import numbers_supported, report_chunks
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Chunk, Retriever,
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
-                                keyword_anchor, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
+                                keyword_anchor, latest_corrections, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
 from app.activity import today_kst
 from app.config import get_settings
@@ -140,8 +140,11 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
     if route.topic == 'app_help' and not route.advice:
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
+    # 개념 질문은 질문에 든 단어의 사전 풀이도 근거로 씀
+    terms = retriever.glossary_chunks(f'{question} {route.search_query}') if route.kind != 'fact' else []
     if report_evidence:
-        result = _report_answer(question, route.search_query, report_evidence, llm, advice=route.advice)
+        # 리포트에는 수치만 있어, 사전 풀이가 없으면 이유를 묻는 질문에 수치만 나열하고 끝남
+        result = _report_answer(question, route.search_query, report_evidence + terms, llm, advice=route.advice)
         if result is not None:
             return result
 
@@ -178,15 +181,20 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
                     keyword_ids=frozenset(c.doc_id for c in by_keyword))
     chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
     if route.kind != 'fact':
-        chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
+        chunks = merge_glossary(terms, chunks)
     # 회사 공시나 제목이 같은 다른 날짜 보도자료가 순위를 채워 밀려나지 않게, 순위와 따로 골라 사전 근거까지 합친 뒤에 붙임
     chunks = append_new(chunks, rerank(press, min_score, top_k=MAX_MATCHED_PRESS, dates=dates))
     if corp_code and not dates:
         # 회사 공시끼리는 유사도 차이가 작아 답이 든 공시가 밀려남. 핵심 단어를 담은 그 회사 공시를 더함 (날짜가 있으면 그날 문서를 이미 따로 검색)
         by_corp = retriever.corp_keyword_search(vectors[0], corp_code, title_words(route.keywords), SEARCH_LIMIT)
         chunks = append_new(chunks, [c for c in by_corp if c.score >= min_score], limit=MAX_CORP_KEYWORD)
+        filings = retriever.filings(corp_code)
+        # 같은 건의 정정이 여러 번이면 이전 공시가 순위를 채움. 최신 정정 공시에서 핵심 단어를 담은 청크를 더함
+        keys = latest_corrections(filings, chunks)
+        if keys:
+            chunks = append_new(chunks, retriever.correction_chunks(vectors[0], corp_code, title_words(route.keywords), keys))
         if RECENT_PATTERN.search(question):
-            keys = recent_filings(retriever.filings(corp_code), found, asks_any_kind(question, title_words(route.keywords), names))
+            keys = recent_filings(filings, found, asks_any_kind(question, title_words(route.keywords), names))
             chunks = append_new(chunks, retriever.recent_chunks(vectors[0], corp_code, keys))
     if not corp_code:
         # 의미 검색 상위가 관계없는 자료로 차면 핵심 단어를 담은 자료를 1건 보장 (뒤의 '예정' 후속 검색 기준도 이 자료로 잡힘)

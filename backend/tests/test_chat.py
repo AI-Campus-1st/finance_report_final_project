@@ -14,7 +14,7 @@ from app.chat import prompts, state
 from app.chat.guard import is_stock_code, parse_route
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
-from app.chat.retrieval import KEYWORD_BOOST, Filing, asks_any_kind, cap_per_date, recent_filings, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
+from app.chat.retrieval import KEYWORD_BOOST, Filing, asks_any_kind, corrected_date, latest_corrections, cap_per_date, recent_filings, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from app.models import ServerSession, User
 from tests.conftest import user_id_of
@@ -59,7 +59,8 @@ class FakeLLM:
 class FakeRetriever:
     def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None,
                  by_press=None, by_corp=None, official='가나전자',
-                 filed=(), recent=()):
+                 filed=(), recent=(), corrections=()):
+        self.corrections, self.correction_keys = list(corrections), None
         self.filed, self.recent, self.recent_keys = list(filed), list(recent), None
         self.official = official  # corp가 dict이면 회사명·종목코드 → corp_code, 아니면 항상 그 값
         self.by_corp, self.corp_words = by_corp or [], None
@@ -99,6 +100,10 @@ class FakeRetriever:
     def corp_keyword_search(self, vector, corp_code, words, limit):
         self.corp_words = words
         return self.by_corp
+
+    def correction_chunks(self, vector, corp_code, words, keys):
+        self.correction_keys = keys
+        return self.corrections
 
     def filings(self, corp_code):
         return self.filed
@@ -729,8 +734,8 @@ def test_company_keyword_search_skipped_with_date_or_without_company(client, use
         assert retriever.corp_words is None
 
 
-def filing(key, kind, day, corrected=False):
-    return Filing(key, kind, date.fromisoformat(day), corrected)
+def filing(key, kind, day, corrected=False, corrects=None):
+    return Filing(key, kind, date.fromisoformat(day), corrected, corrects and date.fromisoformat(corrects))
 
 
 def test_recent_filings_picks_latest_of_the_most_similar_kinds():
@@ -742,6 +747,53 @@ def test_recent_filings_picks_latest_of_the_most_similar_kinds():
     assert recent_filings(filings, found, any_kind=False) == ['3', '2', '5']
     assert recent_filings(filings, found, any_kind=True) == ['6', '3', '5']
     assert recent_filings(filings, [], any_kind=False) == [] == recent_filings([], found, any_kind=True)
+
+
+def test_corrected_date():
+    '''정정 공시 첫 부분의 제출일. 거래소 공시는 표기가 다르고, 없거나 잘못된 날짜면 None'''
+    assert corrected_date('2. 정정대상 공시서류의 최초제출일 : | 2026년 10월 6일\n3. 정정사항') == date(2026, 10, 6)
+    assert corrected_date('2. 정정관련 공시서류제출일 | 2026-03-12') == date(2026, 3, 12)
+    assert corrected_date('2. 정정관련 공시서류제출일 | 2024.3.15.') == date(2024, 3, 15)
+    assert corrected_date('최초제출일 : | 2026년 13월 6일') is None and corrected_date('정정일자 | 2026-03-12') is None
+
+
+def test_latest_corrections_follow_the_same_filing():
+    '''같은 건의 가장 늦은 정정 공시만. 종류가 같아도 처음 제출일이 다르면 다른 건'''
+    filings = [filing('1', '합병', '2026-10-06'), filing('2', '합병', '2026-11-12', True, '2026-10-06'),
+               filing('3', '합병', '2026-12-28', True, '2026-10-06'), filing('4', '합병', '2026-12-29', True, '2025-01-02'),
+               filing('5', '증자', '2026-05-01'), filing('6', '담보', '2026-01-05'),
+               filing('7', '담보', '2026-02-01', True, '2026-01-05'), filing('8', '담보', '2026-03-01', True, '2026-02-01'),
+               filing('9', '감자', '2026-04-01', True, '2026-04-01')]
+    found = lambda *keys: [chunk(n, 'disclosure', key=k) for n, k in enumerate(keys)]
+    assert latest_corrections(filings, found('2:table', '1')) == ['3']
+    assert latest_corrections(filings, found('6')) == ['8']  # 거래소 공시는 바로 앞 정정일을 적음
+    assert latest_corrections(filings, found('5')) == []     # 정정한 적 없는 공시
+    assert latest_corrections(filings, found('9')) == ['9']  # 같은 날 정정
+    assert latest_corrections(filings, found('5', '2', '6')) == ['3', '8']  # 정정한 건만 근거 순서대로
+    many = [f for n in range(1, 6) for f in (filing(f'a{n}', '증자', f'2026-0{n}-01'), filing(f'b{n}', '증자', f'2026-0{n}-20', True, f'2026-0{n}-01'))]
+    assert latest_corrections(many, found('a1', 'a2', 'a3', 'a4', 'a5')) == ['b1', 'b2', 'b3', 'b4']  # 4건까지
+    assert latest_corrections(filings, [chunk(1, 'press'), *found('없음')]) == []
+
+
+def test_latest_corrections_separate_filings_of_the_same_day():
+    '''같은 날 새로 낸 공시와 다른 건의 정정을 묶지 않음. 장 마감 뒤 낸 공시는 접수번호의 날짜로 비교'''
+    filings = [filing('20261015000001', '증자', '2026-10-15'), filing('20261126000859', '증자', '2026-11-26', True, '2026-10-15'),
+               filing('20261126000900', '증자', '2026-11-27'), filing('20261204000001', '증자', '2026-12-04', True, '2026-11-26')]
+    assert latest_corrections(filings, [chunk(1, 'disclosure', key='20261015000001')]) == ['20261126000859']
+    assert latest_corrections(filings, [chunk(1, 'disclosure', key='20261126000900')]) == ['20261204000001']
+
+
+def test_company_question_adds_latest_correction(client, use):
+    '''이전 공시만 근거로 뽑혀도 같은 건의 최신 정정 공시를 더함. 정정이 없거나 날짜를 적은 질문은 생략'''
+    first, last = filing('1', '합병', '2026-10-06'), filing('2', '합병', '2026-12-28', True, '2026-10-06')
+    for filed, question, keys in (([first, last], '가나전자 합병기일이 언제로 바뀌었어?', ['2']),
+                                  ([first], '가나전자 합병기일이 언제야?', None),
+                                  ([first, last], '가나전자가 2026년 10월 6일에 공시한 합병기일은 언제야?', None)):
+        llm, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['합병기일']}, answer={'answer': '...', 'citations': [1]}),
+                             FakeRetriever([chunk(1, 'disclosure', key='1')], corp='00000001', filed=filed,
+                                           corrections=[chunk(40, 'disclosure', score=0.2)]))
+        ask(client, question)
+        assert retriever.correction_keys == keys and ('문서 40' in answer_prompt(llm)) == bool(keys)
 
 
 def test_asks_any_kind():

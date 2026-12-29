@@ -25,6 +25,8 @@ MAX_FOLLOWUPS = 1         # '예정' 근거 뒤에 더하는 실제 시행·출�
 MAX_TOPIC_EXTRAS = 2      # 회사 없는 질문에 더하는 같은 주제 보도자료 수 (기간·경과 질문의 시작·변경·종료 자료 보완)
 MAX_MATCHED_PRESS = 3     # 질문의 회사명이 들었거나 질문 날짜에 발표한 보도자료를 근거 뒤에 더하는 최대 청크 수 (신규상장·사이드카처럼 공시에 없는 사실 보완)
 MAX_CORP_KEYWORD = 3      # 회사 질문의 핵심 단어를 담은 그 회사 공시를 근거 뒤에 더하는 최대 청크 수 (제목에 없는 지정 사실처럼 의미 검색 순위가 낮은 공시 보완)
+MAX_CORRECTED = 4         # 최신 정정 공시를 찾는 공시 건수 (근거 순서대로, 정정한 건만 셈. 유상증자를 동시에 여러 건 진행하는 회사 대비)
+MAX_CORRECTION_CHUNKS = 2  # 최신 정정 공시마다 근거 뒤에 더하는 최대 청크 수 (정정 전·후 표와 본문 항목)
 MAX_RECENT_KINDS = 2      # '최근' 질문에서 최신 공시를 찾는 공시 종류 수 (유사도 1위 종류가 '신탁계약 해지'처럼 질문과 다른 경우 대비)
 MAX_RECENT_DATES = 3      # 종류를 정하지 않은 '최근 공시 알려 줘'에 넣는 최신 접수일 수
 MAX_RECENT_CHUNKS = 4     # 최신 공시의 접수일마다 넣는 최대 청크 수 (공시마다 3청크까지)
@@ -57,6 +59,7 @@ class Filing:
     kind: str             # 보고서명에서 [기재정정] 같은 머리표와 공백을 뺀 공시 종류
     filed_on: date
     corrected: bool       # 정정 공시 여부
+    corrects: date | None = None  # 정정 공시가 고친 공시의 제출일 (최초제출일 또는 정정관련 공시서류제출일)
 
 
 class Retriever(Protocol):
@@ -77,6 +80,8 @@ class Retriever(Protocol):
     def press_search(self, query_vector: list[float], names: tuple[str, ...], dates: frozenset[date], limit: int) -> list[Chunk]: ...
 
     def corp_keyword_search(self, query_vector: list[float], corp_code: str, words: tuple[str, ...], limit: int) -> list[Chunk]: ...
+
+    def correction_chunks(self, query_vector: list[float], corp_code: str, words: tuple[str, ...], keys: list[str]) -> list[Chunk]: ...
 
     def filings(self, corp_code: str) -> list[Filing]: ...
 
@@ -241,6 +246,50 @@ def recent_filings(filings: list[Filing], found: list[Chunk], any_kind: bool) ->
         days = {max(f.filed_on for f in same), max((f.filed_on for f in same if not f.corrected), default=None)} - {None}
         keys += [f.key for day in sorted(days, reverse=True) for f in same if f.filed_on == day]
     return keys
+
+
+CORRECTS = re.compile(r'(?:최초\s*제출일|공시서류\s*제출일)\s*:?\s*\|?\s*(20\d{2})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})')
+
+
+def corrected_date(head: str) -> date | None:
+    '''정정 공시 첫 부분에 적힌, 고친 공시의 제출일. 없거나 잘못된 날짜면 None'''
+    m = CORRECTS.search(head)
+    try:
+        return date(*map(int, m.groups())) if m else None
+    except ValueError:
+        return None
+
+
+def submitted_on(f: Filing) -> date:
+    '''접수번호 앞 8자리의 제출일. 장 마감 뒤에 낸 공시는 접수일이 다음 날이라 정정 공시에 적힌 제출일과 다름'''
+    try:
+        return date.fromisoformat(f'{f.key[:4]}-{f.key[4:6]}-{f.key[6:8]}')
+    except ValueError:
+        return f.filed_on
+
+
+def latest_corrections(filings: list[Filing], chunks: list[Chunk]) -> list[str]:
+    '''근거에 든 공시와 같은 건의 가장 늦은 정정 공시 접수번호. 근거 순서대로 MAX_CORRECTED건까지
+    - 정정이 여러 번이면 문장이 거의 같아 이전 공시가 순위를 채우고, 바뀐 값이 적힌 최신 공시의 청크가 밀려남
+    - 종류가 같고 처음 제출일이 같은 공시를 같은 건으로 봄. 거래소 공시는 바로 앞 정정일을 적기도 해 처음 제출일까지 거슬러 올라감
+    - 그날 새로 낸 공시가 있으면 거기서 멈춤 (같은 날 정정한 다른 건과 묶지 않게)'''
+    new = {(f.kind, submitted_on(f)) for f in filings if not f.corrected}
+    before = {(f.kind, submitted_on(f)): f.corrects for f in filings
+              if f.corrected and f.corrects and f.corrects < submitted_on(f) and (f.kind, submitted_on(f)) not in new}
+
+    def case(f: Filing) -> tuple[str, date]:
+        first = f.corrects if f.corrected and f.corrects else submitted_on(f)
+        while (f.kind, first) in before:
+            first = before[f.kind, first]
+        return f.kind, first
+
+    by_key = {f.key: f for f in filings}
+    used = (by_key.get(c.source_key.split(':')[0]) for c in chunks if c.source_type == 'disclosure')
+    latest = []
+    for target in dict.fromkeys(case(f) for f in used if f):
+        same = [f for f in filings if f.corrected and case(f) == target]
+        latest.append([f.key for f in same if f.filed_on == max(s.filed_on for s in same)])
+    return [key for keys in list(filter(None, latest))[:MAX_CORRECTED] for key in keys]
 
 
 def cap_per_date(chunks: list[Chunk], limit: int = MAX_RECENT_CHUNKS) -> list[Chunk]:
@@ -491,14 +540,36 @@ class PgVectorRetriever:
         ), {'q': vector, 'w': list(words), 'corp': corp_code, 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
 
-    def filings(self, corp_code: str) -> list[Filing]:
-        '''그 회사 공시 중 근거로 적재된 공시의 종류와 접수일'''
+    def correction_chunks(self, query_vector: list[float], corp_code: str, words: tuple[str, ...], keys: list[str]) -> list[Chunk]:
+        '''접수번호가 keys인 정정 공시마다 단어를 많이 담은 청크 MAX_CORRECTION_CHUNKS개. 담은 단어 수가 같으면 앞쪽 청크 우선
+        - 정정 공시는 정정 전·후 표가 맨 앞이고 계약 조항 같은 부속 내용이 뒤. 유사도로 고르면 조항이 앞섬'''
+        if not words or not keys:
+            return []
+        vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
         rows = self.db.execute(text(
-            '''SELECT r.rcept_no AS key, r.report_nm, r.rcept_dt AS filed_on FROM raw_disclosures r
-               WHERE r.corp_code = :corp AND r.rcept_no IN
-                     (SELECT source_key FROM public_docs WHERE source_type = 'disclosure' AND corp_code = :corp)'''
+            '''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, score
+               FROM (SELECT d.*, 1 - (embedding <=> CAST(:q AS vector)) AS score,
+                            row_number() OVER (PARTITION BY split_part(source_key, ':', 1)
+                                               ORDER BY m.hits DESC, chunk_index, source_key) AS rn
+                     FROM public_docs d
+                     CROSS JOIN LATERAL (SELECT count(*) AS hits FROM unnest(CAST(:w AS text[])) w
+                                         WHERE strpos(content, w) > 0 AND NOT starts_with(title, w)) m
+                     WHERE source_type = 'disclosure' AND corp_code = :corp AND m.hits > 0
+                       AND split_part(source_key, ':', 1) = ANY(:keys)) r
+               WHERE rn <= :limit ORDER BY published_at DESC, rn'''
+        ), {'q': vector, 'w': list(words), 'corp': corp_code, 'keys': keys, 'limit': MAX_CORRECTION_CHUNKS}).mappings()
+        return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
+
+    def filings(self, corp_code: str) -> list[Filing]:
+        '''그 회사 공시 중 근거로 적재된 공시의 종류와 접수일, 정정 공시가 고친 공시의 제출일'''
+        rows = self.db.execute(text(
+            '''SELECT r.rcept_no AS key, r.report_nm, r.rcept_dt AS filed_on, d.head FROM raw_disclosures r
+               JOIN (SELECT source_key, max(left(content, 600)) FILTER (WHERE chunk_index = 0) AS head FROM public_docs
+                     WHERE source_type = 'disclosure' AND corp_code = :corp GROUP BY source_key) d ON d.source_key = r.rcept_no
+               WHERE r.corp_code = :corp'''
         ), {'corp': corp_code}).mappings()
-        return [Filing(r['key'], re.sub(r'\[[^\]]*\]|\s', '', r['report_nm']), r['filed_on'], '정정]' in r['report_nm']) for r in rows]
+        return [Filing(r['key'], re.sub(r'\[[^\]]*\]|\s', '', r['report_nm']), r['filed_on'], '정정]' in r['report_nm'],
+                       corrected_date(r['head'] or '')) for r in rows]
 
     def recent_chunks(self, query_vector: list[float], corp_code: str, keys: list[str]) -> list[Chunk]:
         '''접수번호가 keys인 공시마다 본문과 항목 표의 첫 청크, 유사도가 가장 높은 청크. 늦은 접수일 순, 같은 날은 공시마다 1청크씩 먼저
