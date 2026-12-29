@@ -2,12 +2,13 @@
 // - 공통: 날짜, 제목, 요약, 분석 문장과 근거. 문장 작성에 실패해 기본 문장으로 저장된 리포트(data_only)도 같은 화면
 // - 본문: 시장은 MarketSections. TODO: 산업군 본문(RPT-02)은 SectorSections로 추가
 // - 비로그인으로 산업군 리포트를 열면(401) 로그인 안내, 없는 리포트(404)는 홈으로 가는 안내
-// - TODO: [챗봇에게 질문하기]는 챗봇 연결(#56)과 함께 추가
+// - [챗봇에게 질문하기]는 이 리포트로 챗봇 창 열기
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigationType, useParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import AskButton from './AskButton.jsx'
 import ClaimList from './ClaimList.jsx'
 import EvidenceList from './EvidenceList.jsx'
 import MarketSections from './MarketSections.jsx'
@@ -72,6 +73,7 @@ export default function ReportPage() {
           <h1 className="hero-title">{report.headline}</h1>
           <Summary lines={report.summary} />
         </div>
+        <AskButton report={report} className="primary" />
       </header>
       {isMarket && <MarketSections body={report.body} baseDate={report.base_date} />}
       <ClaimList claims={report.claims} />
