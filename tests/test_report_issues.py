@@ -72,9 +72,10 @@ def test_one_failed_report_does_not_stop_others(monkeypatch):
     monkeypatch.setattr(report, 'connect', lambda: nullcontext(conn))
     monkeypatch.setattr(report.sector_rules, 'load', lambda *args: {'base_date': date(2026, 12, 28), 'sectors': {'stock_name': []}})
     monkeypatch.setattr(report.sector_rules, 'compute', lambda data: {'sectors': {}})
+    monkeypatch.setattr(report.report_market, 'filing_date', lambda *args: None)
     monkeypatch.setattr(report.report_market, 'build', lambda *args: 1 / 0)
     monkeypatch.setattr(report.report_sector, 'build', lambda conn, result, sector: {'claims': [], 'body': {'issues': []}, 'sector': sector})
-    monkeypatch.setattr(report, 'save', lambda conn, draft, written: saved.append(draft['sector']))
+    monkeypatch.setattr(report, 'save', lambda conn, draft, written, **kwargs: saved.append(draft['sector']))
     with pytest.raises(RuntimeError, match='시장'):
         report.run(data_only=True)
     assert saved == list(report.report_sector.REPORT_SECTORS) and rolled_back == [1]

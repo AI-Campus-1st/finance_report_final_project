@@ -2,12 +2,10 @@
 
 - 지수·금리, 24개 산업군의 값(최근 1개월 시장 대비 차이가 큰 순서), 큰 회사의 주요 공시, 새 업계 의견
 - 분석 문장: 24개 산업군의 하루 움직임, 사건 집중, 의견과 흐름 비교
-- 시세와 규칙은 시세 기준일까지, 주요 공시와 업계 의견은 그다음 거래일(`news_date`)까지 사용
+- 시세와 규칙은 시세 기준일까지, 새 공시와 의견은 시세 기준일 다음 날부터 공시 기준일까지 사용
 - `issues`는 `report.py`가 `report_issues.collect`로 채움
 '''
-from datetime import datetime
-
-from news_brief import KST
+from datetime import date
 from report_common import fill_titles, group_claims, stock_table
 
 INDICES = {'KS11': 'KOSPI', 'KQ11': 'KOSDAQ'}
@@ -41,55 +39,54 @@ def market_values(conn, result):
     }
 
 
-def news_date(conn, base_date):
-    '''공시와 의견을 읽을 마지막 날짜. 시세보다 하루 먼저 공개되므로 시세 기준일의 다음 거래일
-
-    - 그날 시세가 아직 없으면(매일 생성) 어제까지 공시가 접수된 마지막 날짜
-    '''
-    return conn.execute(
-        """SELECT greatest(%s::date, max(rcept_dt)) FROM raw_disclosures WHERE rcept_dt <= coalesce(
-               (SELECT min(trade_date) FROM raw_prices WHERE source = 'krx' AND trade_date > %s), %s::date - 1)""",
-        (base_date, base_date, datetime.now(KST).date())).fetchone()[0]
+def filing_date(conn, report_date):
+    '''리포트 날짜보다 앞선 마지막 공시 접수일'''
+    return conn.execute('SELECT max(rcept_dt) FROM raw_disclosures WHERE rcept_dt < %s',
+                        (report_date,)).fetchone()[0]
 
 
-# 직전 거래일이 지난 뒤부터 news_date까지. 매일 생성하면 하루치
-NEW_SINCE = "(SELECT max(trade_date) FROM raw_prices WHERE source = 'krx' AND trade_date < %s)"
-
-
-def major_events(conn, until, stocks):
-    '''시가총액 상위 회사가 새로 낸 주요사항보고서, 시가총액순'''
+def major_events(conn, base_date, until, stocks):
+    '''시가총액 상위 회사가 시세 기준일 이후 낸 주요사항보고서'''
     order = sorted(stocks, key=lambda code: -stocks[code]['market_cap'])[:MAJOR_LIMIT]
     rows = conn.execute(
-        f"""SELECT stock_code, rcept_no, report_nm, rcept_dt FROM raw_disclosures
-            WHERE stock_code = ANY(%s) AND report_nm LIKE '%%주요사항보고서%%' AND rcept_dt <= %s AND rcept_dt > {NEW_SINCE}""",
-        (order, until, until)).fetchall()
-    rows.sort(key=lambda r: (order.index(r[0]), r[1]))
+        '''SELECT stock_code, rcept_no, report_nm, rcept_dt FROM raw_disclosures
+           WHERE stock_code = ANY(%s) AND report_nm LIKE '%%주요사항보고서%%' AND rcept_dt > %s AND rcept_dt <= %s''',
+        (order, base_date, until)).fetchall()
+    priority = {code: n for n, code in enumerate(order)}
+    rows.sort(key=lambda row: (priority[row[0]], row[1]))
     return [{'stock_code': code, 'stock_name': stocks[code]['stock_name'], 'sector_name': stocks[code]['sector_name'],
              'rcept_no': rcept_no, 'title': title.strip(), 'date': f'{day}'} for code, rcept_no, title, day in rows]
 
 
-def new_opinions(conn, until):
+def new_opinions(conn, base_date, until):
     '''새로 나온 업계 의견'''
-    return [{'broker': broker, 'published_at': f'{day:%Y-%m-%d}', 'target': sector, 'opinion': opinion, 'post_id': post_id}
+    return [{'broker': broker, 'published_at': day.isoformat(), 'target': sector, 'opinion': opinion, 'post_id': post_id}
             for broker, post_id, day, sector, opinion in conn.execute(
-                f"""SELECT broker, post_id, published_at, sector, opinion FROM raw_analyst_opinions
-                    WHERE target_type = 'sector' AND published_at <= %s AND published_at > {NEW_SINCE}
-                    ORDER BY published_at DESC, post_id DESC""", (until, until))]
+                '''SELECT broker, post_id, published_at, sector, opinion FROM raw_analyst_opinions
+                   WHERE target_type = 'sector' AND published_at > %s AND published_at <= %s
+                   ORDER BY published_at DESC, post_id DESC''', (base_date, until))]
 
 
-def opinion_summary(conn, until):
-    '''업계 의견 한 줄 요약. until까지의 의견만 읽은 요약이 없으면 None'''
+def opinion_headline(conn, latest_opinion, until, report_date):
+    '''최신 의견을 포함하고 공시 기준일 뒤의 의견은 포함하지 않는 최신 요약'''
     row = conn.execute(
-        '''SELECT headline FROM mart_analyst_summaries s WHERE summary_date > %s AND NOT EXISTS (
-               SELECT 1 FROM raw_analyst_opinions WHERE target_type = 'sector' AND published_at > %s AND published_at < s.summary_date)
-           ORDER BY summary_date LIMIT 1''', (until, until)).fetchone()
-    return row and row[0]
+        '''SELECT headline FROM mart_analyst_summaries s
+           WHERE summary_date BETWEEN %s AND %s AND source_start <= %s AND headline IS NOT NULL
+             AND NOT EXISTS (
+                 SELECT 1 FROM raw_analyst_opinions
+                 WHERE target_type = 'sector' AND published_at > %s AND published_at <= s.summary_date)
+           ORDER BY summary_date DESC LIMIT 1''',
+        (latest_opinion, report_date, latest_opinion, until)).fetchone()
+    return row[0] if row else None
 
 
 def build(conn, result, sector=None):
     '''시장 리포트 초안. result는 `sector_rules.compute()` 결과'''
-    stocks, until = stock_table(conn, result['base_date']), news_date(conn, result['base_date'])
-    opinions = new_opinions(conn, until)
+    base_date, until = result['base_date'], result['filing_date']
+    stocks = stock_table(conn, base_date)
+    opinions = new_opinions(conn, base_date, until) if until else []
+    analyst_headline = (opinion_headline(conn, date.fromisoformat(opinions[0]['published_at']), until, result['report_date'])
+                        if opinions else None)
     claims = group_claims([{**f, 'sector_name': name} for name, v in result['sectors'].items() for f in v['findings']
                            if f['rule'] in MARKET_RULES], stocks)
     fill_titles(conn, claims)
@@ -98,6 +95,7 @@ def build(conn, result, sector=None):
     return {
         'kind': 'market', 'sector_name': None, 'base_date': result['base_date'], 'claims': claims,
         'names': sorted({*result['sectors'], *(s['stock_name'] for s in stocks.values())}),
-        'body': {'market': market_values(conn, result), 'sectors': sectors, 'events': major_events(conn, until, stocks),
-                 'issues': [], 'analyst': opinions, 'analyst_summary': opinion_summary(conn, until) if opinions else None},
+        'body': {'market': market_values(conn, result), 'sectors': sectors, 'filing_date': until.isoformat() if until else None,
+                 'events': major_events(conn, base_date, until, stocks) if until else [],
+                 'issues': [], 'analyst': opinions, 'analyst_headline': analyst_headline},
     }
