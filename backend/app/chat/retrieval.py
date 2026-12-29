@@ -35,7 +35,7 @@ KEYWORD_BOOST = 0.05     # 회사 없는 질문에서 핵심 단어를 2개 이�
 HNSW_EF_SEARCH = 1000     # 벡터 검색 후보 탐색 폭. 200이면 정확 검색 1위(유사도 0.605)를 놓침, 1000은 정확 검색과 같고 검색 20ms 안팎
 MAX_GLOSSARY_TERMS = 2   # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
 OFFICIAL_TYPES = {'disclosure', 'press'}
-SOURCE_LABELS = {'glossary': '용어 사전', 'disclosure': '공시', 'press': '보도자료', 'web': '웹 검색'}
+SOURCE_LABELS = {'glossary': '용어 사전', 'disclosure': '공시', 'press': '보도자료', 'web': '웹 검색', 'report': '리포트'}
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ class Chunk:
     content: str
     title: str
     url: str
-    published_at: date
+    published_at: date | None
     publisher: str | None
     score: float          # 코사인 유사도 (1 - 코사인 거리)
 
@@ -319,7 +319,8 @@ def context_block(chunks: list[Chunk]) -> str:
     '''LLM에 넘기는 [근거] 목록. 번호는 1부터, 출처 유형·제목·날짜를 머리에 표시'''
     lines = []
     for n, c in enumerate(chunks, start=1):
-        lines.append(f'[{n}] ({SOURCE_LABELS[c.source_type]}) {c.title} · {c.published_at.isoformat()}\n{c.content}')
+        when = f' · {c.published_at.isoformat()}' if c.published_at else ''
+        lines.append(f'[{n}] ({SOURCE_LABELS[c.source_type]}) {c.title}{when}\n{c.content}')
     return '\n\n'.join(lines)
 
 
@@ -340,11 +341,12 @@ def source_cards(chunks: list[Chunk], citations: list[int]) -> list[dict]:
     cards, seen = [], set()
     for n in citations:
         c = chunks[n - 1]
-        if c.url in seen:
+        key = c.url or c.source_key
+        if key in seen:
             continue
-        seen.add(c.url)
+        seen.add(key)
         cards.append({'n': n, 'source_type': c.source_type, 'label': SOURCE_LABELS[c.source_type], 'title': c.title,
-                      'publisher': c.publisher, 'published_at': c.published_at.isoformat(), 'url': c.url})
+                      'publisher': c.publisher, 'published_at': c.published_at.isoformat() if c.published_at else '', 'url': c.url})
     return cards
 
 

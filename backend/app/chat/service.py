@@ -34,13 +34,15 @@ from sqlalchemy.orm import Session
 from app.chat import glossary, prompts, state
 from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
+from app.chat.report import numbers_supported, report_chunks
+from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Chunk, Retriever,
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
                                 keyword_anchor, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
 from app.activity import today_kst
 from app.config import get_settings
 from app.errors import AppError
+from app.report_detail import load_report
 from app.sectors import add_signals, sectors_of_stocks
 
 ROUTER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 분류 결과가 비어 503이 됨
@@ -60,12 +62,19 @@ class ChatResult:
 
 
 def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
-        web_search: bool = False) -> ChatResult:
+        web_search: bool = False, *, report_id: int | None = None) -> ChatResult:
     question = question.strip()
     if not question:
         raise AppError(422, 'EMPTY_QUESTION', '질문을 입력해 주세요')
     if len(question) > MAX_QUESTION_CHARS:
         raise AppError(422, 'QUESTION_TOO_LONG', f'질문은 {MAX_QUESTION_CHARS}자 이내로 입력해 주세요')
+    report_context = ''
+    report_evidence = []
+    if report_id is not None:
+        report, claims = load_report(db, report_id, user_id)
+        report_context = report.sector_name or '시장'
+        if not web_search:
+            report_evidence = report_chunks(report, claims)
     settings = get_settings()
     session_row = state.load_session(db, request, user_id)
     if web_search and not _web_offered(session_row, question):
@@ -83,7 +92,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
         if web_search:
             result = _web_answer(question, llm)
         else:
-            result = _answer(question, context, llm, retriever, settings.rag_min_score)
+            result = _answer(question, context, llm, retriever, settings.rag_min_score, report_context, report_evidence)
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
     result.answer = CITATION.sub('', korean_amounts(result.answer))
@@ -109,18 +118,26 @@ def record_chat_signals(db: Session, user_id: int, ref_key: str, source_keys: li
         db.rollback()
 
 
-def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retriever, min_score: float) -> ChatResult:
+def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retriever, min_score: float,
+            report_context: str = '', report_evidence: list[Chunk] | None = None) -> ChatResult:
     candidates = glossary.definition_candidates(question)
     rows = retriever.find_term(candidates) if candidates else []
     if rows:
         return _glossary_result(rows)
 
-    route = parse_route(llm.complete_json(prompts.ROUTER_SYSTEM, [*context, {'role': 'user', 'content': question}],
-                                          ROUTER_TOKENS), question)
+    system = prompts.ROUTER_SYSTEM
+    if report_context:
+        system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
+    route = parse_route(llm.complete_json(system, [*context, {'role': 'user', 'content': question}], ROUTER_TOKENS), question)
     if route.topic == 'off_topic':
         return ChatResult(prompts.OFF_TOPIC_MESSAGE, 'off_topic')
     if route.topic == 'app_help' and not route.advice:
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
+
+    if report_evidence:
+        result = _report_answer(question, route.search_query, report_evidence, llm, advice=route.advice)
+        if result is not None:
+            return result
 
     # 질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)
     corp_code = next(filter(None, map(retriever.find_corp, filter(None, [route.stock, alias_code(route.stock), route.stock_code]))), None)
@@ -197,6 +214,22 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
     if not answer.strip():
         return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
     return ChatResult(f'{prompts.GENERAL_NOTICE}\n{answer.strip()}', 'general')
+
+
+def _report_answer(question: str, search_query: str, chunks: list[Chunk], llm: LLMClient,
+                   *, advice: bool) -> ChatResult | None:
+    base = prompts.ADVICE_SYSTEM if advice else prompts.ANSWER_SYSTEM
+    system = base + prompts.REPORT_RULES
+    raw = llm.complete_json(system, [{'role': 'user', 'content': _user_prompt(question, search_query, chunks)}],
+                            ANSWER_TOKENS)
+    answer = raw.get('answer')
+    citations = valid_citations(raw.get('citations'), len(chunks))
+    if (not isinstance(answer, str) or not answer.strip() or not citations
+            or not numbers_supported(CITATION.sub('', answer), [chunks[n - 1] for n in citations])):
+        return ChatResult(prompts.ADVICE_REFUSAL, 'advice') if advice else None
+    text = f'{prompts.ADVICE_NOTICE}\n{answer.strip()}' if advice else answer.strip()
+    return ChatResult(text, 'advice' if advice else 'report', source_cards(chunks, citations),
+                      cited_keys=[key for key in cited_keys(chunks, citations) if key.isdigit()])
 
 
 def _web_offered(row, question: str) -> bool:

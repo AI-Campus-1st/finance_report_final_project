@@ -6,6 +6,7 @@ from pydantic import BaseModel
 class ChatIn(BaseModel):
     # 길이는 서비스(service.ask)가 앞뒤 공백을 지운 뒤 확인: 빈 질문 EMPTY_QUESTION, 500자 초과 QUESTION_TOO_LONG
     question: str
+    report_id: int | None = None
     web_search: bool = False  # 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청 (#257)
 
 
