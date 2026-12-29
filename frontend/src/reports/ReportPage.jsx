@@ -17,7 +17,8 @@ import { ReportMeta, Summary } from './common.jsx'
 
 const NOT_FOUND = { status: 404 }
 
-function useReport(id) {
+// 관계 보기(RelationPage)와 함께 사용
+export function useReport(id) {
   const [state, setState] = useState({ report: null, error: null })
   const [attempt, setAttempt] = useState(0)
 
@@ -35,20 +36,18 @@ function useReport(id) {
     }
   }, [id, attempt])
 
-  const reload = useCallback(() => setAttempt((n) => n + 1), [])
-  return { ...state, reload }
-}
-
-export default function ReportPage() {
-  const { id } = useParams()
-  const { report, error, reload } = useReport(id)
-
   // 홈에서 아래로 내린 채 열어도 맨 위부터 표시. 뒤로 가기는 브라우저가 기억한 위치 유지
   const navigationType = useNavigationType()
   useEffect(() => {
     if (navigationType === 'PUSH') window.scrollTo(0, 0)
   }, [id, navigationType])
 
+  const reload = useCallback(() => setAttempt((n) => n + 1), [])
+  return { ...state, reload }
+}
+
+// 리포트를 받기 전이나 받지 못했을 때의 화면
+export function ReportStatus({ error, reload }) {
   if (error?.status === 401) return <RequireLogin title="리포트" />
   if (error?.status === 404) {
     return (
@@ -63,7 +62,13 @@ export default function ReportPage() {
     )
   }
   if (error) return <ErrorState message={`리포트를 불러오지 못했어요. ${error.message}`} onRetry={reload} />
-  if (!report) return <Loading lines={4} label="리포트를 불러오는 중이에요" />
+  return <Loading lines={4} label="리포트를 불러오는 중이에요" />
+}
+
+export default function ReportPage() {
+  const { id } = useParams()
+  const { report, error, reload } = useReport(id)
+  if (!report) return <ReportStatus error={error} reload={reload} />
 
   const isMarket = report.kind === 'market'
   return (
@@ -74,7 +79,14 @@ export default function ReportPage() {
           <h1 className="hero-title">{report.headline}</h1>
           <Summary lines={report.summary} />
         </div>
-        <AskButton report={report} className="primary" />
+        <div className="hero-actions">
+          <AskButton report={report} className="primary" />
+          {report.kind !== 'stock' && report.claims.length > 0 && (
+            <Link to={`/reports/${report.report_id}/relations`} className="button on-wine">
+              관계 보기
+            </Link>
+          )}
+        </div>
       </header>
       {isMarket && <MarketSections body={report.body} baseDate={report.base_date} />}
       {report.kind === 'sector' && <SectorSections report={report} />}

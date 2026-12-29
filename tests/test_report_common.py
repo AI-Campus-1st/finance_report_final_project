@@ -107,6 +107,7 @@ def test_match_evidence_follows_sentence(text, expected):
     claim = common.group_claims(SURGES, STOCKS)[0]
     picked = common.match_evidence(claim, text, MARKET_NAMES)
     assert {e['rcept_no'].rpartition('-')[0] for e in picked} == expected and 0 < len(picked) <= common.MAX_EVIDENCE
+    assert all(e['rcept_no'].startswith(e['sector_name'] + '-') for e in picked)  # 관계 보기가 회사를 산업군에 연결할 때 사용
 
 
 def test_match_evidence_keeps_first_pick_without_target():
@@ -150,6 +151,7 @@ def test_save_stores_matching_evidence_with_titles():
     (_, _, text, _, _, values, evidence), = saved
     assert text == '제약 유상증자 공시는 9건이에요' and values.obj['count'] == 5
     assert [e['title'] for e in evidence.obj] == [f'제목 제약-유상증자-{n}' for n in range(5)]
+    assert {e['sector_name'] for e in evidence.obj} == {'제약'}
 
 
 def test_check_accepts_correct_text():

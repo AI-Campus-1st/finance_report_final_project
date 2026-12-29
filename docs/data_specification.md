@@ -566,7 +566,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | RPT-06 종목 리포트 | `reports`에 열 1개 | `kind`에 `stock` 허용, `stock_code` | 7-1의 입력, `events.details` |
 | DAT-06 움직임과 공시·이슈 연결 | `event_links` | `stock_code`, `trade_date`, `change`, `rcept_no` 또는 이슈의 `report_id` | `raw_prices`, `raw_disclosures`, `reports.body.issues` |
 | DAT-07 사건 뒤 주가 변화 | `event_returns` | `rcept_no`, `days`(1, 5, 20, 60), `stock_return`, `sector_return`, `control_return` | `events`, `raw_prices`, `stock_sectors` |
-| RPT-07 관계 보기 | 없음 | - | `shared/ontology.json`, `report_claims.evidence` |
+| RPT-07 관계 보기 | 없음 | - | `shared/ontology.json`, `report_claims.values`, `report_claims.evidence` |
 
 - 표본 수와 중앙값은 `event_returns`를 조회할 때 계산하고 따로 저장하지 않음
 - `raw_news`는 웹 검색 이슈가 없는 과거 날짜의 이슈 집계에만 사용 (제안). 주제, 언론사, 건수만 쓰고 제목과 본문은 표시하지 않음

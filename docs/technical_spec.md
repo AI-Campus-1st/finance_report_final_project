@@ -283,10 +283,11 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | `evidence.type` | 항목 |
 |---|---|
-| `disclosure` | `rcept_no`, `title`, `stock_code`, `stock_name` |
-| `price` | `date`, `previous_date`, `stock_code`, `stock_name`, `change` |
-| `analyst_opinion` | `broker`, `post_id`, `published_at` |
+| `disclosure` | `rcept_no`, `title`, `stock_code`, `stock_name`, `sector_name` |
+| `price` | `date`, `previous_date`, `stock_code`, `stock_name`, `sector_name`, `change` |
+| `analyst_opinion` | `broker`, `post_id`, `published_at`, `sector_name`. 종목 의견은 `stock_code`, `stock_name` 추가 |
 
+- `sector_name`은 관계 보기(RPT-07)에서 회사를 산업군에 연결할 때 사용. 이 항목을 추가하기 전에 만든 리포트와 종목 리포트에는 없음
 - `rule_name`과 `criteria`를 생성 시점에 저장하는 이유: 기준값을 바꿔도 지난 리포트에는 당시 기준이 표시되고, 백엔드가 `shared/ontology.json`을 읽지 않아도 됨
 
 ## 7. API
@@ -434,6 +435,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|---|---|
 | `/home` | 홈 | `pages/HomePage.jsx`, `reports/ReportCards.jsx` | 변경 |
 | `/reports/:id` | 리포트 상세 | `reports/ReportPage.jsx` | 추가 |
+| `/reports/:id/relations` | 관계 보기 | `reports/RelationPage.jsx`, `reports/relations.js` | 추가 |
 | `/sectors` | 산업군 목록 | `sectors/SectorsPage.jsx` | 추가 |
 | `/sectors/:name` | 산업군 1개 | `sectors/SectorPage.jsx` | 추가 |
 | `/watchlist`, `/account` | 관심 종목, 계정 | 기존 파일 | 유지 |
@@ -501,7 +503,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 ## 11. 선택 기능
 
-필수 범위가 끝난 뒤 진행. 마이그레이션 필요
+필수 범위가 끝난 뒤 진행. RPT-07을 제외하고 마이그레이션 필요
 
 | 기능 | 재사용할 코드 | 추가 |
 |---|---|---|
@@ -509,7 +511,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | RPT-06 주가 차트 | 스톡냥이 `frontend/src/challenge/MaterialChart.jsx`(날짜 표시가 있는 종가 차트), `backend/app/challenge.py`의 `chart_of` | 표시할 날짜를 여러 개로 확장 |
 | DAT-06 움직임과 공시 연결 | `sector_rules.py`의 `daily_returns`, `price_jumps.py`의 제외 조건 | `event_links` 표 |
 | DAT-07 사건 뒤 주가 변화 | `events`, `daily_returns` | `event_returns` 표 |
-| RPT-07 관계 보기 | `shared/ontology.json`의 관계, `claims`의 근거 | 화면 1개 |
+| RPT-07 관계 보기 | `shared/ontology.json`의 관계, `claims`의 값과 근거 | 화면 1개, 근거의 `sector_name`. DB 표와 API 변경 없음 |
 
 - 분할·병합 제외는 `daily_returns`의 방식(가격제한폭 초과와 주식 수 변화)을 사용. `price_adjust_events.py`는 2026-12-04까지만 있는 pykrx 수정주가가 필요
 
