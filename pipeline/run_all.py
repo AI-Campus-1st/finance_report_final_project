@@ -5,7 +5,7 @@
     공시 목록·원문, 각 적재, 공시 본문 추출, 사건 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재)
-  - news: 매일 08:00 KST cron 실행 (오늘의 뉴스 카드 LLM 생성). 장 시작 전에 카드 준비
+  - news: cron 실행 (오늘의 시장·산업군 리포트 생성)
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 관리종목 현재 목록과 적재, 상장폐지사유 감사의견, 한국거래소 보도자료)
   - 보류: pykrx KOSPI 투자지표(PER·PBR·배당수익률, `pykrx_collect.py fundamental`, `load_raw.py pykrx_indicators`)는
@@ -58,7 +58,7 @@ import mirae_analyst  # noqa: E402
 import press_collect  # noqa: E402
 import pykrx_collect  # noqa: E402
 import rag_index  # noqa: E402
-import news_brief  # noqa: E402
+import report  # noqa: E402
 import sector_trend  # noqa: E402
 
 # (단계 이름, 실행 함수). cron 실행은 한도에 닿으면 대기하지 않고 종료해 다음 실행과 겹치지 않게 함
@@ -92,7 +92,7 @@ STEPS = {
         ('load_financials', partial(load_raw.run, ['financials', 'audit'])),
     ],
     'news': [
-        ('build_news_briefs', news_brief.run),  # 필수 F-57. 오늘의 뉴스 카드 (매일 08:00 KST)
+        ('build_reports', report.run),
     ],
     'local': [
         ('collect_kind', kind_managed_disclosures.run),

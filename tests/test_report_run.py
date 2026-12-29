@@ -1,0 +1,112 @@
+'''리포트 실행 날짜, 재생성과 부분 실패 처리 검증'''
+
+from datetime import date, datetime
+from types import SimpleNamespace
+
+import pytest
+
+from test_report_common import FakeClient, make_draft, reply
+from test_report_issues import Client, report
+
+TODAY = date(2026, 12, 30)
+BASE = date(2026, 12, 28)
+FILING = date(2026, 12, 29)
+
+
+@pytest.fixture
+def batch(monkeypatch):
+    queries, args, saved, rolled_back = [], [], [], []
+    existing = []
+
+    def execute(sql, params):
+        queries.append((sql, params))
+        return existing
+
+    conn = SimpleNamespace(execute=execute, rollback=lambda: rolled_back.append(1))
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls(2026, 12, 30, 8, tzinfo=tz)
+
+    def load(conn, cutoff):
+        args.append(cutoff)
+        return {'base_date': BASE, 'sectors': {'stock_name': []}}
+
+    def filing(conn, day):
+        assert day <= TODAY
+        return min(FILING, day)
+
+    def draft(conn, result, sector):
+        assert 'filing_date' in result
+        draft = make_draft()
+        draft['body']['issues'] = []
+        return draft | {'target': sector}
+
+    def save(conn, draft, written, *, report_date):
+        saved.append((report_date, draft['target'], written, draft['body']['issues']))
+        return len(saved)
+
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(report, 'datetime', Clock)
+    monkeypatch.setitem(report.ENV, 'LLM_CHAT_MODEL', 'simulated')
+    monkeypatch.setattr(report, 'connect', lambda: nullcontext(conn))
+    monkeypatch.setattr(report.sector_rules, 'load', load)
+    monkeypatch.setattr(report.sector_rules, 'compute', lambda _: {'sectors': {}})
+    monkeypatch.setattr(report.report_market, 'filing_date', filing)
+    monkeypatch.setattr(report.report_market, 'build', draft)
+    monkeypatch.setattr(report.report_sector, 'build', draft)
+    monkeypatch.setattr(report, 'save', save)
+    return SimpleNamespace(queries=queries, args=args, saved=saved, existing=existing, rolled_back=rolled_back)
+
+
+def test_latest_trading_day_and_targets(batch):
+    report.run(data_only=True)
+    assert batch.args == [FILING]
+    assert [(day, target) for day, target, _, _ in batch.saved] == [
+        (TODAY, sector) for sector in (None, *report.report_sector.REPORT_SECTORS)]
+    assert batch.queries[0][1] == (BASE, TODAY, 'generated')
+
+
+def test_already_generated_skips_and_force_retries(batch, monkeypatch):
+    batch.existing.extend((sector,) for sector in (None, *report.report_sector.REPORT_SECTORS))
+    monkeypatch.setattr(report, 'make_client', lambda: pytest.fail('이미 생성한 리포트에서 LLM 호출'))
+    report.run()
+    assert batch.saved == []
+    report.run(data_only=True, force=True)
+    assert len(batch.saved) == 5
+
+
+def test_past_report_keeps_its_date_and_omits_web(batch):
+    earlier = date(2026, 12, 29)
+    llm = FakeClient(*(reply() for _ in range(5)))
+    report.run(base_date=BASE, report_date=earlier, client=llm)
+    assert batch.args == [BASE] and batch.queries[0][1] == (BASE, earlier, 'generated')
+    assert {row[0] for row in batch.saved} == {earlier}
+    assert all(not row[3] for row in batch.saved)
+    assert all(row[2]['status'] == 'generated' for row in batch.saved)
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'base_date': BASE},
+    {'report_date': BASE},
+    {'base_date': BASE, 'report_date': BASE},
+    {'base_date': BASE, 'report_date': date(2026, 12, 31)},
+])
+def test_conflicting_dates_stop_before_db(batch, kwargs):
+    with pytest.raises(ValueError):
+        report.run(data_only=True, **kwargs)
+    assert batch.args == [] and batch.saved == []
+
+
+def test_issue_failure_and_write_fallback_keep_remaining_reports(batch):
+    web = Client(RuntimeError('timeout'), RuntimeError('timeout'), [], [], [], [])
+    llm = FakeClient(reply(headline='회사가 99999곳'), reply(headline='회사가 99999곳'), *(reply() for _ in range(4)))
+    llm.responses = web
+    with pytest.raises(RuntimeError, match='시장'):
+        report.run(client=llm)
+    assert web.calls == 6 and len(llm.calls) == 6
+    assert len(batch.saved) == 5 and batch.rolled_back == []
+    assert batch.saved[0][2]['status'] == 'data_only' and batch.saved[0][3] == []
+    assert [row[2]['status'] for row in batch.saved[1:]] == ['generated'] * 4

@@ -23,7 +23,6 @@ def replace_queries(monkeypatch):
         monkeypatch.setattr(module, 'fill_titles', lambda conn, claims: None)
     monkeypatch.setattr(report_sector, 'analyst_opinions', lambda *args: [])
     monkeypatch.setattr(report_market, 'major_events', lambda *args: [])
-    monkeypatch.setattr(report_market, 'news_date', lambda *args: BASE)
     monkeypatch.setattr(report_market, 'new_opinions', lambda *args: [])
     monkeypatch.setattr(report_market, 'indicators', lambda conn, base_date, codes: {
         c: [(BASE, 102.0), (BASE.replace(day=1), 100.0)] for c in codes})
@@ -47,7 +46,7 @@ def test_sector_draft_matches_sample_format(monkeypatch):
 
 def test_market_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
-    draft, expected = report_market.build(None, RESULT), sample('market')
+    draft, expected = report_market.build(None, {**RESULT, 'filing_date': BASE, 'report_date': BASE}), sample('market')
     assert draft['body'].keys() == expected['body'].keys()
     for part in ('indices', 'rates'):
         assert draft['body']['market'][part][0].keys() == expected['body']['market'][part][0].keys()
