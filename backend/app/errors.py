@@ -5,15 +5,22 @@
   - FastAPI 기본 형식({"detail": [...]})은 입력 값을 그대로 돌려주고 화면이 읽지 못하므로 바꿈. 입력 값은 응답하지 않음
 - 본문 해석 실패: 400 INVALID_BODY
   - JSON 문법 오류(FastAPI는 검사 오류 json_invalid로 냄)와 문자 인코딩 오류(FastAPI는 400으로 냄) 모두
+- DB 연결 실패·끊김, 연결 대기 시간 초과: 503 DB_UNAVAILABLE. 원인은 서버 로그에만 기록
 - 그 밖의 HTTP 오류(없는 경로 404, 허용하지 않는 메서드 405 등)는 FastAPI 기본 형식 유지
   - 화면(api.js)의 개발용 "준비 중" 판별이 error 필드가 없는 404·405를 씀
 '''
+
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
@@ -52,6 +59,14 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _handle(_: Request, exc: AppError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content=error_body(exc.code, exc.message))
+
+    @app.exception_handler(OperationalError)
+    @app.exception_handler(PoolTimeoutError)
+    async def _handle_db(request: Request, exc: OperationalError | PoolTimeoutError) -> JSONResponse:
+        # SQLAlchemy 메시지에는 쿼리와 입력 값이 붙으므로 드라이버 메시지만 기록
+        logger.error('DB 오류 %s %s: %s', request.method, request.url.path, getattr(exc, 'orig', None) or exc)
+        return JSONResponse(status_code=503, content=error_body(
+            'DB_UNAVAILABLE', '지금은 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요'))
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation(_: Request, exc: RequestValidationError) -> JSONResponse:

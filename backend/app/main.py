@@ -5,7 +5,9 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401  (테이블 메타데이터 등록)
 from app.accounts import router as accounts_router
@@ -14,7 +16,7 @@ from app.auth import register_origin_check
 from app.chat.router import router as chat_router
 from app.config import get_settings
 from app.data_status import router as data_status_router
-from app.db import Base, get_engine
+from app.db import Base, get_db, get_engine
 from app.errors import register_error_handlers
 from app.glossary import router as glossary_router
 from app.interest import router as interest_router
@@ -53,5 +55,7 @@ app.include_router(data_status_router)
 
 
 @app.get('/api/health')
-def health():
+def health(db: Session = Depends(get_db)):
+    '''DB 연결까지 확인. 연결하지 못하면 503 DB_UNAVAILABLE (배포 스크립트의 상태 확인에 사용)'''
+    db.execute(text('SELECT 1'))
     return {'status': 'ok'}
