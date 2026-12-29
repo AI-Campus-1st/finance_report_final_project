@@ -1,0 +1,131 @@
+'''리포트 기준으로 공시 사건을 조회하고 답변 작성'''
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from sqlalchemy import Date, bindparam, func, select, text
+from sqlalchemy.orm import Session
+
+from app.analyst import months_before
+from app.models import Report, StockSector
+
+EVENT_TYPES = ('유상증자', '전환사채', '최대주주변경', '감자', '회사분할')
+EVENT_ALIASES = {'최대주주 변경': ('최대주주변경',), '자금 조달': ('유상증자', '전환사채')}
+EVENT_LABELS = {'최대주주변경': '최대주주 변경', '회사분할': '회사 분할'}
+
+
+@dataclass(frozen=True)
+class EventFilter:
+    sector: str | None
+    event_types: tuple[str, ...]
+    months: int
+
+
+@dataclass(frozen=True)
+class EventAnswer:
+    text: str
+    sources: list[dict]
+    keys: list[str]
+
+
+def parse_event_filter(raw) -> EventFilter | None:
+    '''허용한 항목만 읽고 형식이 맞지 않으면 검색으로 전환'''
+    if not isinstance(raw, dict) or not raw or raw.keys() - {'sector', 'event_types', 'months'}:
+        return None
+    sector = raw.get('sector')
+    months = raw.get('months')
+    if months is None:
+        months = 1
+    if (sector is not None and not isinstance(sector, str)) or type(months) is not int or not 1 <= months <= 12:
+        return None
+    types = raw.get('event_types')
+    if types is None:
+        return EventFilter((sector or '').strip() or None, EVENT_TYPES, months)
+    if not isinstance(types, list) or not types or len(types) > len(EVENT_TYPES):
+        return None
+    resolved = []
+    for name in types:
+        if not isinstance(name, str):
+            return None
+        mapped = EVENT_ALIASES.get(name.strip(), (name.strip(),))
+        if any(kind not in EVENT_TYPES for kind in mapped):
+            return None
+        resolved.extend(mapped)
+    return EventFilter((sector or '').strip() or None, tuple(dict.fromkeys(resolved)), months)
+
+
+# 집계와 최신 공시 목록을 한 번의 조회로 계산
+EVENTS = text('''
+    WITH ranked AS (
+        SELECT e.rcept_no, e.event_date, e.event_type, s.stock_name, d.report_nm,
+               count(*) OVER (PARTITION BY e.corp_code) AS events_per_company,
+               row_number() OVER (PARTITION BY e.corp_code ORDER BY e.event_date DESC, e.rcept_no DESC) AS rank
+        FROM events e
+        JOIN stock_sectors s ON s.stock_code = e.stock_code AND s.base_date = :sector_date
+        JOIN raw_disclosures d ON d.rcept_no = e.rcept_no
+        WHERE e.event_date > :start AND e.event_date <= :end
+          AND (e.withdrawn_on IS NULL OR e.withdrawn_on > :end)
+          AND e.event_type IN :event_types
+          AND (:all_sectors OR s.sector_name = :sector)
+    )
+    SELECT rcept_no, event_date, event_type, stock_name, report_nm,
+           sum(events_per_company) OVER () AS event_count, count(*) OVER () AS company_count
+    FROM ranked
+    WHERE rank = 1
+    ORDER BY event_date DESC, rcept_no DESC
+    LIMIT 10
+''').bindparams(
+    bindparam('event_types', expanding=True),
+    bindparam('sector_date', type_=Date),
+    bindparam('start', type_=Date),
+    bindparam('end', type_=Date),
+)
+
+
+def answer_events(db: Session, report: Report, filters: EventFilter) -> EventAnswer | None:
+    '''현재 업종 대신 리포트 계산에 사용한 업종 분류로 조회'''
+    sector = filters.sector or report.sector_name
+    sector_date = db.scalar(select(func.max(StockSector.base_date)).where(StockSector.base_date <= report.base_date))
+    if sector_date is None:
+        # 기존 계산과 동일하게 이전 분류가 없는 경우 가장 이른 분류 사용
+        sector_date = db.scalar(select(func.min(StockSector.base_date)))
+    if sector_date is None:
+        return None
+    if sector is not None and not db.scalar(select(StockSector.sector_name).where(
+            StockSector.base_date == sector_date, StockSector.sector_name == sector).limit(1)):
+        return None
+
+    end = report.base_date
+    if 'filing_date' in report.body:
+        try:
+            end = date.fromisoformat(report.body['filing_date'])
+        except (TypeError, ValueError):
+            return None
+    start = months_before(end, filters.months)
+    rows = db.execute(EVENTS, {
+        'sector_date': sector_date, 'start': start, 'end': end, 'sector': sector or '',
+        'all_sectors': sector is None, 'event_types': filters.event_types,
+    }).mappings().all()
+
+    labels = ', '.join(EVENT_LABELS.get(kind, kind) for kind in filters.event_types)
+    window = f'{start + timedelta(days=1)}~{end}'
+    scope = sector or '전체 산업군'
+    if not rows:
+        return EventAnswer(f'{scope}에서 {window}에 해당하는 {labels} 공시는 0건이에요.', [], [])
+
+    event_count, company_count = int(rows[0]['event_count']), rows[0]['company_count']
+    lines = [f'{scope}에서 {window}에 해당하는 {labels} 공시는 총 {event_count}건, {company_count}개 회사예요.']
+    lines.append(f'회사별 최신 공시를 최근 순서로 {len(rows)}개 표시했어요.')
+    sources, keys = [], []
+    for n, row in enumerate(rows, start=1):
+        receipt = row['rcept_no']
+        filed = str(row['event_date'])
+        label = EVENT_LABELS.get(row['event_type'], row['event_type'])
+        lines.append(f'- {row["stock_name"]} · {label} · {filed}')
+        keys.append(receipt)
+        sources.append({
+            'n': n, 'source_type': 'disclosure', 'label': '공시', 'title': row['report_nm'],
+            'publisher': 'DART', 'published_at': filed,
+            'url': f'https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt}',
+        })
+    return EventAnswer('\n'.join(lines), sources, keys)

@@ -36,6 +36,16 @@ ROUTER_SYSTEM = '''너는 산업·종목 분석 서비스 챗봇의 질문 분�
 
 예시 출력: {"topic": "finance", "advice": false, "kind": "concept", "stock": null, "stock_code": null, "search_query": "유상증자의 뜻과 주가 영향", "keywords": ["유상증자"]}'''
 
+EVENT_FILTER_RULES = '''
+
+조건에 맞는 공시 사건의 건수나 회사 목록을 묻고 아래 항목만으로 조건을 표현할 수 있을 때만 event_filter를 추가한다.
+- sector: 질문에 지정된 KRICS 산업군 이름. 지정이 없으면 null
+- event_types: 유상증자, 전환사채, 최대주주변경, 감자, 회사분할 중 해당 항목의 배열. 자금 조달은 유상증자와 전환사채. 전체는 null
+- months: 리포트 공시 기준일에서 거슬러 올라가는 개월 수 1~12. 기간을 지정하지 않으면 1
+- 예시: "event_filter": {"sector": null, "event_types": ["유상증자", "전환사채"], "months": 1}
+- 특정 회사, 절대 날짜, 하위 사건 유형, 금액 등 표현할 수 없는 추가 조건이 있거나 매매를 묻는 경우 event_filter는 null'''
+
+
 # 2단계: 근거 기반 답변 (F-14, F-15, F-18)
 ANSWER_SYSTEM = '''너는 산업·종목 분석 서비스의 자료 안내 도우미다. 아래 [근거]만 사용해 사용자의 질문에 답하고 JSON 객체 하나로만 출력한다.
 

@@ -32,6 +32,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
+from app.chat.events import answer_events, parse_event_filter
 from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.report import numbers_supported, report_chunks
@@ -42,6 +43,7 @@ from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_F
 from app.activity import today_kst
 from app.config import get_settings
 from app.errors import AppError
+from app.models import Report
 from app.report_detail import load_report
 from app.sectors import add_signals, sectors_of_stocks
 
@@ -68,11 +70,10 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
         raise AppError(422, 'EMPTY_QUESTION', '질문을 입력해 주세요')
     if len(question) > MAX_QUESTION_CHARS:
         raise AppError(422, 'QUESTION_TOO_LONG', f'질문은 {MAX_QUESTION_CHARS}자 이내로 입력해 주세요')
-    report_context = ''
+    report = None
     report_evidence = []
     if report_id is not None:
         report, claims = load_report(db, report_id, user_id)
-        report_context = report.sector_name or '시장'
         if not web_search:
             report_evidence = report_chunks(report, claims)
     settings = get_settings()
@@ -92,10 +93,12 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
         if web_search:
             result = _web_answer(question, llm)
         else:
-            result = _answer(question, context, llm, retriever, settings.rag_min_score, report_context, report_evidence)
+            result = _answer(question, context, llm, retriever, settings.rag_min_score,
+                             db=db, report=report, report_evidence=report_evidence)
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
-    result.answer = CITATION.sub('', korean_amounts(result.answer))
+    if result.answer_type != 'events':
+        result.answer = CITATION.sub('', korean_amounts(result.answer))
     result.remaining_today = remaining
     answered_at = state.now_utc().isoformat()
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
@@ -119,16 +122,19 @@ def record_chat_signals(db: Session, user_id: int, ref_key: str, source_keys: li
 
 
 def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retriever, min_score: float,
-            report_context: str = '', report_evidence: list[Chunk] | None = None) -> ChatResult:
+            *, db: Session, report: Report | None, report_evidence: list[Chunk]) -> ChatResult:
     candidates = glossary.definition_candidates(question)
     rows = retriever.find_term(candidates) if candidates else []
     if rows:
         return _glossary_result(rows)
 
     system = prompts.ROUTER_SYSTEM
-    if report_context:
+    if report is not None:
+        report_context = report.sector_name or '시장'
         system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
-    route = parse_route(llm.complete_json(system, [*context, {'role': 'user', 'content': question}], ROUTER_TOKENS), question)
+        system += prompts.EVENT_FILTER_RULES
+    raw_route = llm.complete_json(system, [*context, {'role': 'user', 'content': question}], ROUTER_TOKENS)
+    route = parse_route(raw_route, question)
     if route.topic == 'off_topic':
         return ChatResult(prompts.OFF_TOPIC_MESSAGE, 'off_topic')
     if route.topic == 'app_help' and not route.advice:
@@ -138,6 +144,13 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         result = _report_answer(question, route.search_query, report_evidence, llm, advice=route.advice)
         if result is not None:
             return result
+
+    if report is not None and not route.advice:
+        filters = parse_event_filter(raw_route.get('event_filter'))
+        if filters is not None:
+            result = answer_events(db, report, filters)
+            if result is not None:
+                return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
 
     # 질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)
     corp_code = next(filter(None, map(retriever.find_corp, filter(None, [route.stock, alias_code(route.stock), route.stock_code]))), None)
