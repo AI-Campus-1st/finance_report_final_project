@@ -4,30 +4,19 @@
 // - 오늘 만든 리포트가 아니면(일·월요일, 휴장일, 08:00 전, 생성 실패) "지난 리포트" 표시
 // - 시장 리포트가 없으면 "오늘의 리포트를 준비 중이에요", 불러오기 실패는 카드 자리에 [다시 시도]
 // - 로그인 상태가 바뀌거나 관심 업종을 바꾸면(SECTOR_EVENT) 다시 조회
-// - TODO: [자세히 보기]는 리포트 상세 화면(#54), [챗봇에게 질문하기]는 챗봇 연결(#56)과 함께 추가
+// - [자세히 보기]는 리포트 상세 화면(/reports/:id)으로 이동. TODO: [챗봇에게 질문하기]는 챗봇 연결(#56)과 함께 추가
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api.js'
-import GlossaryText from '../components/GlossaryText.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import { SECTOR_EVENT } from '../news/SectorPickModal.jsx'
+import { ReportMeta, Summary, shortDate, signed } from './common.jsx'
 
 const PERIODS = [
   ['1m', '1개월'],
   ['3m', '3개월'],
   ['6m', '6개월'],
 ]
-
-// 'YYYY-MM-DD' → 'M월 D일'
-function shortDate(iso) {
-  const [, m, d] = iso.split('-').map(Number)
-  return `${m}월 ${d}일`
-}
-
-// 리포트 날짜는 한국 시간 기준. 'sv-SE' 형식이 YYYY-MM-DD
-const todayKst = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
-
-// +1.2% / -3.4%p / 값 없음은 "-"
-const signed = (x, unit) => (x == null ? '-' : `${x > 0 ? '+' : ''}${x.toFixed(1)}${unit}`)
 
 function useReportsToday(isLoggedIn) {
   const [state, setState] = useState({ loading: true, data: null, error: null })
@@ -49,26 +38,12 @@ function useReportsToday(isLoggedIn) {
   return { ...state, reload }
 }
 
-function ReportMeta({ name, report }) {
+// 화면 읽기 프로그램에서 두 카드의 버튼을 구분하도록 카드 이름을 함께 읽음
+function DetailLink({ report, name, className }) {
   return (
-    <p className="meta">
-      <span>{name}</span>
-      <span>{shortDate(report.report_date)}</span>
-      <span>시세 기준 {shortDate(report.base_date)}</span>
-      {report.report_date !== todayKst() && <span className="tag">지난 리포트</span>}
-    </p>
-  )
-}
-
-function Summary({ lines }) {
-  return (
-    <ul className="report-summary">
-      {lines.map((line, i) => (
-        <li key={i}>
-          <GlossaryText text={line} />
-        </li>
-      ))}
-    </ul>
+    <Link to={`/reports/${report.report_id}`} className={`button ${className}`}>
+      <span className="visually-hidden">{name}</span> 자세히 보기
+    </Link>
   )
 }
 
@@ -80,6 +55,7 @@ function MarketCard({ report }) {
         <h2 className="hero-title">{report.headline}</h2>
         <Summary lines={report.summary} />
       </div>
+      <DetailLink report={report} name="오늘의 리포트" className="primary block-mobile" />
     </article>
   )
 }
@@ -90,6 +66,9 @@ function SectorCard({ report }) {
       <ReportMeta name={`관심 업종 ${report.sector_name}`} report={report} />
       <h2 className="section-title">{report.headline}</h2>
       <Summary lines={report.summary} />
+      <div className="actions">
+        <DetailLink report={report} name={`${report.sector_name} 리포트`} className="soft block-mobile" />
+      </div>
     </article>
   )
 }

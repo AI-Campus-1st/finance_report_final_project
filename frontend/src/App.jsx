@@ -9,6 +9,7 @@ import { Loading } from './components/StatusView.jsx'
 import AppLayout from './layout/AppLayout.jsx'
 import AccountPage from './pages/AccountPage.jsx'
 import HomePage from './pages/HomePage.jsx'
+import ReportPage from './reports/ReportPage.jsx'
 import { ToastProvider } from './toast.jsx'
 import WatchlistPage from './watchlist/WatchlistPage.jsx'
 
@@ -24,6 +25,7 @@ export default function App() {
             <Route element={<AppLayout />}>
               <Route index element={<Navigate to="/home" replace />} />
               <Route path="home" element={<HomePage />} />
+              <Route path="reports/:id" element={<ReportPage />} />
               <Route path="analyst" element={<AnalystPage />} />
               <Route path="watchlist" element={<WatchlistPage />} />
               <Route

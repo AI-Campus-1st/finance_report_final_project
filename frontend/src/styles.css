@@ -352,6 +352,23 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 /* 카드 안의 표는 가로로 넘기지 않으므로 오른쪽 여백 없이 카드 끝에 맞춤 */
 .card > .table th:last-child, .card > .table td:last-child { padding-right: 0; }
 
+/* 리포트 상세 */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-md); margin: 0; }
+.stats dd, .claim-evidence dd { margin: 0; }
+.stat-value { font-size: 1.5rem; font-weight: 750; line-height: 1.35; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.ranks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg) var(--space-2xl); }
+.rank-value { display: grid; justify-items: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.source-row { display: grid; justify-items: start; gap: 4px; padding: 16px 0; }
+.claim { padding: 16px 0 8px; }
+.claim-evidence > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--wine); font-size: 0.9375rem; font-weight: 650; cursor: pointer; list-style: none; }
+.claim-evidence > summary::-webkit-details-marker { display: none; }
+.claim-evidence .icon-chevron { transform: rotate(90deg); transition: transform 0.16s ease; }
+.claim-evidence[open] .icon-chevron { transform: rotate(-90deg); }
+.claim-evidence > dl { display: grid; gap: var(--space-md); margin: 0 0 var(--space-xs); }
+.claim-evidence dt { margin-bottom: 4px; color: var(--gray); font-weight: 650; }
+.evidence-items { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+@media (max-width: 639px) { .ranks { grid-template-columns: minmax(0, 1fr); } }
+
 /* 관심 업종 선택: 고를 항목이 모두 보여야 하므로 모바일에서도 줄바꿈 */
 .sector-chips { flex-wrap: wrap; max-height: 50dvh; margin: var(--space-md) -4px 0; padding: 4px; overflow: hidden auto; }
 

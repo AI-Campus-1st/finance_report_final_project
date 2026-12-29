@@ -1,0 +1,147 @@
+// 분석 문장과 [근거 보기] (RPT-03). 문장마다 적용한 규칙, 계산 값, 공시·시세·의견 근거를 펼쳐서 표시
+import GlossaryText from '../components/GlossaryText.jsx'
+import { IconChevron } from '../components/icons.jsx'
+import { SourceLink, dartUrl, receiptDate, signed } from './common.jsx'
+
+// 규칙 이름이 저장되지 않은 리포트에 사용 (shared/ontology.json의 이름과 같음)
+const RULE_NAMES = {
+  sector_move: '산업 동반 움직임',
+  stock_move: '종목 고유 움직임',
+  event_surge: '사건 집중',
+  opinion_gap: '의견과 흐름 비교',
+  financial_burden: '재무 부담',
+  earnings_turn: '실적 전환',
+  audit_risk: '감사 위험',
+}
+const TONES = { positive: '긍정적 근거', negative: '부정적 근거' }
+
+const pct = (x) => signed(x, '%', 2)
+
+// 규칙별 계산 값 1줄. 항목 이름은 pipeline/process/sector_rules.py의 values와 같음
+const ITEM_TEXT = {
+  sector_move: (i) =>
+    `하루 등락률 중앙값 ${pct(i.sector_median)}, 시장 중앙값 ${pct(i.market_median)}, 종목 ${i.stock_count}개 중 ${i.same_direction}개가 함께 움직임`,
+  stock_move: (i) => `하루 ${pct(i.change)}, ${i.sector_name} 중앙값 ${pct(i.sector_median)}`,
+  event_surge: (i) => `${i.event_type} 공시 최근 1개월 ${i.recent}건, 월평균 ${i.monthly_average}건`,
+  opinion_gap: (i) => `${i.opinion} 의견, 최근 1개월 수익률 ${pct(i.return_1m)}, 시장 ${pct(i.market_return_1m)}`,
+  financial_burden: (i) =>
+    i.capital_impaired
+      ? `${i.fiscal_year}년 자본잠식`
+      : `${i.fiscal_year}년 부채비율 ${i.debt_ratio?.toFixed(2) ?? '-'}%` +
+        (i.sector_cutoff == null ? '' : `, 산업군 기준 ${i.sector_cutoff.toFixed(2)}%`),
+  earnings_turn: (i) => `${i.fiscal_year}년 영업이익 ${i.turn}`,
+  audit_risk: (i) =>
+    `${i.fiscal_year}년 ${[...i.opinions.map((o) => `감사의견 ${o}`), ...(i.going_concern ? ['계속기업 불확실성'] : [])].join(', ')}`,
+}
+
+function EvidenceItem({ evidence: e, items }) {
+  if (e.type === 'disclosure') {
+    return (
+      <li>
+        <SourceLink url={dartUrl(e.rcept_no)}>{e.title || '공시 원문'}</SourceLink>
+        <span className="meta">
+          {e.stock_name && <span>{e.stock_name}</span>}
+          <span>공시</span>
+          <span>{receiptDate(e.rcept_no)}</span>
+        </span>
+      </li>
+    )
+  }
+  if (e.type === 'price') {
+    const change = e.change ?? items.find((i) => i.stock_code === e.stock_code)?.change
+    return (
+      <li>
+        <span>
+          {e.stock_name} {pct(change)}
+        </span>
+        <span className="meta">
+          <span>시세</span>
+          <span>{e.date}</span>
+          <span>{e.previous_date}과 비교</span>
+        </span>
+      </li>
+    )
+  }
+  if (e.type === 'analyst_opinion') {
+    return (
+      <li>
+        <span>
+          {e.broker} {e.stock_name && `${e.stock_name} `}의견
+        </span>
+        <span className="meta">
+          <span>제3자 의견</span>
+          <span>{e.published_at}</span>
+        </span>
+      </li>
+    )
+  }
+  return null
+}
+
+function Claim({ claim }) {
+  const { count, items = [] } = claim.values
+  const itemText = ITEM_TEXT[claim.rule]
+  return (
+    <li className="claim">
+      <p>
+        <GlossaryText text={claim.text} /> {TONES[claim.tone] && <span className="tag">{TONES[claim.tone]}</span>}
+      </p>
+      <details className="claim-evidence">
+        <summary>
+          근거 보기
+          <IconChevron />
+        </summary>
+        <dl className="soft-panel small">
+          <div>
+            <dt>적용한 규칙</dt>
+            <dd>
+              {claim.rule_name ?? RULE_NAMES[claim.rule] ?? claim.rule}
+              {claim.criteria && <span className="muted"> {claim.criteria}</span>}
+            </dd>
+          </div>
+          {itemText && items.length > 0 && (
+            <div>
+              <dt>계산 값{count > items.length && ` (전체 ${count}개 중 ${items.length}개)`}</dt>
+              <dd>
+                <ul className="evidence-items">
+                  {items.map((item, i) => (
+                    <li key={i}>
+                      <strong>{item.stock_name ?? item.sector_name}</strong> {itemText(item)}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>근거 자료</dt>
+            <dd>
+              <ul className="evidence-items">
+                {claim.evidence.map((e, i) => (
+                  <EvidenceItem key={i} evidence={e} items={items} />
+                ))}
+              </ul>
+            </dd>
+          </div>
+        </dl>
+      </details>
+    </li>
+  )
+}
+
+export default function ClaimList({ claims }) {
+  return (
+    <section className="section">
+      <h2 className="section-title">분석</h2>
+      {claims.length === 0 ? (
+        <p className="muted">새로 확인된 판단이 없어요</p>
+      ) : (
+        <ul className="list">
+          {claims.map((claim) => (
+            <Claim key={claim.claim_id} claim={claim} />
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
