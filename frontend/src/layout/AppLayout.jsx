@@ -1,7 +1,7 @@
 // SCR-00 공통 레이아웃
 // - 헤더(서비스명, 주요 메뉴, 계정 설정 톱니바퀴 버튼), 로그인 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
 // - 데스크톱 기준 배치. 1039px 이하에서는 주요 메뉴가 헤더 둘째 줄로 내려감 (styles.css 6-3)
-// - 본문 폭: 표와 차트가 중심인 대장주 비교는 넓게(is-wide), 계정은 좁게(is-narrow)
+// - 본문 폭: 계정은 좁게(is-narrow)
 // - 오프라인이면 헤더와 메뉴는 유지하고 본문에 UI-OFFLINE 안내
 // - 새 비밀번호 설정(POP-08)이 필요하면 계정 화면으로 이동 (다른 API가 403 PASSWORD_CHANGE_REQUIRED라 다른 화면은 쓸 수 없음)
 // - 관심 업종을 고르지 않은 회원은 닫기 없는 POP-12를 화면 위에 표시 (가입·로그인 직후)
@@ -26,12 +26,11 @@ export default function AppLayout() {
   const location = useLocation()
 
   const isAccount = location.pathname === '/account'
-  const isWide = location.pathname.startsWith('/stocks/')
 
   if (mustChangePassword && !isAccount) return <Navigate to="/account" replace />
 
   return (
-    <div className={isWide ? 'shell is-wide' : 'shell'}>
+    <div className="shell">
       <header className="header">
         <Link to="/home" className="brand">
           {APP_NAME}

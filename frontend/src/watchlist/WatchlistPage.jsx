@@ -1,10 +1,9 @@
 // SCR-06 관심 종목 관리 (screen_spec 10절, F-02)
 // - 주요 메뉴 [관심 종목]. 로그인 사용자만
 // - E01 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
-// - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), [대장주 비교](SCR-07, 데이터 부족 종목은 비활성), [삭제], "N / 30종목"
+// - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), [삭제], "N / 30종목"
 // - E04 개인정보 안내
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { api } from '../api.js'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
@@ -99,21 +98,12 @@ function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
           <span>{stock.added_on} 등록</span>
         </p>
         {trend && <p className="small">{trend}</p>}
-        {lacking && <p className="small muted">데이터가 쌓이면 대장주 비교에 들어가요</p>}
+        {lacking && !trend && <p className="small muted">데이터가 쌓이면 최근 1개월 비교를 볼 수 있어요</p>}
       </div>
       <div className="watch-actions">
         <button type="button" className="small-button" onClick={() => onOpinion(stock)}>
           애널리스트 의견
         </button>
-        {lacking ? (
-          <button type="button" className="small-button" disabled title="데이터가 쌓이면 비교할 수 있어요">
-            대장주 비교
-          </button>
-        ) : (
-          <Link to={`/stocks/${stock.code}/peers`} className="button small-button">
-            대장주 비교
-          </Link>
-        )}
         <button type="button" className="link small-button" disabled={busy} onClick={() => onRemove(stock)}>
           삭제
         </button>
@@ -218,7 +208,7 @@ function WatchlistBody() {
           </span>
         </div>
         {items.length === 0 ? (
-          <p className="notice">관심 종목을 등록하면 업종 대장주와 비교할 수 있어요</p>
+          <p className="notice">관심 종목을 등록하면 최근 1개월 비교와 애널리스트 의견을 볼 수 있어요</p>
         ) : (
           <ul className="list">
             {items.map((s) => (
@@ -235,7 +225,7 @@ function WatchlistBody() {
         )}
       </section>
 
-      <p className="small muted">관심 종목은 대장주 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량과 금액은 받지 않아요</p>
+      <p className="small muted">관심 종목은 최근 1개월 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량과 금액은 받지 않아요</p>
       {opinion && <AnalystStockModal stock={opinion} onClose={() => setOpinion(null)} />}
     </>
   )
