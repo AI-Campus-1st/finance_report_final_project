@@ -87,6 +87,10 @@ def test_check_accepts_correct_text():
     common.check(DRAFT, written(summary=['다라화학 부채비율은 약 181%예요', '가나전자는 12.37% 올랐어요', '마바3S는 10.29% 떨어졌어요']))
 
 
+def test_check_accepts_headline_with_period():
+    common.check(DRAFT, written(headline='가나전자 하루 강세'))
+
+
 def test_check_accepts_default_sentences():
     default = common.default_written(DRAFT)
     assert default['status'] == 'data_only'
@@ -112,7 +116,8 @@ def test_check_rejects(text):
 
 
 @pytest.mark.parametrize('change', [
-    {'headline': '가' * 61}, {'summary': []}, {'summary': ['a'] * 4}, {'summary': '문장'}, {'claims': TEXTS[:3]},
+    {'headline': '가' * 61}, {'headline': '가나전자 강세'}, {'summary': []}, {'summary': ['a'] * 4}, {'summary': '문장'}, {'claims': TEXTS[:3]},
+    {'claims': [*TEXTS[:2], '가나전자는 최근 1개월 -16.79%예요', TEXTS[3]]},   # 의견 누락
     {'claims': [*TEXTS[:3], '전환사채 공시가 8건이에요']},   # 다른 항목의 값
 ])
 def test_check_rejects_form(change):

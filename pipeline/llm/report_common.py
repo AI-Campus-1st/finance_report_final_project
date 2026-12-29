@@ -7,6 +7,7 @@
 - `check`: 규칙과 근거 존재, 금지 표현, 아래 값 대조
   - 숫자: 반올림과 만·억·조 표기 허용. 개수와 날짜는 그대로여야 함
   - 이름: 사실에 없는 회사, 다른 회사의 값
+  - 기간: 제목에 강세·약세를 쓰면 하루인지 1개월인지 함께 표시
   - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
 - 애널리스트 의견 목록과 이슈는 LLM에 보내지 않고 `body`에 그대로 저장
 '''
@@ -35,6 +36,8 @@ BANNED = [*ADVICE, '예상', '전망', '때문', '인해', '영향으로', '덕�
 UP = re.compile('상승|높|올라|올랐|오른|오름|웃|증가|강세|강한|강했')
 FALL = re.compile('하락|내림|내려|내렸|내린|감소|떨어')
 LOWER = re.compile('낮|밑|약세|약한|약했')  # 양수끼리 비교할 때도 쓰므로 %p(차이 값)에서만 방향으로 봄
+TREND_WORD = re.compile('강세|약세|부진|선방')
+PERIOD_WORD = re.compile('하루|오늘|개월|한 달')
 OPPOSITE = re.compile('반대|다른 방향')
 NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(만|억|조)?\s*(개월|개|건|곳|종목|년|월|일|-)?')
 PERCENT = re.compile(r'(?P<sign>[+-]?)(?P<value>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>%p?)(?=(?P<tail>[^\d.,+-]{0,12}))')
@@ -55,7 +58,11 @@ SYSTEM = '''너는 주식 초보에게 산업 분석 리포트를 쓰는 작성�
 규칙:
 - 숫자는 적힌 그대로 옮겨. 새로 계산하거나 개수를 세지 마. 음수는 -를 붙여 그대로 써
 - 이름을 여럿 쓸 때는 이름마다 바로 뒤에 그 값을 붙여. 예: 'A 3%, B 5%'. 'A와 B는 각각 3%, 5%'처럼 묶지 마
-- 한 문장에 숫자는 4개 이하로 쓰고, 숫자 나열보다 의미를 설명해
+- 강세·약세·부진처럼 흐름을 말할 때는 '하루', '최근 1개월'처럼 기간을 함께 써. 하루 값과 1개월 값은 서로 다른 내용이니 섞지 마
+- 의견과 흐름을 비교하는 항목에는 증권사의 의견이 무엇이었는지 꼭 써
+- 숫자만 나열하지 마. 먼저 무엇이 어떻다는 뜻을 쓰고, 근거가 되는 숫자를 1~3개만 붙여
+  - 나쁜 예: 'A 바이 의견, 최근 1개월 -4.70%, 시장 +2.41%로 달랐어요'
+  - 좋은 예: 'A는 증권사의 바이 의견과 달리 최근 1개월 동안 -4.70%로 시장보다 약했어요'
 - 개수를 '두 곳', '세 개', '절반'처럼 한글로 쓰지 마
 - 같은 시기의 일을 원인으로 단정하지 마. '때문', '인해', '영향으로', '덕분'은 쓰지 마
 - 매수·매도 의견, 추천, 목표주가, '예상'·'전망' 같은 미래 예측은 쓰지 마
@@ -269,6 +276,8 @@ def check(draft, written):
     claims, texts = draft['claims'], written['claims']
     everything = body_lines(draft) + [line for c in claims for line in claim_lines(c)]
     check_text(written['headline'], everything, pattern, subject, HEADLINE_MAX)
+    if TREND_WORD.search(written['headline']) and not PERIOD_WORD.search(written['headline']):
+        raise ValueError(f'제목의 흐름에 기간(하루, 최근 1개월 등)이 없음: {written["headline"]}')
     if not isinstance(written['summary'], list) or not 1 <= len(written['summary']) <= 3:
         raise ValueError('summary는 1~3개')
     for text in written['summary']:
@@ -279,6 +288,8 @@ def check(draft, written):
         if claim['rule'] not in RULES or not claim['evidence']:
             raise ValueError(f'규칙 또는 근거가 없는 분석 문장: {text}')
         check_text(text, claim_lines(claim), pattern, subject, LINE_MAX, allow_source_words=claim['rule'] == 'opinion_gap')
+        if claim['rule'] == 'opinion_gap' and '의견' not in text:
+            raise ValueError(f'의견 비교 문장에 증권사 의견이 없음: {text}')
 
 
 def read_answer(content, model, count):
