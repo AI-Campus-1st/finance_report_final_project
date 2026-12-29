@@ -128,19 +128,48 @@ function Claim({ claim }) {
   )
 }
 
-export default function ClaimList({ claims }) {
+const DAILY_RULES = new Set(['sector_move', 'stock_move'])
+const MONTHLY_RULES = new Set(['event_surge', 'opinion_gap'])
+
+function Claims({ claims }) {
+  return (
+    <ul className="list">
+      {claims.map((claim) => (
+        <Claim key={claim.claim_id} claim={claim} />
+      ))}
+    </ul>
+  )
+}
+
+function MarketClaims({ claims }) {
+  const groups = [
+    { title: '당일 움직임', claims: claims.filter((claim) => DAILY_RULES.has(claim.rule)) },
+    { title: '최근 1개월 참고', claims: claims.filter((claim) => MONTHLY_RULES.has(claim.rule)) },
+    { title: '기타 분석', claims: claims.filter((claim) => !DAILY_RULES.has(claim.rule) && !MONTHLY_RULES.has(claim.rule)) },
+  ]
+
+  return (
+    <div className="stack">
+      {groups.filter((group) => group.claims.length > 0).map((group) => (
+        <div key={group.title}>
+          <h3 className="eyebrow">{group.title}</h3>
+          <Claims claims={group.claims} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export default function ClaimList({ claims, isMarket = false }) {
+  let content = <p className="muted">새로 확인된 판단이 없어요</p>
+  if (claims.length > 0) {
+    content = isMarket ? <MarketClaims claims={claims} /> : <Claims claims={claims} />
+  }
+
   return (
     <section className="section">
       <h2 className="section-title">분석</h2>
-      {claims.length === 0 ? (
-        <p className="muted">새로 확인된 판단이 없어요</p>
-      ) : (
-        <ul className="list">
-          {claims.map((claim) => (
-            <Claim key={claim.claim_id} claim={claim} />
-          ))}
-        </ul>
-      )}
+      {content}
     </section>
   )
 }
