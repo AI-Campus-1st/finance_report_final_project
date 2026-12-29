@@ -1,8 +1,6 @@
 // CMP-01-E06 답변 말풍선: 답변 본문, 단어 사전 보조정보(term_notes), 출처 카드(CMP-01-E07)
 // - 근거 없음(no_evidence) 답변이고 onWebSearch가 있으면 [일반 정보 찾아보기] 버튼 (#257)
 // - 본문은 서버가 준 answer를 그대로 표시. 줄바꿈(\n)마다 문단을 나눔
-// - 용어 풀이 툴팁(CMP-02): 답변 본문 안의 사전 용어. 단어 사전 보조정보(term_notes)로 이미 설명한 단어는 제외
-import GlossaryText from '../components/GlossaryText.jsx'
 
 // 단어 사전 보조정보 한 줄: "영어: Exchange Rate, 분류: 금융·경제 > 환율·국제수지"
 // - subcategory가 null이면 상위 분류까지만
@@ -47,13 +45,10 @@ function SourceCard({ source }) {
 }
 
 export default function ChatAnswer({ turn, onWebSearch }) {
-  const explained = turn.term_notes?.map((n) => n.term) // 보조정보로 이미 설명한 단어
   return (
     <div className="chat-bubble chat-bubble-answer">
       {turn.answer.split('\n').map((line, i) => (
-        <p key={i}>
-          <GlossaryText text={line} exclude={explained} />
-        </p>
+        <p key={i}>{line}</p>
       ))}
       <TermNotes notes={turn.term_notes} />
       {turn.answer_type === 'no_evidence' && onWebSearch && (

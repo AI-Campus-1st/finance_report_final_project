@@ -2,7 +2,6 @@
 // - onClose가 있으면 [닫기] 버튼, 배경 누르기, Esc 키로 닫힘
 // - onClose가 없으면 닫을 방법이 없음 (POP-08처럼 저장 전에는 다른 화면을 쓸 수 없는 모달)
 // - 초점: 열리면 첫 입력 요소(없으면 첫 버튼)로 이동, Tab은 모달 안에서만 이동, 닫으면 열었던 버튼으로 복귀
-//   - 용어 풀이(.term-tip-term)는 초점을 받으면 풀이가 열리므로 처음 초점 대상에서 제외
 import { useEffect, useRef } from 'react'
 import { IconClose } from './icons.jsx'
 
@@ -16,7 +15,7 @@ export default function Modal({ title, onClose, children, className = '' }) {
     const box = boxRef.current
     const first =
       box.querySelector('input, textarea, select') ??
-      box.querySelector('button:not(.modal-close, .term-tip-term, :disabled)') ??
+      box.querySelector('button:not(.modal-close, :disabled)') ??
       box
     first.focus()
     return () => opener?.focus?.()

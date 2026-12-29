@@ -1,6 +1,5 @@
 // 리포트 화면 공통: 날짜·값 표시, 원문 주소, 머리글, 요약 (홈 카드, 상세 화면, 산업군 화면)
 import { Link } from 'react-router-dom'
-import GlossaryText from '../components/GlossaryText.jsx'
 
 // 흐름을 보여 주는 기간: 응답 값의 이름 끝부분과 표시 이름
 export const PERIODS = [
@@ -51,9 +50,7 @@ export function Summary({ lines }) {
   return (
     <ul className="report-summary">
       {lines.map((line, i) => (
-        <li key={i}>
-          <GlossaryText text={line} />
-        </li>
+        <li key={i}>{line}</li>
       ))}
     </ul>
   )

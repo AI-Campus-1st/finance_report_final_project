@@ -1,5 +1,4 @@
 // 분석 문장과 [근거 보기] (RPT-03). 문장마다 적용한 규칙, 계산 값, 공시·시세·의견 근거를 펼쳐서 표시
-import GlossaryText from '../components/GlossaryText.jsx'
 import { IconChevron } from '../components/icons.jsx'
 import { SourceLink, dartUrl, receiptDate, signed } from './common.jsx'
 
@@ -84,7 +83,7 @@ function Claim({ claim }) {
   return (
     <li className="claim">
       <p>
-        <GlossaryText text={claim.text} /> {TONES[claim.tone] && <span className="tag">{TONES[claim.tone]}</span>}
+        {claim.text} {TONES[claim.tone] && <span className="tag">{TONES[claim.tone]}</span>}
       </p>
       <details className="claim-evidence">
         <summary>

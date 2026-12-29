@@ -21,11 +21,11 @@
 
 ### 1-2. 구현 상태
 
-기능 명세서의 필수 기능 33개 기준
+기능 명세서의 필수 기능 32개 기준
 
 | 상태 | 기능 | 개수 |
 |---|---|---|
-| 구현됨 (스톡냥이 코드) | CHT-01 ~ CHT-03, WAT-02, ACC-01 ~ ACC-03, COM-02 ~ COM-04, DAT-01, DAT-02, DAT-04, DAT-05 | 14 |
+| 구현됨 (스톡냥이 코드) | CHT-01 ~ CHT-03, WAT-02, ACC-01 ~ ACC-03, COM-03, COM-04, DAT-01, DAT-02, DAT-04, DAT-05 | 13 |
 | 구현됨 (이 저장소에서 추가) | GEN-01, GEN-02, GEN-04, GEN-05, DAT-03. 5장의 보완 필요 | 5 |
 | 일부 구현 | GEN-06. 생성 코드는 있고 매일 실행에 등록되지 않음 | 1 |
 | 남음 | HOM-01, HOM-02, RPT-01 ~ RPT-05, CHT-04 ~ CHT-06, WAT-01, COM-01, GEN-03 | 13 |
@@ -439,7 +439,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 파일 | 내용 | 재사용 |
 |---|---|---|
 | `reports/ReportCards.jsx` | 홈 카드 2개. 카드 전체 버튼을 [자세히 보기], [챗봇에게 질문하기]로 변경. 산업군 흐름만 있는 카드 추가 | `NewsCards.jsx` 이동 |
-| `reports/ReportPage.jsx` | 날짜, 제목, 요약, 항목, 분석, 근거 목록. 401이면 `Locked` 표시 | `StatusView.jsx`, `GlossaryText.jsx` |
+| `reports/ReportPage.jsx` | 날짜, 제목, 요약, 항목, 분석, 근거 목록. 401이면 `Locked` 표시 | `StatusView.jsx` |
 | `reports/ClaimList.jsx` | 분석 문장과 [근거 보기]. HTML `<details>` 사용 | - |
 | `reports/MarketSections.jsx` | 지수·금리, 산업군 순위, 주요 공시, 이슈, 의견 | `SourceItem`, `.peers-table` |
 | `reports/SectorSections.jsx` | 흐름, 사건, 이슈, 대표 기업, 감사의견, 의견, 확인할 점 | `PeersPage.jsx`의 재무비율 표 |
