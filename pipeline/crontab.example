@@ -1,15 +1,16 @@
-# 데이터 자동 갱신 cron 예시 (EC2, `crontab -e`에 붙여 넣음)
+# 데이터 자동 갱신 cron (EC2). `bash deploy/install_cron.sh`로 등록
 # - 서버 시계는 UTC 기준. 한국 시간(KST) = UTC + 9시간
-#   - daily: 매일 08:30 KST (= 전날 23:30 UTC). 한국거래소는 전 거래일 시세를 08시 전후에 공개
-#   - weekly: 매주 일요일 03:00 KST (= 토요일 18:00 UTC)
 #   - news: 매일 08:00 KST (= 전날 23:00 UTC). 오늘의 뉴스 카드 LLM 생성
+#   - daily: 매일 14:00 KST (= 05:00 UTC). 공공데이터포털은 전 거래일 시세를 다음 영업일 13시 이후 공개
+#   - weekly: 매주 일요일 03:00 KST (= 토요일 18:00 UTC)
 # - 같은 schedule이 아직 실행 중이면 run_all.py가 잠금을 확인하고 바로 종료 (종료 코드 2)
 # - 실행별 출력은 data/logs/cron_<schedule>_<날짜>.log, 30일 지난 로그는 매일 삭제
 # - 단계별 성공·실패는 DB pipeline_runs와 data/logs/run_all.log에도 기록
-# - APP_DIR은 서버의 저장소 경로로 바꿔 사용. crontab에서 %는 \% 로 씀
+# - local(KIND, 한국거래소 보도자료)은 클라우드 IP를 막는 사이트라 여기에 없음. docs/수집.md 3번
+# - APP_DIR은 install_cron.sh가 서버의 저장소 경로로 바꿈. crontab에서 %는 \% 로 씀
 APP_DIR=/home/ubuntu/finance_report_final_project
 
-30 23 * * * cd $APP_DIR && docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule daily >> data/logs/cron_daily_$(date +\%Y\%m\%d).log 2>&1
-0 18 * * 6 cd $APP_DIR && docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule weekly >> data/logs/cron_weekly_$(date +\%Y\%m\%d).log 2>&1
 0 23 * * * cd $APP_DIR && docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule news >> data/logs/cron_news_$(date +\%Y\%m\%d).log 2>&1
+0 5 * * * cd $APP_DIR && docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule daily >> data/logs/cron_daily_$(date +\%Y\%m\%d).log 2>&1
+0 18 * * 6 cd $APP_DIR && docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule weekly >> data/logs/cron_weekly_$(date +\%Y\%m\%d).log 2>&1
 0 0 * * * find $APP_DIR/data/logs -name 'cron_*.log' -mtime +30 -delete
