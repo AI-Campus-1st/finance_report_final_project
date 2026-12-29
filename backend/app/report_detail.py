@@ -1,0 +1,103 @@
+'''시장·산업군 상세 API와 챗봇 공용 조회'''
+
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth import get_member_or_guest
+from app.db import get_db
+from app.errors import AppError
+from app.models import Report, ReportClaim
+
+router = APIRouter(prefix='/api/reports')
+
+
+class ClaimDetail(BaseModel):
+    claim_id: int
+    seq: int
+    text: str
+    tone: str
+    rule: str
+    rule_name: str | None
+    criteria: str | None
+    values: dict
+    evidence: list[dict]
+
+
+class ReportDetail(BaseModel):
+    report_id: int
+    kind: Literal['market', 'sector']
+    sector_name: str | None
+    report_date: date
+    base_date: date
+    headline: str
+    summary: list[str]
+    suggested_questions: list[str]
+    status: Literal['generated', 'data_only']
+    body: dict
+    claims: list[ClaimDetail]
+
+
+def load_report(db: Session, report_id: int, user_id: int | None) -> tuple[Report, list[ReportClaim]]:
+    '''재생성 중에도 같은 시점의 본문과 문장을 조회. 문장이 없는 리포트도 포함'''
+    rows = db.execute(
+        select(Report, ReportClaim).outerjoin(ReportClaim)
+        .where(Report.report_id == report_id).order_by(ReportClaim.seq)
+    ).all()
+    if not rows:
+        raise AppError(404, 'REPORT_NOT_FOUND', '없는 리포트예요')
+    report = rows[0][0]
+    if report.kind == 'sector' and user_id is None:
+        raise AppError(401, 'UNAUTHORIZED', '로그인이 필요해요')
+    return report, [claim for _, claim in rows if claim is not None]
+
+
+def suggested_questions(report: Report, rules: set[str]) -> list[str]:
+    '''기술 명세 8-4 순서대로 근거가 있는 질문을 최대 3개 선택'''
+    body = report.body
+    if report.kind == 'market':
+        sectors = body.get('sectors', [])
+        rates = body.get('market', {}).get('rates', [])
+        choices = [
+            (any(s.get('median_1d') is not None for s in sectors), '오늘 가장 약했던 산업군은 어디야?'),
+            ('event_surge' in rules, '평소보다 공시가 늘어난 산업군은 어디야?'),
+            ('stock_move' in rules, '산업군과 다르게 움직인 종목은 어디야?'),
+            (any(s.get('excess_1m') is not None for s in sectors), '최근 1개월 가장 강했던 산업군은 어디야?'),
+            (any(r.get('code', '').startswith('KTB') and r.get('change') is not None for r in rates),
+             '국고채 금리는 어떻게 변했어?'),
+        ]
+    else:
+        events = body.get('events', {})
+        choices = [
+            (any(events.get(k, {}).get('recent', 0) > 0 for k in ('유상증자', '전환사채')),
+             '이 산업에서 자금 조달 공시를 낸 회사는 어디야?'),
+            ('earnings_turn' in rules, '영업이익이 흑자나 적자로 바뀐 회사는 몇 개야?'),
+            ('audit_risk' in rules, '감사의견을 확인해야 하는 회사가 있어?'),
+            (body.get('trend', {}).get('excess_1m') is not None, '이 산업은 시장보다 강했어?'),
+            (sum(s.get('debt_ratio') is not None for s in body.get('leaders', [])) >= 2,
+             '대표 기업의 부채비율을 비교해 줘'),
+            (bool(events), '최근 1개월 사건 공시는 몇 건이야?'),
+        ]
+    return [question for available, question in choices if available][:3]
+
+
+@router.get('/{report_id:int}')
+def report_detail(report_id: int, db: Session = Depends(get_db),
+                  user_id: int | None = Depends(get_member_or_guest)) -> ReportDetail:
+    report, claims = load_report(db, report_id, user_id)
+    return ReportDetail(
+        report_id=report.report_id, kind=report.kind, sector_name=report.sector_name,
+        report_date=report.report_date, base_date=report.base_date, headline=report.headline,
+        summary=report.summary, status=report.status,
+        suggested_questions=suggested_questions(report, {c.rule for c in claims}),
+        body={k: v for k, v in report.body.items() if k != 'facts'},
+        claims=[ClaimDetail(
+            claim_id=c.claim_id, seq=c.seq, text=c.text, tone=c.tone, rule=c.rule,
+            rule_name=c.values.get('rule_name'), criteria=c.values.get('criteria'),
+            values=c.values, evidence=c.evidence,
+        ) for c in claims],
+    )
