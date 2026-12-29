@@ -2,6 +2,8 @@
 
 - 공시, 주가, 뉴스, 재무, 애널리스트 의견을 온톨로지로 연결해 산업·종목 분석 리포트를 보여 주는 서비스
 - 기획안: [docs/기획안.md](docs/기획안.md)
+- 서비스 주소: https://3-35-201-175.sslip.io
+- 배포 방법: [docs/배포.md](docs/배포.md)
 - 기반 코드: [스톡냥이(stock_nyange)](https://github.com/AI-Campus-1st/stock_nyange)의 수집·생성 파이프라인, 챗봇, 뉴스, 애널리스트 의견, 관심 종목 기능
 
 ## 구현 상태
@@ -25,10 +27,11 @@
 backend/      FastAPI API 서버와 테스트
 frontend/     React + Vite 화면 (PWA)
 pipeline/     수집(collect), 가공(process), LLM 생성(llm), 실행 진입점(run_all.py)
+deploy/       EC2 배포 스크립트와 HTTPS 설정
 migrations/   Alembic DB 마이그레이션
 shared/       용어 사전 CSV, 온톨로지 정의(ontology.json)
 tests/        파이프라인 테스트
-docs/         기획안
+docs/         기획안, 배포 방법
 data/         수집 원본과 로그 (git 제외)
 ```
 

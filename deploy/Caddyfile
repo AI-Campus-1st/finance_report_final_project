@@ -1,0 +1,6 @@
+# HTTPS 접속을 받아 frontend(nginx)로 전달. /api는 nginx가 backend로 전달
+{$SITE_ADDRESS} {
+	encode gzip
+	header Strict-Transport-Security "max-age=86400"
+	reverse_proxy frontend:80
+}

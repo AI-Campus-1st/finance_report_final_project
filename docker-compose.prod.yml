@@ -1,0 +1,58 @@
+# 서버(EC2) 실행 구성. docker-compose.yml에 겹쳐 사용
+# - 서버의 .env에 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml을 넣으면 docker compose 명령에 자동 적용
+# - 외부 개방 포트는 caddy의 80, 443. 80은 인증서 발급과 HTTPS 이동에만 사용
+# - 로그인 쿠키가 HTTPS에서만 저장되므로(APP_ENV=production) SITE_ADDRESS에 인증서를 받을 수 있는 도메인 필요
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  db:
+    # 버전 고정. pg16 태그는 운영체제와 pgvector 버전이 바뀌므로, 만들어 둔 DB에 다른 버전을 쓰면 인덱스가 깨질 수 있음
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
+    ports: !reset []  # 서버에서는 DB 포트를 열지 않음
+    shm_size: 2gb  # 벡터 인덱스를 병렬로 만들 때 필요
+    logging: *logging
+
+  backend:
+    environment:
+      POSTGRES_HOST: db
+      APP_ENV: production
+      AUTH_MODE: session
+      DATABASE_URL: ""
+      CREATE_TABLES: "false"
+      ALLOWED_ORIGINS: https://${SITE_ADDRESS:?.env에 SITE_ADDRESS 필요}
+      TRUSTED_PROXIES: 172.30.0.0/24  # caddy와 nginx. 아래 networks 대역과 같아야 함
+    logging: *logging
+
+  frontend:
+    ports: !reset []
+    logging: *logging
+
+  caddy:  # HTTPS 인증서 자동 발급·갱신, frontend로 전달
+    image: caddy:2-alpine
+    profiles: ["app"]
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data  # 인증서. 지우면 다시 발급하므로 발급 횟수 제한에 주의
+    depends_on:
+      - frontend
+    logging: *logging
+
+  pipeline:
+    logging: *logging
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy_data:
