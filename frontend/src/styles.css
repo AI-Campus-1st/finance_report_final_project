@@ -181,6 +181,8 @@ button:active, .button:active { transform: scale(0.97); }
 .small-button { min-height: 40px; padding: 6px 14px; font-size: 0.875rem; border-radius: 12px; }
 .icon-button { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border: none; border-radius: 50%; background: var(--surface-2); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+/* 리포트 화면 위의 [뒤로가기]. 왼쪽 여백만큼 당겨 꺾쇠를 본문 왼쪽 선에 맞춤 */
+.back-button { min-height: 44px; margin: 0 0 var(--space-sm) -4px; padding: 4px 8px 4px 0; border: none; background: none; }
 button:disabled { background: var(--surface-2); border-color: var(--surface-2); color: var(--disabled-text); cursor: not-allowed; transform: none; }
 
 @media (hover: hover) {
@@ -188,7 +190,7 @@ button:disabled { background: var(--surface-2); border-color: var(--surface-2); 
   .primary:not(:disabled):hover { background: var(--wine-deep); border-color: var(--wine-deep); }
   .soft:not(:disabled):hover { background: var(--wine-line); border-color: var(--wine-line); }
   .danger:not(:disabled):hover { background: var(--orange-tint); border-color: var(--orange); }
-  .link:not(:disabled):hover { background: none; color: var(--wine); }
+  .link:not(:disabled):hover, .back-button:not(:disabled):hover { background: none; color: var(--wine); }
   .icon-button:not(:disabled):hover { background: var(--surface-3); }
   .nav a:hover { color: var(--ink); }
   .nav a[aria-current='page']:hover { color: var(--wine); }

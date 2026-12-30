@@ -77,6 +77,15 @@ export function IconTrash(props) {
   )
 }
 
+// 뒤로가기의 왼쪽 꺾쇠
+export function IconBack(props) {
+  return (
+    <svg {...base} width={18} height={18} {...props}>
+      <path d="M15 5l-7 7 7 7" />
+    </svg>
+  )
+}
+
 // 이동하거나 여는 줄의 오른쪽 꺾쇠
 export function IconChevron(props) {
   return (

@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
 import { ChatProvider } from './chat/chatContext.jsx'
 import AppLayout from './layout/AppLayout.jsx'
+import BackLayout from './layout/BackLayout.jsx'
 import AccountPage from './pages/AccountPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import RelationPage from './reports/RelationPage.jsx'
@@ -30,11 +31,13 @@ export default function App() {
             >
               <Route index element={<Navigate to="/home" replace />} />
               <Route path="home" element={<HomePage />} />
-              <Route path="reports/:id" element={<ReportPage />} />
-              <Route path="reports/:id/relations" element={<RelationPage />} />
-              <Route path="reports/stocks/:code" element={<StockReportEntry />} />
               <Route path="sectors" element={<SectorsPage />} />
-              <Route path="sectors/:name" element={<SectorPage />} />
+              <Route element={<BackLayout />}>
+                <Route path="reports/:id" element={<ReportPage />} />
+                <Route path="reports/:id/relations" element={<RelationPage />} />
+                <Route path="reports/stocks/:code" element={<StockReportEntry />} />
+                <Route path="sectors/:name" element={<SectorPage />} />
+              </Route>
               <Route path="watchlist" element={<WatchlistPage />} />
               <Route path="account" element={<AccountPage />} />
               <Route path="*" element={<Navigate to="/home" replace />} />
