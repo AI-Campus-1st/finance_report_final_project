@@ -214,6 +214,22 @@ class RawFinancial(Base):
     rcept_no: Mapped[str] = mapped_column(String(14), nullable=False)
 
 
+class RawAuditOpinion(Base):
+    '''DART 사업보고서 감사의견 표시용 열'''
+
+    __tablename__ = 'raw_audit_opinions'
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    bsns_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    reprt_code: Mapped[str] = mapped_column(String(5), primary_key=True)
+    row_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    term: Mapped[str | None] = mapped_column(String(5))
+    auditor: Mapped[str | None] = mapped_column(Text)
+    opinion_group: Mapped[str | None] = mapped_column(String(10))
+    emphasis: Mapped[str | None] = mapped_column(Text)
+    rcept_no: Mapped[str | None] = mapped_column(String(14))
+
+
 class Glossary(Base):
     '''용어 사전 (load_raw.py glossary가 작성, 백엔드는 조회만). 같은 용어가 분류마다 따로 있을 수 있어 (용어, 분류)가 기본 키'''
 

@@ -41,7 +41,7 @@ export default function StockReportEntry() {
 
   if (error?.status === 401) return <RequireLogin title="종목 리포트" />
   if (error?.status === 404) {
-    return <Empty title="이 종목의 기준 시세가 없어요" action={<Link to="/watchlist">관심 종목으로 가기</Link>} />
+    return <Empty title={error.message} action={<Link to="/watchlist">관심 종목으로 가기</Link>} />
   }
   if (error) return <ErrorState message={error.message} onRetry={() => setAttempt((n) => n + 1)} />
   return <Loading lines={4} label="종목 리포트를 준비하는 중이에요" />

@@ -19,9 +19,10 @@ from app.models import RawPrice, Report
 URL = '/api/reports/stocks/005930'
 
 
-def seed(factory, trade_date, close, source='krx'):
+def seed(factory, trade_date, close, source='krx', *, code='005930', cap=1000):
     with factory.begin() as db:
-        db.add(RawPrice(stock_code='005930', trade_date=trade_date, close=close, source=source))
+        db.add(RawPrice(stock_code=code, trade_date=trade_date, close=close, source=source,
+                        market='KOSPI', market_cap=cap))
 
 
 def test_stock_report_shared_by_users_on_same_trade_date(client, db_session, monkeypatch):
@@ -90,6 +91,7 @@ def test_postgres_concurrent_users_share_stock_report(monkeypatch):
     factory = sessionmaker(bind=engine)
     seed(factory, date(2026, 1, 5), 100)
     seed(factory, date(2026, 1, 6), 110)
+    seed(factory, date(2026, 1, 6), 200, code='000660')
 
     def get_test_db():
         with factory() as db:
@@ -114,6 +116,7 @@ def test_postgres_concurrent_users_share_stock_report(monkeypatch):
             try:
                 assert model_started.wait(timeout=10), future.result(timeout=1).text
                 assert second.post(URL).status_code == 202
+                assert second.post('/api/reports/stocks/000660').status_code == 202
             finally:
                 finish_model.set()
             generated = future.result(timeout=10)
@@ -146,3 +149,78 @@ def test_stock_detail_shows_only_timeline_links_through_its_base_date(client, db
     assert [row['date'] for row in timeline['prices']] == ['2026-01-05', '2026-01-06']
     assert [move['date'] for move in timeline['moves']] == ['2026-01-06']
     assert [link['rcept_no'] for link in timeline['moves'][0]['links']] == ['20260106000001']
+
+
+def test_daily_limit_uses_data_only_without_blocking_new_stock_reports(client, db_session, monkeypatch):
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    monkeypatch.setattr(stock_reports, 'DAILY_LLM_LIMIT', 1)
+    calls = []
+
+    def summarize(facts):
+        calls.append(facts)
+        return facts, 'test-model'
+
+    monkeypatch.setattr(stock_reports, 'summarize', summarize)
+    day = date(2026, 1, 6)
+    seed(db_session, day, 100, cap=10000)
+    seed(db_session, day, 200, code='000660', cap=1)
+    first = client.post(URL)
+    basic = client.post('/api/reports/stocks/000660')
+    assert first.status_code == basic.status_code == 200
+    report_id = basic.json()['report_id']
+    assert client.get(f'/api/reports/{report_id}').json()['status'] == 'data_only'
+    assert client.post('/api/reports/stocks/000660').json() == basic.json()
+    assert client.post(URL).json() == first.json()
+    assert len(calls) == 1
+
+
+def test_stock_can_generate_without_market_cap(client, db_session, monkeypatch):
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
+    seed(db_session, date(2026, 1, 6), 100, cap=None)
+    assert client.post(URL).status_code == 200
+
+
+def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, db_session, monkeypatch):
+    from app.models import RawAnalystOpinion, RawAuditOpinion, RawCorpCode, RawFinancial, StockSector
+
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
+    day = date(2026, 12, 2)
+    seed(db_session, day, 100)
+    with db_session.begin() as db:
+        for i, (code, sales, last_sales, profit, debt) in enumerate([
+            ('005930', 120, 100, 24, 40), ('000660', 110, 100, 11, 60), ('035420', 130, 100, 13, 80),
+        ], 1):
+            corp = f'{i:08d}'
+            db.add(RawCorpCode(corp_code=corp, corp_name=code, stock_code=code))
+            db.add(StockSector(stock_code=code, base_date=day, stock_name=code, market='KOSPI',
+                               sector_name='반도체 및 디스플레이', market_cap=i * 100))
+            rows = [('IS', '매출액', sales, last_sales), ('IS', '영업이익', profit, None),
+                    ('BS', '부채총계', debt, None), ('BS', '자본총계', 100, None)]
+            for n, (kind, label, current, previous) in enumerate(rows, 1):
+                db.add(RawFinancial(corp_code=corp, bsns_year=2025, reprt_code='11011', fs_div='CFS',
+                                    row_no=n, sj_div=kind, account_nm=label, thstrm_amount=current,
+                                    frmtrm_amount=previous, rcept_no=f'2026033000000{i}'))
+        db.add(RawFinancial(corp_code='00000001', bsns_year=2026, reprt_code='11011', fs_div='CFS',
+                            row_no=1, sj_div='IS', account_nm='매출액', thstrm_amount=999,
+                            frmtrm_amount=100, rcept_no='20270330000001'))
+        db.add(RawAuditOpinion(corp_code='00000001', bsns_year=2025, reprt_code='11011', row_no=1,
+                               term='당기', auditor='표본회계', opinion_group='적정', emphasis='표본 강조사항',
+                               rcept_no='20260330000001'))
+        for i, broker, published in [(1, '표본증권', date(2026, 11, 1)), (2, '표본증권', date(2026, 11, 30)),
+                                     (3, '예시증권', date(2026, 10, 1)), (4, '미래날짜증권', date(2026, 12, 3))]:
+            db.add(RawAnalystOpinion(broker=broker, post_id=str(i), title='표본 의견',
+                                     target_type='stock', stock_code='005930', published_at=published,
+                                     opinion='바이', opinion_raw='buy'))
+    report_id = client.post(URL).json()['report_id']
+    data = client.get(f'/api/reports/{report_id}').json()['body']['profile']
+    assert data['position']['rank'] == 3
+    assert data['financial']['year'] == 2025
+    assert data['financial']['metrics']['debt_ratio'] == {
+        'value': 40, 'peer_median': 70, 'gap': -30, 'sample_count': 2,
+    }
+    assert data['financial']['metrics']['op_margin']['gap'] == 10
+    assert data['audit']['opinions'][0]['opinion'] == '적정'
+    assert [row['broker'] for row in data['opinions']] == ['표본증권', '예시증권']
+    assert data['opinions'][0]['published_at'] == '2026-11-30'

@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Response
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.activity import today_kst
@@ -15,9 +15,11 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
 from app.models import RawPrice, Report, ReportClaim, StockSector
+from app.stock_profile import stock_profile
 
 router = APIRouter(prefix='/api/reports', dependencies=[Depends(get_current_user_id)])
 PROMPT_VERSION = 'stock-summary-v1'
+DAILY_LLM_LIMIT = 10
 SYSTEM = (
     '종목 리포트에 제시할 중요 사실을 입력 목록에서 골라 중요도 순서로 최대 3개 선택. '
     '사실은 새로 작성하지 말고 JSON 객체 {"fact_ids": [1, 2]}로 목록의 정수 번호만 반환.'
@@ -60,7 +62,7 @@ def summarize(facts):
     return [facts[i - 1] for i in ids], settings.llm_chat_model
 
 
-def make_report(db, code, prices, today):
+def make_report(db, code, prices, today, *, use_llm):
     current = prices[0]
     stock = db.scalar(select(StockSector).where(
         StockSector.stock_code == code, StockSector.base_date <= current.trade_date,
@@ -83,10 +85,11 @@ def make_report(db, code, prices, today):
                        'date': current.trade_date.isoformat(), 'previous_date': previous.trade_date.isoformat(),
                        'close': close, 'previous_close': float(previous.close), 'change': float(change)}],
         ))
-    summary, model = summarize(facts)
+    summary, model = summarize(facts) if use_llm else (facts[:3], None)
     report = Report(report_date=today, base_date=current.trade_date, kind='stock', stock_code=code,
                     headline=f'{name[:51]} 종목 리포트', summary=summary,
-                    body={'stock_name': name, 'close': close, 'facts': facts},
+                    body={'stock_name': name, 'close': close, 'facts': facts,
+                          'profile': stock_profile(db, code, current.trade_date)},
                     status='generated' if model else 'data_only', rule_version='stock-price-v1',
                     prompt_version=PROMPT_VERSION if model else None, llm_model=model)
     db.add(report)
@@ -97,6 +100,12 @@ def make_report(db, code, prices, today):
     report_id = report.report_id
     db.commit()
     return report_id
+
+
+def created_today(db, today):
+    return db.scalar(select(func.count()).select_from(Report).where(
+        Report.kind == 'stock', Report.report_date == today,
+    ))
 
 
 @router.post('/stocks/{code}')
@@ -120,6 +129,14 @@ def open_stock_report(code: Annotated[str, Path(pattern=r'^[0-9A-Z]{6}$')], resp
     # 잠금 직전에 선행 요청이 커밋했을 수 있어 다시 조회
     report_id = cached_id(db, code, base_date)
     if report_id is None:
+        use_llm = False
+        if created_today(db, today) < DAILY_LLM_LIMIT:
+            # 다른 종목의 요청과도 LLM 한도를 공유. 잠금 후 생성 건수를 다시 조회
+            if not try_lock(db, 'daily-limit', today):
+                response.status_code = 202
+                response.headers['Retry-After'] = '2'
+                return StockReportResult(report_id=None)
+            use_llm = created_today(db, today) < DAILY_LLM_LIMIT
         prices = db.scalars(price_query.where(RawPrice.trade_date <= base_date).limit(21)).all()
-        report_id = make_report(db, code, prices, today)
+        report_id = make_report(db, code, prices, today, use_llm=use_llm)
     return StockReportResult(report_id=report_id)
