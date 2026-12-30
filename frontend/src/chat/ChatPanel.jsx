@@ -19,7 +19,7 @@ import { useChat } from './chatContext.jsx'
 const MAX_CHARS = 500
 const MIN_OPEN_HEIGHT = 240 // 이보다 낮게 줄인 채 닫았으면 다시 열 때 기본 높이로 표시 (px)
 const KEY_STEP = 40 // 화살표 키 1번에 바뀌는 크기 (px)
-const SUGGESTIONS = ['삼성전자 최근 공시 알려 줘', '전환사채가 뭐야?', '관리종목은 어떻게 지정돼?']
+const SUGGESTIONS = ['오늘 시장 어땠어?', '최근 1개월 가장 강했던 산업군은 어디야?', '반도체 산업 요즘 어때?']
 
 let nextId = 1
 
@@ -169,9 +169,9 @@ export default function ChatPanel({ open, onClose }) {
       />
       <span className="chat-resize-xy" aria-hidden="true" {...dragProps(true, true)} />
       <p className="chat-guide small muted">
-        매매 권유 없이 공식 문서를 근거로 답해요
+        매매 권유 없이 리포트와 공식 문서를 근거로 답해요
         <br />
-        공시, 보도자료, 용어 사전에서 찾아요
+        분석 리포트, 공시, 보도자료, 용어 사전에서 찾아요
       </p>
 
       {report && (

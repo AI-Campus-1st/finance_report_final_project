@@ -5,7 +5,8 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import select
 
-from app.chat import prompts
+from app.chat import prompts, service
+from app.chat.events import EventAnswer
 from app.chat.report import numbers_supported
 from app.models import LlmUsage, Report
 from tests.test_chat import FakeLLM, FakeRetriever, ROUTE_CONCEPT, ROUTE_FACT, chunk, use  # noqa: F401
@@ -172,3 +173,102 @@ def test_concept_question_gets_glossary_with_report(client, use, db_session, rou
     assert data['answer_type'] == 'report'
     assert [c['source_type'] for c in data['sources']] == ['glossary' if used else 'report']
     assert ('근거 내용 30' in llm.calls[1][1][0]['content']) == used
+
+
+SECTOR = '배터리 및 전기 장비'
+ROUTE_MARKET = {'topic': 'finance', 'advice': False, 'kind': 'fact', 'stock': None, 'search_query': '업종 등락률', 'sectors': []}
+
+
+def ask_default(client, question='오늘 시장 어땠어?'):
+    return client.post('/api/chat', json={'question': question}).json()
+
+
+def use_default(use, route, answer='업종 등락률은 -4.20%예요', citations=(1,), retriever=None):
+    llm = ReportLLM({'answer': answer, 'citations': list(citations)})
+    llm.route = {**ROUTE_MARKET, **route}
+    return use(llm, retriever or FakeRetriever([]))
+
+
+def used_report(llm):
+    return any(system.endswith(prompts.REPORT_RULES) for system, _ in llm.calls)
+
+
+def test_question_without_report_uses_latest_market(client, use, db_session):
+    with_facts(db_session)
+    llm, retriever = use_default(use, {})
+    data = ask_default(client)
+    assert data['answer_type'] == 'report' and data['sources'][0]['source_type'] == 'report'
+    assert retriever.searched == []
+    router = llm.calls[0][0]
+    assert SECTOR in router and '열어 본 리포트' not in router
+
+
+def test_sector_in_question_adds_its_latest_report(client, use, db_session):
+    with_facts(db_session)
+    with_facts(db_session, kind='sector', facts=('산업군 값 +7.70%',))
+    llm, _ = use_default(use, {'sectors': [SECTOR, '없는 산업군']}, answer='산업군 값은 +7.70%예요')
+    assert ask_default(client, '배터리 산업 요즘 어때?')['answer_type'] == 'report'
+    evidence = llm.calls[1][1][0]['content']
+    assert evidence.index(f'대상: {SECTOR}') < evidence.index('대상: 시장 전체')
+
+
+def test_sector_without_report_uses_market(client, use, db_session):
+    with_facts(db_session)
+    llm, _ = use_default(use, {'sectors': [SECTOR]})
+    assert ask_default(client, '배터리 산업 요즘 어때?')['answer_type'] == 'report'
+    assert f'대상: {SECTOR}' not in llm.calls[1][1][0]['content']
+
+
+@pytest.mark.parametrize('question,route', [
+    ('부채비율이 높으면 왜 조심해야 해?', {'kind': 'concept'}),
+    ('가나전자 최근 공시 알려 줘', {'stock': '가나전자'}),
+    ('가나전자 지금 사도 돼?', {'stock': '가나전자', 'advice': True}),
+])
+def test_term_and_company_filing_questions_skip_default_report(client, use, db_session, question, route):
+    with_facts(db_session)
+    llm, _ = use_default(use, route, retriever=FakeRetriever([chunk(1, 'disclosure'), chunk(2, 'press')], corp='00000001'))
+    assert ask_default(client, question)['answer_type'] in ('answer', 'advice')
+    assert not used_report(llm)
+
+
+def test_unanswered_default_report_falls_back_to_search(client, use, db_session):
+    with_facts(db_session)
+    llm, retriever = use_default(use, {}, answer='', citations=(), retriever=FakeRetriever([chunk(1, 'press')]))
+    assert ask_default(client, '공매도는 언제 재개됐어?')['answer_type'] == 'answer'
+    assert used_report(llm) and retriever.searched
+
+
+def test_unanswered_default_advice_still_searches(client, use, db_session):
+    with_facts(db_session)
+    use_default(use, {'advice': True}, answer='', citations=(), retriever=FakeRetriever([chunk(1, 'press')]))
+    data = ask_default(client, '지금 주식 사도 돼?')
+    assert data['answer_type'] == 'advice' and data['answer'].startswith(prompts.ADVICE_NOTICE)
+    assert data['sources'][0]['source_type'] == 'press'
+
+
+@pytest.mark.parametrize('sectors,expected', [([SECTOR], SECTOR), ([], None)])
+def test_event_lookup_without_open_report(client, use, db_session, monkeypatch, sectors, expected):
+    '''산업군을 sectors에만 적은 조건 조회도 전체가 아닌 그 산업군으로 계산'''
+    with_facts(db_session)
+    seen = []
+
+    def lookup(db, report, filters):
+        seen.append((report.kind, filters.sector))
+        return EventAnswer('총 0건이에요.', [], [])
+
+    monkeypatch.setattr(service, 'answer_events', lookup)
+    use_default(use, {'sectors': sectors, 'event_filter': {'sector': None, 'event_types': ['유상증자'], 'months': 1}},
+                answer='', citations=())
+    assert ask_default(client, '최근 한 달 유상증자한 회사는?')['answer_type'] == 'events'
+    assert seen == [('market', expected)]
+
+
+def test_two_sectors_are_not_counted_as_all(client, use, db_session, monkeypatch):
+    with_facts(db_session)
+    with db_session() as db:
+        names = [s['sector_name'] for s in db.scalar(select(Report)).body['sectors']][:2]
+    assert len(names) == 2
+    monkeypatch.setattr(service, 'answer_events', lambda *_: pytest.fail('전체 건수로 조회함'))
+    use_default(use, {'sectors': names, 'event_filter': {'sector': None, 'event_types': ['유상증자'], 'months': 1}},
+                answer='', citations=())
+    assert ask_default(client, '두 산업군에서 유상증자한 회사는?')['answer_type'] == 'no_evidence'
