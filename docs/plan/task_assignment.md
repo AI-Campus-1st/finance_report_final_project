@@ -26,9 +26,9 @@
 | 작업 | 담당 | 상태 |
 |---|---|---|
 | P1 분기·반기 실적의 원문 표본 확인 | 안현우 | [Issue 60](https://github.com/AI-Campus-1st/finance_report_final_project/issues/60)에 완료로 기록 |
-| P3 철회 판정 수정 | 한규호 | 코드 수정 완료 ([PR 105](https://github.com/AI-Campus-1st/finance_report_final_project/pull/105)). 서버에서 철회일 확인 남음 |
-| 규칙의 기준값 저장과 표시 | 한규호 | 코드 수정 완료 ([PR 107](https://github.com/AI-Campus-1st/finance_report_final_project/pull/107)). 서버의 새 리포트에서 표시 확인 남음 |
-| J2 배포와 서버 운영 검증 ([데이터 수집](../ops/data_collection.md) 2장) | 한도윤 | 남음 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) |
+| P3 철회 판정 수정 | 한규호 | 완료 ([PR 105](https://github.com/AI-Campus-1st/finance_report_final_project/pull/105)). 서버에서 철회일 4건 확인 (2026-12-30) |
+| 규칙의 기준값 저장과 표시 | 한규호 | 코드 수정 완료 ([PR 107](https://github.com/AI-Campus-1st/finance_report_final_project/pull/107)). 서버에 배포함. 새로 만든 리포트에서 표시 확인 남음 |
+| J2 배포와 서버 운영 검증 ([데이터 수집](../ops/data_collection.md) 2장) | 한도윤 | 배포함. `daily` 뒤에 이어서 실행하는 `news`와 `weekly`의 첫 예약 실행 확인 남음 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) |
 
 ## 3. 함께 사용하는 코드의 담당
 
