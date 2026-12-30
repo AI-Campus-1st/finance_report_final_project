@@ -20,7 +20,7 @@ const todayKst = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/
 // +1.23% / -3.45%p / 값 없음은 "-". 저장된 값이 소수 2자리라 그대로 표시해 제목, 요약의 숫자와 같게 함
 export const signed = (x, unit, digits = 2) => (x == null ? '-' : `${x > 0 ? '+' : ''}${x.toFixed(digits)}${unit}`)
 
-// 공시 원문 주소와 접수일(앞 8자리)은 접수번호로 만듦 (docs/technical_spec.md 7-2). 번호 형식이 아니면 null
+// 공시 원문 주소와 접수일(앞 8자리)은 접수번호로 만듦 (docs/spec/technical_spec.md 7-2). 번호 형식이 아니면 null
 const isReceipt = (no) => /^\d{14}$/.test(no ?? '')
 export const dartUrl = (no) => (isReceipt(no) ? `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}` : null)
 export const receiptDate = (no) => (isReceipt(no) ? `${no.slice(0, 4)}-${no.slice(4, 6)}-${no.slice(6, 8)}` : null)

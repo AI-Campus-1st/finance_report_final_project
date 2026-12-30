@@ -1,4 +1,4 @@
-'''비교 평가용 웹 검색 리포트 생성 (docs/웹검색_비교.md)
+'''비교 평가용 웹 검색 리포트 생성 (docs/eval/web_comparison.md)
 
 - 우리 리포트 5건(시장, 산업군 4개)을 DB에서 읽고, 같은 날짜와 대상으로 웹 검색 LLM이 쓴 리포트를 파일로 저장. DB에는 쓰지 않음
 - 명령
@@ -33,7 +33,7 @@ PROMPT_VERSION = 'web-report-v1'
 OUT = ROOT / 'data' / 'eval'
 SUMMARY_COUNT, MAX_TOKENS = 3, 16000
 PAIRS = {'M': None, 'S1': '반도체 및 디스플레이', 'S2': '배터리 및 전기 장비', 'S3': '제약 및 바이오', 'S4': '자본재'}
-# 참여자별 (시장 가, 산업군 쌍, 산업군 가). docs/웹검색_비교.md 3장의 이름 배정표와 같아야 함
+# 참여자별 (시장 가, 산업군 쌍, 산업군 가). docs/eval/web_comparison.md 3장의 이름 배정표와 같아야 함
 ORDER = {'P1': ('ours', 'S1', 'web'), 'P2': ('web', 'S2', 'ours'), 'P3': ('ours', 'S3', 'web'),
          'P4': ('web', 'S4', 'ours'), 'P5': ('ours', 'S1', 'web')}
 # 위치를 정하지 않으면 미국 기준으로 검색

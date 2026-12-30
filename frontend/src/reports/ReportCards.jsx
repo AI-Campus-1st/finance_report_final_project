@@ -1,4 +1,4 @@
-// 홈 리포트 카드 (HOM-01·HOM-02, docs/functions.md 4-1). GET /api/reports/today
+// 홈 리포트 카드 (HOM-01·HOM-02, docs/spec/functions.md 4-1). GET /api/reports/today
 // - 오늘의 리포트: 와인색 강조 영역(화면에 1개). 비로그인 포함 누구나
 // - 관심 업종: 로그인 사용자만. 리포트가 없는 산업군이면 최근 1·3·6개월 흐름 표시
 // - 오늘 만든 리포트가 아니면(일·월요일, 휴장일, 그날 생성 전, 생성 실패) "지난 리포트" 표시

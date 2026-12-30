@@ -1,4 +1,4 @@
-'''산업군 화면 API (RPT-04·RPT-05, docs/technical_spec.md 7장)
+'''산업군 화면 API (RPT-04·RPT-05, docs/spec/technical_spec.md 7장)
 
 - GET /api/sectors/overview: 24개 산업군의 흐름. 최신 시장 리포트에 저장된 값을 그대로 사용하고 다시 계산하지 않음. 로그인 불필요
   - 산업군마다 최신 리포트 번호(report_id) 추가. 리포트가 없는 산업군은 null

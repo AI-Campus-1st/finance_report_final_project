@@ -1,4 +1,4 @@
-'''홈 리포트 카드 (HOM-01·HOM-02, docs/technical_spec.md 7-1)
+'''홈 리포트 카드 (HOM-01·HOM-02, docs/spec/technical_spec.md 7-1)
 
 GET /api/reports/today
 - market: 리포트 날짜가 오늘(한국 시간) 이하인 가장 최근 시장 리포트. 비로그인 포함 전체. 없으면 null

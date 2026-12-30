@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 빈 서버 DB에 전체 덤프 복원 후 마이그레이션 적용. 표가 이미 있으면 중단
-# 방법: docs/수집.md 1번
+# 방법: docs/ops/data_collection.md 1장
 # 실행: bash deploy/restore_db.sh data/db_backup/server.dump
 set -euo pipefail
 cd "$(dirname "$0")/.."

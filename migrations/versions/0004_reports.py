@@ -1,7 +1,7 @@
 '''리포트와 분석 문장 테이블 추가
 
 - `reports`: 날짜마다 시장 1건과 산업군별 1건. `report_claims`: 리포트의 분석 문장 1개를 1행으로 저장
-- 형식: `docs/작업분담.md` 4-1. 예시 자료: `tests/fixtures/report_market.json`, `report_sector.json`
+- 형식: `docs/spec/data_specification.md` 7장. 예시 자료: `tests/fixtures/report_market.json`, `report_sector.json`
 '''
 from alembic import op
 

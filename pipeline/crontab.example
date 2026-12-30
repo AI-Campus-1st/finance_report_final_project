@@ -8,7 +8,7 @@
 # - 같은 schedule이 아직 실행 중이면 run_all.py가 잠금을 확인하고 바로 종료 (종료 코드 2)
 # - 실행별 출력은 data/logs/cron_<schedule>_<한국 날짜>.log, 30일 지난 로그는 매일 삭제
 # - 단계별 성공·실패는 DB pipeline_runs와 data/logs/run_all.log에도 기록
-# - local(KIND)은 클라우드 IP를 막는 사이트라 여기에 없음. docs/수집.md 3번
+# - local(KIND)은 클라우드 IP를 막는 사이트라 여기에 없음. docs/ops/data_collection.md 3장
 # - APP_DIR은 install_cron.sh가 서버의 저장소 경로로 바꿈. crontab에서 %는 \% 로 씀
 APP_DIR=/home/ubuntu/finance_report_final_project
 

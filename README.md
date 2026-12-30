@@ -1,9 +1,8 @@
 # 산업·종목 분석 리포트 서비스
 
 - 공시, 주가, 뉴스, 재무, 애널리스트 의견을 온톨로지로 연결해 산업·종목 분석 리포트를 보여 주는 서비스
-- 기획안: [docs/기획안.md](docs/기획안.md)
+- 명세서: [docs/masterplan.md](docs/masterplan.md)에서 필요한 문서 확인
 - 서비스 주소: https://3-35-201-175.sslip.io
-- 배포 방법: [docs/배포.md](docs/배포.md)
 - 기반 코드: [스톡냥이(stock_nyange)](https://github.com/AI-Campus-1st/stock_nyange)의 수집·생성 파이프라인, 챗봇, 뉴스, 애널리스트 의견, 관심 종목 기능
 
 ## 구현 상태
@@ -32,7 +31,7 @@
 | DAT-06 주가 움직임과 공시·이슈 연결 | 급변일 연결 적재와 종목 리포트 차트 구현 | 안현우 |
 | DAT-07 사건 이후 주가 변화 계산 | 1·5·20·60거래일 계산, 중앙값 조회와 종목 리포트 비슷한 사례 표시 구현 | 안현우 |
 
-상세 범위는 [기능 명세](docs/functions.md)와 [작업분담표](docs/작업분담.md) 참고
+기능별 동작은 기능 명세서, 담당은 작업분담 참고 ([명세서 안내](docs/masterplan.md))
 
 ## 폴더 구조
 
@@ -44,7 +43,7 @@ deploy/       EC2 배포 스크립트와 HTTPS 설정
 migrations/   Alembic DB 마이그레이션
 shared/       용어 사전 CSV, 온톨로지 정의(ontology.json)
 tests/        파이프라인 테스트
-docs/         기획안, 배포 방법
+docs/         명세서. masterplan.md부터 읽음
 data/         수집 원본과 로그 (git 제외)
 ```
 
@@ -128,7 +127,7 @@ docker compose cp db:/tmp/finance.dump data/db_backup/finance.dump
 docker compose exec db rm /tmp/finance.dump
 ```
 
-복원 확인: 표별 행 수와 기간을 [기획안 5-1](docs/기획안.md)과 비교
+복원 확인: 표별 행 수와 기간을 기획안 5-1과 비교
 
 ```powershell
 'select count(*), min(rcept_dt), max(rcept_dt) from raw_disclosures' | docker compose exec -T db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
@@ -136,10 +135,10 @@ docker compose exec db rm /tmp/finance.dump
 
 덤프만으로 되지 않는 것
 
-- 매일 수집을 이어서 실행: 수집 단계는 DB가 아니라 `data/raw/`의 원본 파일로 이어 받을 위치를 정함. `pipeline/collect/restore_state.py`를 먼저 실행하면 DB 기준으로 이어받기 기록을 만듦. 서버 수집 방법은 [docs/수집.md](docs/수집.md)
+- 매일 수집을 이어서 실행: 수집 단계는 DB가 아니라 `data/raw/`의 원본 파일로 이어 받을 위치를 정함. `pipeline/collect/restore_state.py`를 먼저 실행하면 DB 기준으로 이어받기 기록을 만듦. 서버 수집 방법은 데이터 수집 문서 2장
 - 업종 대장주·트렌드 재계산(`sector_trend.py`): KRICS 업종 파일 필요. 시세 파일은 `restore_state.py`가 DB에서 만듦
   - KRICS 파일은 담당자가 한국거래소 정보데이터시스템에서 중분류별 `.xls` 24개를 직접 내려받아 `data/raw/krx/krics/`에 저장 (자동 수집 금지)
-- 오늘의 뉴스 카드와 챗봇 검색 자료(`news_briefs`, `public_docs`): 현재 덤프에 없음. `OPENAI_API_KEY` 입력 후 `news_brief.py`, `rag_index.py`로 생성 (비용 발생)
+- 사건, 리포트, 챗봇 검색 자료(`events`, `reports`, `public_docs` 등): 덤프에 없음. 받은 뒤 채우는 방법은 데이터 명세서 11장. 문장 작성과 임베딩에는 `OPENAI_API_KEY` 필요 (비용 발생)
 
 ## 테스트
 

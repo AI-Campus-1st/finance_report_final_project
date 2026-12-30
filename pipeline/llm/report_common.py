@@ -1,6 +1,6 @@
 '''리포트의 분석 문장 묶기, 문장 작성, 자동 검사, 저장 (시장·산업군 리포트 공통)
 
-- 내용 선정(`report_market.py`, `report_sector.py`)이 만든 draft를 받아 처리. 형식은 `docs/작업분담.md` 4장
+- 내용 선정(`report_market.py`, `report_sector.py`)이 만든 draft를 받아 처리. 형식은 `docs/spec/data_specification.md` 7장
 - 기본 문장: 규칙마다 코드가 만드는 문장. LLM 없이도 리포트를 만들 수 있고, LLM 문장의 대조 기준으로도 사용
 - `write`: LLM은 기본 문장과 값만 보고 제목, 요약, 분석 문장을 씀. 검사에 실패하면 이유를 알려 주고 1회 다시 작성,
   다시 실패하면 기본 문장 사용 (`data_only`)

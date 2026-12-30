@@ -108,7 +108,7 @@ def test_sheets_hide_names(run, tmp_path):
 
 def test_order_matches_document():
     names = {'우리': 'ours', '웹 검색': 'web'}
-    text = (ROOT / 'docs' / '웹검색_비교.md').read_text(encoding='utf-8')
+    text = (ROOT / 'docs' / 'eval' / 'web_comparison.md').read_text(encoding='utf-8')
     rows = re.findall(r'^\| (P\d) \| (\S.*?) \| (\S.*?) \| (S\d) \| (\S.*?) \| (\S.*?) \|$', text, re.M)
     assert {p: (names[a], s, names[c]) for p, a, _, s, c, _ in rows} == w.ORDER
     assert all(a != b and c != d for _, a, b, _, c, d in rows)

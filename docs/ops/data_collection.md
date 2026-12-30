@@ -1,8 +1,9 @@
 # 서버(EC2) 데이터 수집
 
-- 기본은 EC2가 매일 자동 수집. EC2가 받지 못하는 자료는 팀원 PC에서 채움 (3번)
+- 기본은 EC2가 매일 자동 수집. EC2가 받지 못하는 자료는 팀원 PC에서 채움 (3장)
+- 자료별 출처, 저장 표, 이용 조건은 [데이터 명세서](../spec/data_specification.md) 3장, 주기별 단계와 시각은 [기술 명세서](../spec/technical_spec.md) 5-1
 - 서버는 EC2 한 대. 팀원 PC는 이 저장소로 개발하는 각자의 컴퓨터이며 항상 켜 둘 필요 없음
-- 서버 준비와 서비스 실행은 `docs/배포.md` 참고. 서버 명령은 저장소 폴더에서 실행
+- 서버 준비와 서비스 실행은 [배포](deploy.md). 서버 명령은 저장소 폴더에서 실행
 - `<IP>`는 서버의 고정 IP, `<키.pem>`은 접속 키 파일
 
 ## 1. 처음 한 번: 데이터 옮기기
@@ -17,7 +18,8 @@ mkdir -p data/logs data/raw/krx data/processed data/db_backup
 
 - 서버 회원 정보는 저장했다가 되돌림. PC DB에 있던 회원은 옮기지 않음
 - 옮기는 동안(약 10분) 서비스가 멈춤
-- PC와 서버의 DB 버전이 같아야 함. PC 버전 확인: `docker compose exec db sh -c 'cat /etc/os-release; psql --version'`
+- PC와 서버의 DB 버전이 같아야 함. 서버 버전은 `docker-compose.prod.yml`의 `db.image`, PC 버전 확인: `docker compose exec db sh -c 'cat /etc/os-release; psql --version'`
+- 서버 `.env`의 `POSTGRES_USER`, `POSTGRES_DB`가 PC와 같아야 함
 
 Git Bash에서 실행 (PowerShell은 파일 내용을 바꿔서 전달하므로 사용 금지)
 
@@ -26,9 +28,14 @@ scp -i <키.pem> -r data/raw/krx/krics ubuntu@<IP>:finance_report_final_project/
 docker compose exec -T db sh -c 'pg_basebackup -U $POSTGRES_USER -D - -Ft -X fetch -Z gzip:1' | ssh -i <키.pem> ubuntu@<IP> 'bash finance_report_final_project/deploy/receive_db.sh'
 ```
 
-- 바꾸기 전 DB는 볼륨 `finance_report_final_project_db_data_before`에 남음. 서비스 확인 뒤 `docker volume rm`으로 삭제
-- 자료 일부만 옮길 때는 `pg_dump -Fc`로 만든 덤프를 서버의 `data/db_backup/`에 두고 `bash deploy/restore_db.sh <덤프>` 실행. 표가 있는 DB에는 실행되지 않음
-- DB에는 뉴스 본문 등 외부 자료가 있으므로 팀 밖으로 전달하지 않음
+- 바꾸기 전 DB는 볼륨 `finance_report_final_project_db_data_before`에 남음. 서비스 확인 뒤 `docker volume rm`으로 삭제. 남아 있으면 다음에 옮길 때 스크립트가 중단됨
+- 도중에 실패하면 스크립트가 바꾸기 전 DB로 되돌리고 서비스를 다시 켬. 서비스를 확인하고 이 볼륨을 삭제한 뒤 다시 시도
+- "되돌리지 못함"이 표시되면 바꾸기 전 DB가 이 볼륨에만 있으므로 삭제하지 않음
+- 파일째 옮길 수 없을 때는 `pg_dump -Fc`로 만든 전체 덤프를 서버의 `data/db_backup/`에 두고 `bash deploy/restore_db.sh <덤프>` 실행
+  - 표가 하나라도 있는 DB에서는 중단됨. `deploy.sh`가 표를 만들므로 그보다 먼저 실행
+  - 덤프에 든 PC의 회원 정보도 함께 복원됨
+  - README의 로컬용 덤프는 표 구조가 없어 사용할 수 없음
+- DB 파일과 덤프는 팀 안에서만 전달 (데이터 명세서 3-4)
 
 ## 2. EC2의 매일 자동 수집
 
@@ -37,24 +44,24 @@ docker compose exec -T db sh -c 'pg_basebackup -U $POSTGRES_USER -D - -Ft -X fet
 ```bash
 docker compose --profile batch run --rm pipeline python pipeline/collect/restore_state.py
 docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule daily
+docker compose --profile batch run --rm pipeline python pipeline/process/event_returns.py --backfill
 bash deploy/install_cron.sh
 ```
 
-- `restore_state.py`를 빼면 공시를 2021년부터, 재무제표를 2015년부터 다시 받아 DART 하루 한도를 넘김
-- 같은 자료를 팀원 PC에서 함께 수집하면 DART 호출 한도를 나눠 씀. 등록 뒤 팀원 PC에서는 3번의 방법으로 빠진 자료만 채움
+- `restore_state.py`를 빼면 공시와 재무제표를 처음부터 다시 받아 DART 하루 한도를 넘김 (데이터 명세서 3-1)
+- `event_returns.py --backfill`은 지난 사건의 수익률을 계산 (기술 명세서 5-9). `daily`는 최근 65거래일의 사건만 다시 계산하므로, 운영 중인 서버도 `event_returns` 표가 비어 있으면 한 번 실행
+- 주가 급변일과 공시·이슈의 연결은 `news`가 최근 60일을 매번 다시 만들므로 따로 채우지 않음
+- 종목 리포트의 등락률에 쓰는 KRX 기준가격은 새로 받은 시세부터 저장됨. 이미 적재한 기간을 채우는 방법과 조건은 데이터 명세서 12장. 채우기 전에는 최근 20거래일 등락률이 표시되지 않음
+- 같은 자료를 팀원 PC에서 함께 수집하면 DART 호출 한도를 나눠 씀. 등록 뒤 팀원 PC에서는 3장의 방법으로 빠진 자료만 채움
 
-| 이름 | 시각 (한국) | 내용 |
-|---|---|---|
-| `daily` | 매일 06:00 | 시세, 지수, 업종 대장주, 금리, 공시, 보도자료 5종, 사건 추출, 공시 유형 판정, 애널리스트 의견과 요약, 챗봇 검색 자료 |
-| `news` | `daily`가 끝난 직후 | 오늘의 시장·산업군 리포트 생성 |
-| `weekly` | 일요일 00:30 | 고유번호, 기업기본정보, 재무제표, 감사의견 |
+실행 시각을 정한 이유
 
 - `news`를 `daily`에 이어서 실행하는 이유: 수집이 끝나기 전에 만든 리포트는 이전 공시로 저장되고 자동으로 고쳐지지 않음. 새 시세와 리포트가 화면에 반영되는 간격도 짧아짐
-  - `daily`에서 실패한 단계가 있어도 실행. 다른 `daily`가 실행 중이라 건너뛴 날(종료 코드 2)에는 실행하지 않으므로 아래 명령으로 직접 생성
+  - 다른 `daily`가 실행 중이라 건너뛴 날(종료 코드 2)에는 실행하지 않으므로 아래 명령으로 직접 생성
   - 리포트의 이슈 검색도 이때 실행되므로 그 뒤에 나온 기사는 포함되지 않음
 - `daily`를 06:00에 시작하는 이유: 리포트가 전날 접수된 공시를 모두 사용해야 함. 14:00에 수집하면 그 뒤에 접수된 공시가 다음 날 리포트에서 빠짐
   - 소요 시간: 팀원 PC에서 임베딩을 빼고 약 15분 (2026-12-29). 임베딩에 5~10분이 더 걸림. EC2의 소요 시간은 아래 조회로 확인
-  - 시세는 직전 거래일보다 한 거래일 앞선 값까지 받음 ([기술 명세서](technical_spec.md) 4장). 안내된 공개 시각이 다음 영업일 13시 이후이기 때문. 12-28 시세는 12-29 09:05에 없었고 09:43에 있었음
+  - 이 시각에 받는 시세의 기준일은 기술 명세서 4장. 12-28 시세는 12-29 09:05에 없었고 09:43에 있었음
 - `weekly`를 00:30에 시작하는 이유: 06:00 `daily`와 겹치지 않아야 함. 1월에는 지난해 사업보고서를 새로 확인하느라 DART를 최대 19,000회 호출하고, 1회 0.35~0.6초로 계산하면 2~3시간 남짓 걸림 (로컬 수집 기록으로 추정, EC2에서 확인 필요)
 - 챗봇 검색 자료를 저장하는 동안(5~10분) 디스크 사용이 늘어 챗봇 답변이 10초에서 최대 40초로 느려짐
 - 하루 실패해도 다음 실행에서 빠진 날짜부터 이어서 수집
@@ -66,6 +73,8 @@ bash deploy/install_cron.sh
 tail -n 30 data/logs/run_all.log
 docker compose exec db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB -c "select step, status, finished_at, left(error, 80) from pipeline_runs order by run_id desc limit 30"'
 ```
+
+- `run_all.log`에는 단계의 시작, 완료, 실패만 기록. 단계 안의 진행 출력은 `data/logs/cron_<주기>_<한국 날짜>.log`에 있고 30일 뒤 삭제됨
 
 `daily` 소요 시간. 리포트는 이 시간이 지난 뒤 생성됨. 손으로 다시 실행한 날은 그 시각까지 포함되므로 제외하고 확인
 
@@ -83,8 +92,11 @@ docker compose --profile batch run --rm pipeline python pipeline/run_all.py --sc
 ```
 
 - `--only` 뒤에는 실패한 단계와 그 뒤에 이어지는 단계를 적음. 위는 공시 수집이 실패한 예
-- 다시 받은 공시를 챗봇 검색 자료에 바로 넣으려면 리포트 생성 뒤 `--only embed_documents` 실행. 실행하지 않으면 다음 `daily`에서 들어감
-- 시세 기준일이 같은 리포트가 이미 있으면 `news`는 건너뜀. 공시만 다시 받아 리포트를 고칠 때는 두 번째 명령 대신 아래 명령 실행 (LLM 비용 발생)
+- 시세 수집이 실패했으면 `collect_prices load_prices sector_trend calculate_event_returns`
+- `calculate_event_returns`는 시세가 있는 날까지의 사건만 계산하므로 전날 공시만 다시 받을 때는 넣지 않음. 여러 날의 공시를 다시 받았으면 `extract_events` 뒤에 추가
+- 다시 받은 공시를 챗봇 검색 자료에 바로 넣으려면 리포트 생성 뒤 `--schedule daily --only label_disclosures embed_documents` 실행. 실행하지 않으면 다음 `daily`에서 들어감
+- 실패한 단계가 있어도 `news`는 실행되므로 리포트가 이미 있을 수 있음. 시세 기준일이 같은 리포트가 있으면 두 번째 명령은 리포트를 다시 만들지 않음
+- 다시 받은 공시를 이미 만든 리포트에 반영할 때는 두 번째 명령 대신 아래 명령 실행 (LLM 비용 발생)
 
 ```bash
 docker compose --profile batch run --rm pipeline python pipeline/llm/report.py --force
@@ -92,23 +104,23 @@ docker compose --profile batch run --rm pipeline python pipeline/llm/report.py -
 
 ## 3. EC2가 받지 못하는 자료 채우기
 
-EC2가 받지 못하는 자료는 아래 3종. 화면에 필요한 것은 KRICS 업종 파일뿐이고, 나머지 2종을 쓰는 화면은 없음
+EC2가 받지 못하는 자료는 아래 3종. 화면에 필요한 것은 KRICS 업종 파일뿐. 사용하는 기능은 데이터 명세서 3-2
 
-| 자료 | EC2가 받지 못하는 이유 | 사용하는 기능 | `missing`이 하는 일 |
-|---|---|---|---|
-| KRICS 업종 파일 | 정보데이터시스템 약관 제10조가 자동화 수단을 이용한 무단 수집을 금지. 사람이 내려받아야 함 | 산업군이 필요한 모든 기능 | 새 파일이 `data/raw/krx/krics/`에 있으면 EC2로 전송 |
-| KIND 관리종목 | `robots.txt`를 포함해 시험한 주소가 모두 403 (2026-12-29). 팀원 PC에서는 접속됨 | 없음 | 목록을 받아 적재 |
-| 빅카인즈 뉴스 | 로그인한 뒤 엑셀을 직접 내려받는 방식. 공식 API는 확인하지 못함 | 업종 관심도 API의 "최근 뉴스 수". 화면에서는 호출하지 않음 | 새 엑셀이 `data/raw/bigkinds/`에 있으면 적재 |
+| 자료 | EC2가 받지 못하는 이유 | `missing`이 하는 일 |
+|---|---|---|
+| KRICS 업종 파일 | 정보데이터시스템 약관 제10조가 자동화 수단을 이용한 무단 수집을 금지. 사람이 내려받아야 함 | 새 파일이 `data/raw/krx/krics/`에 있으면 EC2로 전송. 다음 `daily`부터 반영 |
+| KIND 관리종목 | `robots.txt`를 포함해 시험한 주소가 모두 403 (2026-12-29). 팀원 PC에서는 접속됨 | 목록을 받아 적재 |
+| 빅카인즈 뉴스 | 로그인한 뒤 엑셀을 직접 내려받는 방식. 공식 API는 확인하지 못함 | 새 엑셀이 `data/raw/bigkinds/`에 있으면 적재 |
 
 새 파일을 받았을 때 팀원 PC에서 `pipeline/fill_server.py`를 직접 실행. 실행하는 동안만 PC가 켜져 있으면 됨
 
-- 필요한 것: 이 저장소의 코드와 `.env`, 접속 키, 국내 IP. 보안 그룹의 22번 포트에 그 IP가 허용돼 있어야 함
+- 필요한 것: 이 저장소의 코드와 `.env`(`full`은 수집 API 키 필요), 접속 키, 국내 IP. 보안 그룹의 22번 포트에 그 IP가 허용돼 있어야 함
 - 처음 쓰는 PC는 `ssh -i <키.pem> ubuntu@<IP>`로 한 번 접속해 서버를 등록. 등록하지 않으면 스크립트가 접속하지 못함
 
 | 순서 | 명령 | 하는 일 |
 |---|---|---|
 | 1 | `missing` | 빠진 자료를 먼저 채움. 확인 없이 실행되므로 예약 실행 가능 |
-| 2 | `check` | EC2의 단계별 성공 여부와 자료별 최신 날짜 표시. 아무것도 바꾸지 않음 |
+| 2 | `check` | EC2의 `daily` 단계별 성공 여부와 자료별 최신 날짜 표시. 아무것도 바꾸지 않음. `news`와 `weekly`는 2장의 조회로 확인 |
 | 3 | `full` | `check`를 먼저 하고, 실패했거나 실행되지 않은 묶음만 다시 수집. `y`를 입력해야 실행 |
 
 ```powershell
@@ -116,10 +128,14 @@ EC2가 받지 못하는 자료는 아래 3종. 화면에 필요한 것은 KRICS 
 ```
 
 - SSH로 EC2의 DB에 연결하므로 DB 포트를 열지 않음. 팀원 PC의 DB는 쓰지 않음
-- EC2에서 매일 수집이 실행 중이면 중단
-- `full --all`은 성공한 묶음도 다시 수집. LLM을 쓰는 애널리스트 요약과 검색 자료 임베딩은 비용이 다시 들어 제외
+- EC2에서 `daily`가 실행 중이면 `missing`과 `full`은 중단
+- `full`이 시세나 공시를 다시 받으면 사건 뒤 수익률도 함께 계산
+- `full --all`은 성공한 묶음도 다시 수집
+- LLM을 쓰는 애널리스트 요약과 검색 자료 임베딩은 비용이 다시 들어 `full`에서 항상 제외. 빠졌으면 `check`와 `full`이 표시하는 명령을 EC2에서 실행
+- `full`은 리포트를 다시 만들지 않음. 필요하면 2장의 방법으로 생성
 - KIND는 현재 목록만 제공하므로 실행하지 않은 사이에 지정됐다가 해제된 종목은 기록되지 않음
-- 분할·병합 판정, 주가 급변일, pykrx 자료는 화면에서 쓰지 않아 제외. 필요할 때 직접 실행
+- 분할·병합 판정, 주가 급변일 저장, pykrx 자료는 `run_all.py`의 주기에 없어 `full`에서도 제외. 필요할 때 직접 실행
+  - 분할·병합 판정 결과(`mart_price_adjust_events`)는 사건 뒤 수익률과 급변일 연결에서 제외할 날을 정할 때 사용
 - 접속이 막힌 사이트를 다른 주소로 우회하지 않음
 
 KIND 목록을 매일 남기려면 팀원 PC 한 대의 Windows 작업 스케줄러에 `missing`을 등록
