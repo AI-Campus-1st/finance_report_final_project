@@ -75,7 +75,7 @@
 | `PeersPage.jsx`의 재무비율 표, 기간 버튼, 차트 축·툴팁 | `SectorSections.jsx`, `SectorsPage.jsx`, `TrendChart.jsx` |
 | `chat/retrieval.py`의 `Chunk`, `context_block`, `valid_citations`, `source_cards`, `prompts.py`의 `ANSWER_SYSTEM`, `ADVICE_SYSTEM` | CHT-04. `chat/service.py`, `chat/report.py` |
 | `analyst.py`의 `months_before` | CHT-05. `chat/events.py` |
-| `peers.py`의 재무비율 계산과 업종별 종목 목록, `analyst.py`의 5단계 의견 | RPT-06. `backend/app/stock_profile.py` |
+| `peers.py`의 재무비율 계산과 업종별 종목 목록, `analyst.py`의 증권사별 최신 의견 | RPT-06. `backend/app/stock_profile.py` |
 | `news_brief.py`의 웹 검색 응답 해석, 인용 주소, JSON 해석, 금지 표현, 클라이언트 | GEN-03 ~ GEN-05. `report_issues.py`, `report_common.py`, `report.py` |
 | `run_all.py`의 실행 기록, 중복 실행 방지, 실패 시 계속 진행 | GEN-06. `STEPS['news']`에 `build_reports`, `link_price_events` 등록 |
 
@@ -238,7 +238,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 시가총액 순위 | `base_date`까지의 가장 늦은 `stock_sectors`에서 같은 시장·업종의 종목을 찾고, `base_date`의 `raw_prices.market_cap`(`source = 'krx'`)이 큰 순서로 계산. 시가총액이 같으면 종목코드 순서. 그날 시가총액이 없는 종목은 순위와 `ranked_count`에서 제외 |
 | 재무 비교 | `base_date`까지 제출된 이 종목의 가장 늦은 사업보고서와 같은 사업연도의 매출 성장률, 영업이익률, 부채비율. 같은 시장·업종의 다른 종목 중앙값과 차이, 표본 수를 계산. 금융은 제외 |
 | 감사의견 | `base_date`까지 제출된 가장 늦은 사업보고서의 당기 의견, 감사인, 강조사항 |
-| 애널리스트 의견 | `base_date`까지 나온 증권사별 최신 의견의 5단계 값 |
+| 애널리스트 의견 | `base_date`까지 나온 증권사별 최신 의견. 저장 값 `바이`, `홀드`, `셀` 그대로 사용 |
 
 - 중복 방지: `uq_reports_stock_day`(종목코드, 시세 기준일)
 - `body.profile`이 없는 이전 리포트는 상세를 조회할 때 같은 함수로 계산. 저장된 `body.profile`은 다시 계산하지 않음

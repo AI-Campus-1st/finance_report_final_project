@@ -1,4 +1,4 @@
-'''애널리스트 의견 API 테스트 (업계 분석·요약본, 관심 종목 5단계)'''
+'''애널리스트 의견 API 테스트 (업계 분석·요약본, 관심 종목 의견)'''
 
 import importlib.util
 import sys
@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.analyst import KST, LEVELS, STOCK_LEVELS, months_before, sector_opinions, stock_opinions
+from app.analyst import KST, STOCK_OPINIONS, months_before, sector_opinions, stock_opinions
 from app.main import app
 from app.models import MartAnalystSummary, RawAnalystOpinion, User, UserWatchlist
 
@@ -121,7 +121,7 @@ def test_summary_older_than_period_is_hidden(db_session):
         assert sector_opinions(db, TODAY).summary is None
 
 
-def test_stock_opinions_week_latest_per_broker_and_levels(db_session):
+def test_stock_opinions_week_latest_per_broker(db_session):
     with db_session() as db:
         add_stock(db, '중립', date(2026, 12, 1))
         add_stock(db, 'Strong Buy', date(2026, 12, 5))  # 같은 증권사의 최신 의견만
@@ -129,8 +129,8 @@ def test_stock_opinions_week_latest_per_broker_and_levels(db_session):
         add_stock(db, '매도', date(2026, 11, 29), broker='세번째증권')  # 8일 전: 제외
         db.commit()
         result = stock_opinions(db, '005930', TODAY)
-    assert [(o.broker, o.level) for o in result.opinions] == [('미래에셋증권', '매우긍정'), ('다른증권', '부정')]
-    assert result.counts == {'매우부정': 0, '부정': 1, '중립': 0, '긍정': 0, '매우긍정': 1}
+    assert [(o.broker, o.opinion) for o in result.opinions] == [('미래에셋증권', '바이'), ('다른증권', '셀')]
+    assert result.counts == {'바이': 1, '홀드': 0, '셀': 1}
     assert result.latest_only is False
 
 
@@ -141,7 +141,7 @@ def test_stock_opinions_fallback_to_single_latest(db_session):
         db.commit()
         result = stock_opinions(db, '005930', TODAY)
         empty = stock_opinions(db, '000660', TODAY)
-    assert [(o.broker, o.level) for o in result.opinions] == [('다른증권', '매우부정')]
+    assert [(o.broker, o.opinion) for o in result.opinions] == [('다른증권', '셀')]
     assert result.latest_only is True and sum(result.counts.values()) == 1
     assert empty.opinions == [] and empty.latest_only is False
 
@@ -154,11 +154,11 @@ def test_stock_api_only_for_watchlist(client, db_session):
         add_stock(db, '매수', datetime.now(KST).date())
         db.commit()
     body = client.get('/api/analyst/stocks/005930').json()
-    assert body['opinions'][0]['level'] == '긍정' and list(body['counts']) == LEVELS
+    assert body['opinions'][0]['opinion'] == '바이' and list(body['counts']) == STOCK_OPINIONS
 
 
-def test_stock_levels_cover_collector_mapping(monkeypatch):
-    '''5단계 매핑이 수집기의 종목 원문 표현을 모두 덮고, 바이/홀드/셀과 방향이 맞아야 함'''
+def test_stock_opinions_match_collector(monkeypatch):
+    '''화면에 쓰는 의견 목록과 수집기가 저장하는 값이 같아야 함'''
     # 수집기는 requests를 함수 안에서만 쓰므로, 백엔드 환경에 없으면 이 테스트 동안만 빈 모듈로 대체해 상수만 읽음
     if importlib.util.find_spec('requests') is None:
         monkeypatch.setitem(sys.modules, 'requests', types.ModuleType('requests'))
@@ -166,6 +166,4 @@ def test_stock_levels_cover_collector_mapping(monkeypatch):
     spec = importlib.util.spec_from_file_location('mirae_analyst', path)
     mirae = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mirae)
-    assert set(STOCK_LEVELS) == set(mirae.STOCK_OPINIONS)
-    side = {'매우긍정': '바이', '긍정': '바이', '중립': '홀드', '부정': '셀', '매우부정': '셀'}
-    assert all(side[STOCK_LEVELS[raw]] == opinion for raw, opinion in mirae.STOCK_OPINIONS.items())
+    assert set(STOCK_OPINIONS) == set(mirae.STOCK_OPINIONS.values())

@@ -11,6 +11,15 @@ from app.models import RawAuditOpinion, RawCorpCode, RawFinancial, RawPrice, Sto
 from app.peers import ANNUAL_REPORT, FINANCIAL_SECTOR, PRICE_SOURCE, ordered_sector, ratios_from_rows
 
 METRICS = ('revenue_growth', 'op_margin', 'debt_ratio')
+# 의견을 5단계(level)로 저장한 이전 리포트를 지금 표기로 바꾸는 표
+OLD_LEVELS = {'매우긍정': '바이', '긍정': '바이', '중립': '홀드', '부정': '셀', '매우부정': '셀'}
+
+
+def with_current_opinions(profile):
+    '''저장된 행은 바꾸지 않고 조회할 때 의견 표기만 통일'''
+    return {**profile, 'opinions': [
+        {'broker': o['broker'], 'opinion': OLD_LEVELS[o['level']], 'published_at': o['published_at']} if 'level' in o else o
+        for o in profile['opinions']]}
 
 
 def financial_comparison(db, code, peers, cutoff):
