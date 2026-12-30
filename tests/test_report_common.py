@@ -60,6 +60,8 @@ def test_group_claims_by_rule():
     burden_claim = DRAFT['claims'][3]
     assert burden_claim['values']['count'] == 2 and [i['stock_code'] for i in burden_claim['values']['items']] == ['A', 'B']
     assert [e['rcept_no'] for e in burden_claim['evidence']] == ['financial_burdenA', 'financial_burdenB']
+    assert all((c['values']['rule_name'], c['values']['criteria']) == (common.RULES[c['rule']], common.CRITERIA[c['rule']])
+               for c in DRAFT['claims'])
 
 
 def test_group_claims_limits():
@@ -150,6 +152,7 @@ def test_save_stores_matching_evidence_with_titles():
     common.save(Conn(), draft, written(['제약 유상증자 공시는 9건이에요'], status='generated', llm_model='m', usage={}))
     (_, _, text, _, _, values, evidence), = saved
     assert text == '제약 유상증자 공시는 9건이에요' and values.obj['count'] == 5
+    assert (values.obj['rule_name'], values.obj['criteria']) == ('사건 집중', common.CRITERIA['event_surge'])
     assert [e['title'] for e in evidence.obj] == [f'제목 제약-유상증자-{n}' for n in range(5)]
     assert {e['sector_name'] for e in evidence.obj} == {'제약'}
 
@@ -327,6 +330,8 @@ def test_write_first_try():
     result = common.write(client, 'm', DRAFT)
     assert result['status'] == 'generated' and result['claims'] == TEXTS
     assert result['usage'] == {'input_tokens': 100, 'output_tokens': 10}
+    request = client.calls[0][1]['content']  # 기준 문장은 화면에만 쓰고 LLM에는 보내지 않음
+    assert not any(c['values']['criteria'] in request for c in DRAFT['claims'])
 
 
 def test_write_retries_once_with_reason():

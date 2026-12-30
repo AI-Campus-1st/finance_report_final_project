@@ -164,6 +164,8 @@
       "tone": "negative",
       "rule": "stock_move",
       "values": {
+        "rule_name": "종목 고유 움직임",
+        "criteria": "시가총액 상위 200개 종목이 하루 10% 이상 움직이고, 산업군 중앙값과 7%p 이상 차이",
         "count": 1,
         "items": [
           {

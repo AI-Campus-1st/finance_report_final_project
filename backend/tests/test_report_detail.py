@@ -41,6 +41,9 @@ def seed(db_session, kind, data_only=False):
         claims = []
     elif kind == 'sector':
         claims[0]['values'].update(rule_name='사건 집중', criteria='저장 당시 기준')
+    else:  # 규칙 이름과 기준을 저장하기 전에 만든 리포트
+        for key in ('rule_name', 'criteria'):
+            claims[0]['values'].pop(key, None)
     data['body']['facts'] = ['챗봇용 근거']
     with db_session() as db:
         report = Report(**data)

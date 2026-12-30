@@ -42,7 +42,8 @@ def test_sector_draft_matches_sample_format(monkeypatch):
     assert draft['body']['trend'].keys() >= expected['body']['trend'].keys()
     assert draft['body']['leaders'][0].keys() == expected['body']['leaders'][0].keys()
     assert [c['rule'] for c in draft['claims']] == ['sector_move', 'financial_burden', 'earnings_turn', 'audit_risk']
-    assert all(c['evidence'] and c['values'].keys() >= {'count', 'items'} for c in draft['claims'])
+    assert all(c['evidence'] and c['values'].keys() >= {'rule_name', 'criteria', 'count', 'items'}
+               for c in [*draft['claims'], *expected['claims'], *sample('market')['claims']])
     assert draft['body']['watch'][0].startswith('자금 조달 공시')
     report_common.check(draft, report_common.default_written(draft))
 

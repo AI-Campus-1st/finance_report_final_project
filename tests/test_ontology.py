@@ -3,6 +3,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from string import Formatter
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'pipeline' / name) for name in ('collect', 'process', 'llm')]
@@ -40,6 +41,15 @@ def test_event_types_match_code_and_schema():
     allowed = re.search(r'ck_events_event_type CHECK \(event_type IN \((.*?)\)\)', SCHEMA)[1]
     assert set(re.findall("'(.*?)'", allowed)) == set(types) == set(disclosure_events.CORE)
     assert set(RULES['financial_burden']['thresholds']['event_types']) <= set(types)
+
+
+def test_criteria_use_every_threshold():
+    '''기준 문장에 기준값이 빠지지 않고, 모두 thresholds에서 채워짐'''
+    for key, rule in RULES.items():
+        assert {name for _, name, _, _ in Formatter().parse(rule['criteria']) if name is not None} == set(rule['thresholds']), key
+        assert not set('{}[]') & set(report_common.CRITERIA[key]), key
+    assert report_common.CRITERIA['event_surge'].startswith(f'최근 1개월 건수가 {RULES["event_surge"]["thresholds"]["min_count"]}건 이상')
+    assert f'산업군 {report_common.BURDEN_TOP}이고' in report_common.CRITERIA['financial_burden']
 
 
 def test_every_rule_has_report_order():

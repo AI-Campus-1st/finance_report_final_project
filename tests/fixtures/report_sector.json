@@ -78,6 +78,8 @@
       "tone": "neutral",
       "rule": "event_surge",
       "values": {
+        "rule_name": "사건 집중",
+        "criteria": "최근 1개월 건수가 3건 이상이고, 이전 12개월 월평균의 2배 이상",
         "count": 1,
         "items": [
           {
@@ -105,6 +107,8 @@
       "tone": "negative",
       "rule": "financial_burden",
       "values": {
+        "rule_name": "재무 부담",
+        "criteria": "부채비율이 산업군 상위 25%이고, 최근 6개월에 유상증자·전환사채 공시가 있음. 금융 산업군은 제외",
         "count": 1,
         "items": [
           {
