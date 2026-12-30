@@ -622,9 +622,9 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | `reference_price` | 그날의 KRX 기준가격(원). 시세 CSV의 `TDD_CLSPRC - CMPPREVDD_PRC`로 계산 |
 | `source_change_pct` | 시세 CSV에 적힌 등락률 `FLUC_RT`(%) |
 
-- 기준가격으로 계산한 등락률과 `FLUC_RT`의 차이가 0.01%p 이하일 때만 두 값을 저장. 차이가 더 크거나 원본에 값이 없으면 둘 다 `NULL`
+- 기준가격으로 계산한 등락률과 `FLUC_RT`의 차이가 0.01%p 이하일 때만 두 값을 저장. 차이가 더 크거나 원본에 값이 없으면 새 행은 둘 다 `NULL`, 이미 값이 있는 행은 저장된 값 유지
 - 이미 적재한 기간은 직접 수집한 시세 CSV가 있을 때 `python pipeline/collect/load_raw.py prices --prices-from YYYY-MM-DD`로 다시 적재
-- `restore_state.py`가 DB에서 만든 시세 CSV에는 전일 대비 값이 없어 두 열을 채우지 못함. 이 파일을 적재하면 저장된 값도 `NULL`이 됨 (기술 명세서 14장)
+- `restore_state.py`가 DB에서 만든 시세 CSV에는 전일 대비 값이 없어 두 열을 채우지 못함. 이 파일을 적재해도 이미 저장된 값은 유지
 - 값을 채우면 저장된 종목 리포트도 상세와 챗봇에서 조회할 때 같은 번호로 다시 계산됨 (기술 명세서 5-7)
 
 `event_links`. 급변일 1개와 자료 1건의 연결이 1행

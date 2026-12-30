@@ -119,12 +119,16 @@ def to_amount(value):
         return None
 
 
-def upsert(conn, table, columns, key, rows):
-    """rows(튜플 목록)를 임시 테이블에 COPY 후 기본 키 기준 upsert. 처리 행 수 반환"""
+def upsert(conn, table, columns, key, rows, keep=()):
+    """rows(튜플 목록)를 임시 테이블에 COPY 후 기본 키 기준 upsert. 처리 행 수 반환
+
+    - keep: 새 값이 NULL이면 저장된 값을 유지할 열
+    """
     if not rows:
         return 0
     cols = ', '.join(columns)
-    updates = ', '.join(f'{c} = EXCLUDED.{c}' for c in columns if c not in key) + ', collected_at = now()'
+    updates = ', '.join(f'{c} = coalesce(EXCLUDED.{c}, {table}.{c})' if c in keep else f'{c} = EXCLUDED.{c}'
+                        for c in columns if c not in key) + ', collected_at = now()'
     with conn.cursor() as cur:
         cur.execute(f'CREATE TEMP TABLE IF NOT EXISTS tmp_{table} (LIKE {table} INCLUDING DEFAULTS) ON COMMIT DELETE ROWS')
         with cur.copy(f'COPY tmp_{table} ({cols}) FROM STDIN') as copy:
@@ -139,16 +143,16 @@ def upsert(conn, table, columns, key, rows):
     return count
 
 
-def load_batches(conn, table, columns, key, row_iter):
+def load_batches(conn, table, columns, key, row_iter, keep=()):
     """행 생성기를 BATCH 단위로 나눠 적재"""
     total, rows, start = 0, [], time.time()
     for row in row_iter:
         rows.append(row)
         if len(rows) >= BATCH:
-            total += upsert(conn, table, columns, key, rows)
+            total += upsert(conn, table, columns, key, rows, keep)
             rows = []
             log(f'{table} {total:,}행')
-    total += upsert(conn, table, columns, key, rows)
+    total += upsert(conn, table, columns, key, rows, keep)
     log(f'{table} 완료: {total:,}행 ({time.time() - start:.0f}초)')
 
 
@@ -413,7 +417,9 @@ def load_prices(conn, price_dir=KRX_PRICE_DIR, *, prices_from=None):
     def rows():
         for path in paths:
             yield from price_rows(path)
-    load_batches(conn, 'raw_prices', columns, ['stock_code', 'trade_date', 'source'], rows())
+    # restore_state.py가 DB에서 만든 CSV에는 전일 대비 값이 없음. 마지막 거래일 파일은 매번 다시 적재하므로 저장된 기준가격 유지
+    load_batches(conn, 'raw_prices', columns, ['stock_code', 'trade_date', 'source'], rows(),
+                 keep=('reference_price', 'source_change_pct'))
 
 
 def pykrx_price_rows(path, market):

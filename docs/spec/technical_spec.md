@@ -606,7 +606,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 기능 | 구현한 범위 | 남은 작업 |
 |---|---|---|
-| RPT-06 종목 리포트 | 종가와 등락률, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 5개 |
+| RPT-06 종목 리포트 | 종가와 등락률, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 4개 |
 | RPT-07 관계 보기 | `claims`의 값과 근거로 그린 연결 그림 | - |
 | DAT-06 급변일 연결 | 적재와 화면 표시(5-8) | - |
 | DAT-07 사건 뒤 수익률 | 적재와 화면 표시(5-9) | - |
@@ -650,7 +650,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_event_links.py` | 급변일 판정, 장 마감 전후 공시와 이슈 연결, 다시 실행해도 같은 결과. `EVENT_LINKS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_event_returns.py` | 기준일 선택, 시세가 빠진 기간 제외. 적재와 중앙값 조회는 `EVENT_RETURNS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_web_report.py` | 웹 검색 비교용 리포트의 저장과 이름 가리기, 업계 의견 근거의 제목 |
-| `tests/test_collect_incremental.py` | 공시, 재무제표, 시세의 이어받기. 시세 CSV의 변환, 기준가격과 원천 등락률이 맞지 않거나 없으면 둘 다 저장하지 않음 |
+| `tests/test_collect_incremental.py` | 공시, 재무제표, 시세의 이어받기. 시세 CSV의 변환, 기준가격과 원천 등락률이 맞지 않거나 없으면 둘 다 저장하지 않음. 전일 대비 값이 없는 CSV를 다시 적재해도 저장된 기준가격 유지 |
 | `tests/test_crontab.py`, `tests/test_run_all.py` | 실행 시각, `daily` 뒤 `news` 실행, 중복 실행 방지 |
 | `backend/tests/test_reports.py` | 최신 리포트 선택, 관심 업종 대체 순서 |
 | `backend/tests/test_report_detail.py` | `facts` 제외, 저장된 `rule_name`과 `criteria`, 두 값이 없는 리포트의 `null`, 비로그인 401, 404 |
@@ -679,7 +679,6 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | 종목 리포트에 "적정" 감사의견의 뜻 안내 없음 | `frontend/src/reports/StockProfile.jsx`의 감사의견. 산업군 리포트의 `SectorSections.jsx`에는 "적정은 재무제표가 기준에 맞게 작성됐다는 뜻이에요" 안내가 있음 | 적정 의견을 안전하다는 뜻으로 오해할 수 있음 (기획안 13장) |
 | 종목 리포트의 시가총액 순위와 기준일이 다름 | `stock_profile.py`가 `stock_sectors.market_cap`으로 순위를 정함. 이 값은 KRICS 파일을 받은 날의 시가총액 | 화면에 시가총액 기준일로 표시하는 `stock_sectors.base_date`가 실제 값의 날짜와 다를 수 있음. 순위도 그날 시세로 정한 순서와 다를 수 있음 |
 | 종목 리포트의 기준가격 채우기 | 마이그레이션 `0008`을 적용한 뒤, 시세 CSV를 직접 수집한 컴퓨터에서 `load_raw.py prices --prices-from YYYY-MM-DD` 실행 | 채우기 전에는 기준 거래일 등락률을 직전 종가와 비교하고, 최근 20거래일 등락률을 표시하지 못함. 서버 적용 여부 미확인 |
-| 종목 리포트의 기준가격이 지워질 수 있음 | `load_raw.py`의 `load_prices`가 마지막 거래일 파일을 다시 적재하면서 모든 열을 덮어씀. `restore_state.py`가 DB에서 만든 CSV에는 전일 대비 값이 없음 | DB를 옮기고 `restore_state.py`를 실행한 뒤 첫 적재에서 마지막 거래일의 기준가격이 `NULL`이 됨. 그날이 계산 기간에서 빠질 때까지 최근 20거래일 등락률을 표시하지 못함 |
 | 기존 챗봇 회귀 평가 | 13장의 평가 코드 가져오기 | 챗봇 수정 뒤 일반 질문의 정확도를 측정하지 않음. 리포트를 열지 않은 질문도 `chat-v14`부터 리포트를 먼저 사용하므로 다시 평가 필요 |
 | 쓰지 않는 코드 제거 | 10장 | - |
 | 서버 운영 검증 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) | EC2의 `daily`, `news`, `weekly` 첫 예약 실행 | 리포트가 저장되는 시각 미확인 |

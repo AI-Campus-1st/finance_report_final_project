@@ -2,9 +2,13 @@
 import importlib.util
 import json
 import sys
+from contextlib import nullcontext
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
 
 COLLECT_DIR = Path(__file__).resolve().parents[1] / 'pipeline' / 'collect'
 sys.path.insert(0, str(COLLECT_DIR))
@@ -227,3 +231,39 @@ def test_source_price_basis_rejects_inconsistent_or_missing_values():
         {'CMPPREVDD_PRC': '8500', 'FLUC_RT': '-78.41'}, Decimal('120500'),
     ) == (None, None)
     assert load_raw.source_price_basis({}, Decimal('120500')) == (None, None)
+
+
+class PriceConn:
+    '''load_prices가 실행한 SQL과 복사한 행을 기록하는 가짜 접속'''
+    rowcount = 0
+
+    def __init__(self, last):
+        self.last, self.sql, self.rows = last, [], []
+
+    def cursor(self):
+        return nullcontext(self)
+
+    def execute(self, sql, params=None):
+        self.sql.append(sql)
+
+    def fetchone(self):
+        return (self.last,)
+
+    def copy(self, sql):
+        return nullcontext(SimpleNamespace(write_row=self.rows.append))
+
+    def commit(self):
+        pass
+
+
+def test_reloading_restored_csv_keeps_stored_price_basis(tmp_path):
+    '''DB에서 만든 시세 CSV(전일 대비 값이 빈칸)를 다시 적재해도 저장된 기준가격을 지우지 않음'''
+    pd.DataFrame([{'BAS_DD': '20261215', 'ISU_CD': '005930', 'MKT_NM': 'KOSPI', 'TDD_CLSPRC': '55000'}]).reindex(
+        columns=krx.COLUMNS).to_csv(tmp_path / '20261215.csv', index=False, encoding='utf-8-sig')
+    conn = PriceConn(date(2026, 12, 15))
+    load_raw.load_prices(conn, tmp_path)
+    assert [row[-2:] for row in conn.rows] == [(None, None)]
+    updates = conn.sql[-1].split('DO UPDATE SET ')[1]
+    for column in ('reference_price', 'source_change_pct'):
+        assert f'{column} = coalesce(EXCLUDED.{column}, raw_prices.{column})' in updates
+    assert updates.count('coalesce') == 2 and 'close = EXCLUDED.close' in updates
