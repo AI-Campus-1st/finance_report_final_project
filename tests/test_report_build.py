@@ -75,3 +75,23 @@ def test_market_draft_matches_sample_format(monkeypatch):
     assert {c['rule'] for c in draft['claims']} == {'sector_move', 'stock_move'}
     assert {i['sector_name'] for c in draft['claims'] for i in c['values']['items']} == {CHIP, BANK}
     report_common.check(draft, report_common.default_written(draft))
+
+
+
+def test_financial_burden_keeps_actual_source_inputs_in_saved_finding():
+    source = data(financials=statements('A1', 300, 100, (5, -5)) + statements('A2', 50, 100),
+                  events=[('20261202000001', 'A1', '유상증자', BASE),
+                          ('20261202000002', 'A1', '전환사채', BASE),
+                          ('20261202000003', 'A2', '유상증자', BASE)])
+    source['financials']['currency'] = 'KRW'
+    result = sector_rules.compute(source)
+    [finding] = [f for f in result['sectors'][CHIP]['findings'] if f['rule'] == 'financial_burden']
+    vals = finding['values']
+    assert finding['stock_code'] == 'A1' and vals['debt_ratio'] == 300
+    assert vals['debt_inputs']['equity']['amount'] == '100.0'
+    assert vals['debt_inputs']['liabilities']['amount'] == '300.0'
+    assert vals['debt_inputs']['equity']['currency'] == 'KRW'
+    finance, rights, convertible = finding['evidence']
+    assert finance['rcept_no'] == vals['debt_inputs']['liabilities']['rcept_no']
+    assert {e['stock_code'] for e in finding['evidence']} == {'A1'}
+    assert (rights['rcept_no'], convertible['rcept_no']) == ('20261202000001', '20261202000002')
