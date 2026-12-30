@@ -176,3 +176,20 @@ def test_correction_without_body_keeps_details():
     assert len(events) == 1
     assert events[0]['withdrawn_on'] is None
     assert events[0]['details']['new_shares'] == 1_500_000
+
+
+def test_withdrawal_stays_until_values_are_filled_again():
+    withdrawn = [
+        row('20261126000001', ISSUE, FILLED),
+        row('20261201000001', '[기재정정]' + ISSUE, correction('2026년 11월 26일', BLANK)),
+        row('20261202000001', '[첨부정정]' + ISSUE, None),
+    ]
+    event, = de.build_events(withdrawn)
+    assert (event['withdrawn_on'], event['latest_rcept_no']) == (date(2026, 12, 1), '20261202000001')
+    event, = de.build_events([*withdrawn, row('20261203000001', '[기재정정]' + ISSUE, correction('2026년 11월 26일', FILLED))])
+    assert event['withdrawn_on'] is None
+
+
+def test_first_filing_without_body_has_no_withdrawal():
+    event, = de.build_events([row('20261126000001', ISSUE, None)])
+    assert event['withdrawn_on'] is None and event['details'] == {}
