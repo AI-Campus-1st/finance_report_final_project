@@ -48,6 +48,7 @@
 
 - `backend` 이미지에는 `pipeline/`과 `shared/`가 없음. 재무 계정(`peers.py`)과 증권사 업종명 대응표(`interest.py`)는 양쪽에 같은 값을 두고 `tests/test_sector_rules.py`로 확인
 - 서버의 실행 구성은 `Caddy -> nginx -> FastAPI -> PostgreSQL`. Caddy는 HTTPS 인증서를 발급하고 갱신하며, nginx는 화면 파일을 제공하고 `/api`를 백엔드로 전달
+- nginx는 `/api` 응답을 120초까지 기다림(`frontend/nginx.conf`의 `proxy_read_timeout`). 챗봇은 질문 1개에 LLM을 최대 4회 호출하고 호출마다 30초(`LLM_TIMEOUT_SECONDS`)까지 기다림. 시간을 넘긴 호출은 SDK가 한 번 더 시도하므로 여러 호출이 잇달아 늦으면 120초를 넘을 수 있음
 - 구성도와 기술을 선택한 이유는 [아키텍처](architecture.md), 배포 방법은 [배포](../ops/deploy.md)
 
 | 구분 | 사용 기술 |
@@ -725,7 +726,6 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | 항목 | 제안 | 이유 |
 |---|---|---|
 | `daily` 시작 시각 | 06:00으로 설정. EC2 소요 시간은 약 6분 ([데이터 수집](../ops/data_collection.md) 2장) | 리포트가 `daily` 직후에 생성되므로 `daily`의 소요 시간만큼 리포트가 늦어짐 |
-| nginx 응답 대기 시간 | `frontend/nginx.conf`의 `proxy_read_timeout`을 60초에서 120초로 변경 | LLM 호출 제한 시간이 30초이고 질문 1개에 최대 4회 호출 |
 
 알려진 한계
 
