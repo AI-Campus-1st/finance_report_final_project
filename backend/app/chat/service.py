@@ -3,7 +3,8 @@
 1. 하루 요청 수 초과면 429 RATE_LIMITED
 2. 용어 사전 1단계: 뜻만 묻는 질문이고 단어가 사전에 있으면 LLM 없이 사전 뜻풀이로 답함 (glossary.py)
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
-   - 리포트 근거로 먼저 답하고, 답할 수 없으면 공시 조건 조회, 검색 순서로 진행
+   - 재무 부담, 감사 위험, 실적 전환에 해당하는 회사를 찾는 질문은 저장된 판단으로 답함 (findings.py)
+   - 그 밖에는 리포트 근거로 먼저 답하고, 답할 수 없으면 공시 조건 조회, 검색 순서로 진행
    - 종목 리포트를 열었으면 "이 종목"을 그 회사로 보고, 공시 조건 조회와 검색도 그 회사로 좁힘
    - 리포트를 열지 않았으면 최신 시장 리포트와 질문에 나온 산업군의 최신 리포트를 사용 (default_report)
      산업군이 없는 개념 질문과 특정 회사의 공시·매매 질문은 사전·공시 검색이 더 정확하므로 리포트를 건너뜀
@@ -38,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.chat import glossary, prompts, state
 from app.chat.events import (answer_events, answer_stock_events, asks_recent_stock_disclosures, parse_event_filter,
                              recent_stock_disclosures)
+from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.report import default_chunks, numbers_supported, parse_sectors, report_chunks, sector_names
@@ -154,7 +156,7 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         elif stock_report is None:
             report_context = report.sector_name or '시장'
             system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
-        system += prompts.EVENT_FILTER_RULES
+        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES
     if stock_report is not None:
         stock_name = stock_report.body.get('stock_name') or stock_report.stock_code
         system += prompts.STOCK_REPORT_RULES.format(name=stock_name, code=stock_report.stock_code)
@@ -172,6 +174,16 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
     sectors = parse_sectors(raw_route.get('sectors'), all_sectors)
+    # 리포트 문장에는 대상이 최대 5개만 있으므로 회사를 찾는 질문은 저장된 판단 전체에서 먼저 조회
+    finding = parse_finding_filter(raw_route.get('finding_filter')) if report is not None else None
+    if finding is not None and not route.advice and not route.stock:
+        if finding.sector is None and len(sectors) == 1:
+            finding = replace(finding, sector=sectors[0])
+        # 산업군을 2개 물으면 한 번에 조회할 수 없으므로 전체 산업군으로 답하지 않음
+        result = answer_findings(db, report, finding) if finding.sector or len(sectors) < 2 else None
+        if result is not None:
+            return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+
     # 회사의 공시나 매매를 묻는 질문은 시장 값보다 그 회사 공시가 알맞음
     company_filing = route.stock and (route.advice or '공시' in question)
     if report is not None and default_report and (sectors or route.kind == 'fact') and not company_filing:

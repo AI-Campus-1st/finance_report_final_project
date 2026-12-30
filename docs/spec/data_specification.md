@@ -179,9 +179,9 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 유지: 가공 자료 | `stock_sectors`, `mart_sector_trend`, `mart_analyst_summaries`, `mart_disclosure_labels`, `mart_price_adjust_events`, `glossary` | 6 |
 | 유지: 회원 | `users`, `sessions`, `login_attempts`, `llm_usage`, `user_watchlist`, `user_sector_prefs`, `user_sector_signals`, `user_activity_days` | 8 |
 | 유지: 검색, 운영 | `public_docs`, `pipeline_runs` | 2 |
-| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns` | 5 |
+| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns`, `rule_findings` | 6 |
 | 화면에서 호출하지 않는 API만 조회 | `raw_news`, `news_briefs` | 2 |
-| 적재되지만 서비스에서 조회하지 않음 | `raw_corp_info`, `mart_sector_leaders`, `raw_market_actions`, `mart_price_jumps`, `rule_findings` | 5 |
+| 적재되지만 서비스에서 조회하지 않음 | `raw_corp_info`, `mart_sector_leaders`, `raw_market_actions`, `mart_price_jumps` | 4 |
 | 비어 있음 | `corp_master`, `raw_kind_managed`, `raw_delisting` | 3 |
 
 - 조회하지 않는 표와 비어 있는 표도 삭제하지 않음. 삭제하면 마이그레이션이 필요하고 얻는 이점이 없음
