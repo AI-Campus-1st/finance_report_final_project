@@ -4,6 +4,7 @@
 2. 용어 사전 1단계: 뜻만 묻는 질문이고 단어가 사전에 있으면 LLM 없이 사전 뜻풀이로 답함 (glossary.py)
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
    - 리포트 근거로 먼저 답하고, 답할 수 없으면 공시 조건 조회, 검색 순서로 진행
+   - 종목 리포트를 열었으면 "이 종목"을 그 회사로 보고, 공시 조건 조회와 검색도 그 회사로 좁힘
    - 리포트를 열지 않았으면 최신 시장 리포트와 질문에 나온 산업군의 최신 리포트를 사용 (default_report)
      산업군이 없는 개념 질문과 특정 회사의 공시·매매 질문은 사전·공시 검색이 더 정확하므로 리포트를 건너뜀
 4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 근거로 뽑힌 공시는 그 공시의 머리 청크(결정 요약)를 앞에 함께 넣음. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
@@ -35,9 +36,9 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
-from app.chat.events import (answer_events, asks_recent_stock_disclosures, parse_event_filter,
+from app.chat.events import (answer_events, answer_stock_events, asks_recent_stock_disclosures, parse_event_filter,
                              recent_stock_disclosures)
-from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
+from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.report import default_chunks, numbers_supported, parse_sectors, report_chunks, sector_names
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Chunk, Retriever,
@@ -53,6 +54,8 @@ from app.reports import latest_report
 from app.sectors import add_signals, sectors_of_stocks
 
 ROUTER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 분류 결과가 비어 503이 됨
+# 종목 리포트를 열고 그 종목을 가리키는 말. 분류 LLM이 회사명 대신 그대로 옮기는 경우에도 사용
+THIS_STOCK = re.compile(r'(?<![가-힣])이\s*(?:종목|회사|기업|주식)')
 CITATION = re.compile(r'\s*\[\d+\]')  # 답변 본문의 근거 번호
 GLOSSARY_PUBLISHER = '용어 사전'  # 파이프라인 rag_docs와 같은 값
 ANSWER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 답변이 비어 503이 됨
@@ -144,15 +147,25 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
 
     system = prompts.ROUTER_SYSTEM
     all_sectors = sector_names(report) if report is not None and default_report else []
+    stock_report = report if report is not None and report.kind == 'stock' else None
     if report is not None:
         if default_report:
             system += prompts.DEFAULT_REPORT_RULES + ', '.join(all_sectors)
-        else:
+        elif stock_report is None:
             report_context = report.sector_name or '시장'
             system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
         system += prompts.EVENT_FILTER_RULES
+    if stock_report is not None:
+        stock_name = stock_report.body.get('stock_name') or stock_report.stock_code
+        system += prompts.STOCK_REPORT_RULES.format(name=stock_name, code=stock_report.stock_code)
+        position = (stock_report.body.get('profile') or {}).get('position')
+        if position:
+            system += prompts.STOCK_SECTOR_RULE.format(sector=position['sector'])
     raw_route = llm.complete_json(system, [*context, {'role': 'user', 'content': question}], ROUTER_TOKENS)
     route = parse_route(raw_route, question)
+    about_report_stock = stock_report is not None and _asks_report_stock(route, question, stock_name, stock_report.stock_code)
+    if about_report_stock:
+        route = replace(route, stock=stock_name, stock_code=stock_report.stock_code)
     if route.topic == 'off_topic':
         return ChatResult(prompts.OFF_TOPIC_MESSAGE, 'off_topic')
     if route.topic == 'app_help' and not route.advice:
@@ -179,13 +192,21 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         if filters is not None and filters.sector is None and sectors:
             # 산업군을 sectors에만 적은 경우. 2개면 한 번에 조회할 수 없으므로 전체 건수로 답하지 않고 검색으로 진행
             filters = replace(filters, sector=sectors[0]) if len(sectors) == 1 else None
+        if filters is not None and stock_report is not None and route.stock and filters.sector is None:
+            # 종류를 지정하지 않은 공시 질문은 사건 5종 밖의 공시도 뜻하므로 그 회사의 공시 검색으로 진행
+            if about_report_stock and raw_route['event_filter'].get('event_types'):
+                result = answer_stock_events(db, report, stock_name, filters)
+                return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+            filters = None
         if filters is not None:
             result = answer_events(db, report, filters)
             if result is not None:
                 return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
 
     # 질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)
-    corp_code = next(filter(None, map(retriever.find_corp, filter(None, [route.stock, alias_code(route.stock), route.stock_code]))), None)
+    # 열어 본 종목 리포트의 회사는 이름이 같은 다른 회사가 잡히지 않게 종목코드로 먼저 찾음
+    asked = [route.stock_code, route.stock] if about_report_stock else [route.stock, alias_code(route.stock), route.stock_code]
+    corp_code = next(filter(None, map(retriever.find_corp, filter(None, asked))), None)
     # 보도자료 검색용 이름: 질문에 적힌 이름과 정식 회사명 (보도자료마다 '네이버', 'LG화학'처럼 쓰는 이름이 다름)
     official = retriever.corp_name(corp_code) if corp_code else None
     names = tuple(dict.fromkeys(n for n in (route.stock, official) if n and not is_stock_code(n)))
@@ -264,6 +285,14 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
     if not answer.strip():
         return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
     return ChatResult(f'{prompts.GENERAL_NOTICE}\n{answer.strip()}', 'general')
+
+
+def _asks_report_stock(route: Route, question: str, name: str, code: str) -> bool:
+    '''열어 본 종목 리포트의 회사를 묻는 질문인지. 회사명이 없으면 "이 종목" 같은 말로 판단'''
+    if route.stock is None:
+        return bool(THIS_STOCK.search(question))
+    same_name = re.sub(r'\s', '', route.stock).casefold() == re.sub(r'\s', '', name).casefold()
+    return same_name or code in (route.stock, route.stock_code) or bool(THIS_STOCK.fullmatch(route.stock))
 
 
 def _report_answer(question: str, search_query: str, chunks: list[Chunk], llm: LLMClient,

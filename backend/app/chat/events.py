@@ -134,6 +134,44 @@ EVENTS = text('''
 )
 
 
+STOCK_EVENTS = text('''
+    SELECT e.rcept_no, e.event_date, e.event_type, d.report_nm, count(*) OVER () AS event_count
+    FROM events e
+    JOIN raw_disclosures d ON d.rcept_no = e.rcept_no
+    WHERE e.stock_code = :code AND e.event_date > :start AND e.event_date <= :end
+      AND (e.withdrawn_on IS NULL OR e.withdrawn_on > :end)
+      AND e.event_type IN :event_types
+    ORDER BY e.event_date DESC, e.rcept_no DESC
+    LIMIT 10
+''').bindparams(
+    bindparam('event_types', expanding=True),
+    bindparam('start', type_=Date),
+    bindparam('end', type_=Date),
+)
+
+
+def event_labels(event_types: tuple[str, ...]) -> str:
+    return ', '.join(EVENT_LABELS.get(kind, kind) for kind in event_types)
+
+
+def answer_stock_events(db: Session, report: Report, name: str, filters: EventFilter) -> EventAnswer:
+    '''종목 리포트를 열고 물은 그 종목의 공시. 기간의 끝은 리포트의 시세 기준일'''
+    end = report.base_date
+    start = months_before(end, filters.months)
+    rows = db.execute(STOCK_EVENTS, {
+        'code': report.stock_code, 'start': start, 'end': end, 'event_types': filters.event_types,
+    }).mappings().all()
+    scope = f'{name}의 {start + timedelta(days=1)}~{end} {event_labels(filters.event_types)} 공시는'
+    if not rows:
+        return EventAnswer(f'{scope} 0건이에요.', [], [])
+    total = int(rows[0]['event_count'])
+    lines = [f'{scope} 총 {total}건이에요.' + (f' 최근 순서로 {len(rows)}건만 표시했어요.' if total > len(rows) else '')]
+    lines += [f'- {EVENT_LABELS.get(row["event_type"], row["event_type"])} · {row["event_date"]}' for row in rows]
+    sources = [_disclosure_source(n, row['rcept_no'], row['report_nm'], str(row['event_date']))
+               for n, row in enumerate(rows, start=1)]
+    return EventAnswer('\n'.join(lines), sources, [row['rcept_no'] for row in rows])
+
+
 def answer_events(db: Session, report: Report, filters: EventFilter) -> EventAnswer | None:
     '''현재 업종 대신 리포트 계산에 사용한 업종 분류로 조회'''
     sector = filters.sector or report.sector_name
@@ -159,7 +197,7 @@ def answer_events(db: Session, report: Report, filters: EventFilter) -> EventAns
         'all_sectors': sector is None, 'event_types': filters.event_types,
     }).mappings().all()
 
-    labels = ', '.join(EVENT_LABELS.get(kind, kind) for kind in filters.event_types)
+    labels = event_labels(filters.event_types)
     window = f'{start + timedelta(days=1)}~{end}'
     scope = sector or '전체 산업군'
     if not rows:
