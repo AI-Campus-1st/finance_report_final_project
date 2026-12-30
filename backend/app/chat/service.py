@@ -35,7 +35,8 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
-from app.chat.events import answer_events, parse_event_filter
+from app.chat.events import (answer_events, asks_recent_stock_disclosures, parse_event_filter,
+                             recent_stock_disclosures)
 from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.report import default_chunks, numbers_supported, parse_sectors, report_chunks, sector_names
@@ -131,6 +132,11 @@ def record_chat_signals(db: Session, user_id: int, ref_key: str, source_keys: li
 def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retriever, min_score: float,
             *, db: Session, report: Report | None, report_evidence: list[Chunk],
             default_report: bool = False, user_id: int | None = None) -> ChatResult:
+    if (report is not None and report.kind == 'stock' and report.stock_code
+            and asks_recent_stock_disclosures(question)):
+        result = recent_stock_disclosures(db, report)
+        return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+
     candidates = glossary.definition_candidates(question)
     rows = retriever.find_term(candidates) if candidates else []
     if rows:
