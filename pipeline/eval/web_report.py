@@ -76,7 +76,8 @@ def evidence_source(item):
     if item['type'] == 'price':
         return {'title': f'{item["stock_name"]} 일별 시세', 'publisher': '금융위원회', 'published_at': item['date'], 'url': None}
     if item['type'] == 'analyst_opinion':
-        return {'title': f'{item["stock_name"]} 애널리스트 의견', 'publisher': item['broker'],
+        target = item.get('stock_name') or item['sector_name']  # 업계 의견에는 회사가 없음
+        return {'title': f'{target} 애널리스트 의견', 'publisher': item['broker'],
                 'published_at': item['published_at'], 'url': None}
     raise ValueError(f'모르는 근거 종류: {item["type"]}')
 
