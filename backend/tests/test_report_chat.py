@@ -1,13 +1,14 @@
 '''리포트 문맥을 지정한 챗봇 요청 검증'''
 
 from dataclasses import replace
+from datetime import date
 
 import pytest
 from sqlalchemy import select
 
 from app.chat import prompts, service
 from app.chat.events import EventAnswer
-from app.chat.report import numbers_supported
+from app.chat.report import numbers_supported, report_chunks
 from app.models import LlmUsage, Report
 from tests.test_chat import FakeLLM, FakeRetriever, ROUTE_CONCEPT, ROUTE_FACT, chunk, use  # noqa: F401
 from tests.test_report_detail import seed
@@ -210,6 +211,12 @@ def test_sector_in_question_adds_its_latest_report(client, use, db_session):
     assert ask_default(client, '배터리 산업 요즘 어때?')['answer_type'] == 'report'
     evidence = llm.calls[1][1][0]['content']
     assert evidence.index(f'대상: {SECTOR}') < evidence.index('대상: 시장 전체')
+
+
+def test_stock_report_evidence_names_the_stock():
+    report = Report(report_id=1, kind='stock', headline='가나전자 종목 리포트', report_date=date(2026, 12, 30),
+                    base_date=date(2026, 12, 28), body={'stock_name': '가나전자', 'facts': ['종가 1,000원']})
+    assert report_chunks(report, [])[0].content.startswith('대상: 가나전자\n')
 
 
 def test_sector_without_report_uses_market(client, use, db_session):

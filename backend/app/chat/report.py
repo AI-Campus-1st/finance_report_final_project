@@ -45,8 +45,9 @@ def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
         chunks.append(Chunk(len(chunks) + 1, kind, key, content, title, url, published, publisher, 1.0))
 
     opinions = report.body.get('analyst', [])
-    # 리포트 여러 건을 함께 근거로 쓸 때 어느 산업군의 값인지 구분
-    lines = [f'대상: {report.sector_name or "시장 전체"}', f'시세 기준일 {report.base_date}', *facts]
+    # 리포트 여러 건을 함께 근거로 쓸 때 어느 대상의 값인지 구분
+    target = report.body.get('stock_name') or report.sector_name or '시장 전체'
+    lines = [f'대상: {target}', f'시세 기준일 {report.base_date}', *facts]
     if opinions:
         lines.append(f'제3자 증권사 의견: {json.dumps(opinions, ensure_ascii=False)}')
     add('report', f'report:{report.report_id}', '\n'.join(lines), report.headline, report.report_date)
