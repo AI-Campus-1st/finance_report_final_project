@@ -82,6 +82,8 @@ class RawPrice(Base):
     high: Mapped[float | None] = mapped_column(Numeric(14, 2))
     low: Mapped[float | None] = mapped_column(Numeric(14, 2))
     close: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    reference_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    source_change_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
     volume: Mapped[int | None] = mapped_column(BigInteger)
     trading_value: Mapped[int | None] = mapped_column(BigInteger)
     market_cap: Mapped[int | None] = mapped_column(BigInteger)
