@@ -68,6 +68,15 @@ export function IconClose(props) {
   )
 }
 
+// 삭제 (휴지통)
+export function IconTrash(props) {
+  return (
+    <svg {...base} width={20} height={20} {...props}>
+      <path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5.5M14 11v5.5" />
+    </svg>
+  )
+}
+
 // 이동하거나 여는 줄의 오른쪽 꺾쇠
 export function IconChevron(props) {
   return (
