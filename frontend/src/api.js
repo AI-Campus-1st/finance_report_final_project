@@ -62,6 +62,7 @@ export const api = {
     request('/api/reports/stocks/' + encodeURIComponent(code), { method: 'POST', signal }),
   reportsToday: () => request('/api/reports/today'),
   report: (reportId) => request(`/api/reports/${reportId}`),
+  similarCases: (reportId, signal) => request(`/api/reports/${reportId}/similar-cases`, { signal }),
   // 산업군 화면 (RPT-04·RPT-05)
   sectorsOverview: () => request('/api/sectors/overview'),
   sectorReports: (sectorName) => request(`/api/reports?${new URLSearchParams({ sector_name: sectorName })}`),

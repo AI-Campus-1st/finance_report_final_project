@@ -46,6 +46,7 @@ GROUPS = [
     ('collect_press_krx',),
     ('collect_rates', 'load_rates'),
     ('collect_disclosures', 'load_disclosures', 'extract_disclosure_body', 'extract_events', 'label_disclosures'),
+    ('calculate_event_returns',),
     ('collect_analyst', 'load_analyst'),
 ]
 FRESHNESS = {
