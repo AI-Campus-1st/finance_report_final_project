@@ -136,3 +136,53 @@ def test_invalid_filter_and_advice_preserve_existing_behavior(client, use, db_se
     llm.route = {**llm.route, 'event_filter': filter_kwargs}
     use(llm, FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     assert ask_report(client, rid, question).json()['answer_type'] == expected
+
+
+
+@pytest.mark.parametrize(('question', 'has_filings'), [
+    ('이 종목의 최근 공시', True),
+    ('이 회사 최신 공시 보여 줘?', True),
+    ('최근 공시 알려 줘', False),
+])
+def test_stock_report_recent_disclosures(client, use, db_session, question, has_filings):
+    with db_session() as db:
+        report = Report(kind='stock', stock_code='005930', report_date=BASE, base_date=BASE,
+                        headline='삼성전자 리포트', summary=[], body={'stock_name': '삼성전자'},
+                        status='data_only', rule_version='test')
+        db.add(report)
+        db.execute(text('''CREATE TABLE raw_disclosures (
+            rcept_no text PRIMARY KEY, stock_code text, rcept_dt date, report_nm text
+        )'''))
+        filings = [
+            ('20261229000009', '000660', '2026-12-29', '다른 종목 공시'),
+            ('20261230000001', '005930', '2026-12-30', '기준일 이후 공시'),
+            ('20261129000001', '005930', '2026-11-29', '조회 기간 이전 공시'),
+        ]
+        if has_filings:
+            filings += [
+                ('20261229000001', '005930', '2026-12-29', '자기주식처분결정'),
+                ('20261201000001', '005930', '2026-12-01', '분기보고서'),
+            ]
+        db.execute(text('INSERT INTO raw_disclosures VALUES (:receipt, :stock, :day, :title)'), [
+            {'receipt': receipt, 'stock': stock, 'day': day, 'title': title}
+            for receipt, stock, day, title in filings
+        ])
+        db.commit()
+        rid = report.report_id
+
+    llm, search = use(ReportLLM({}), FakeRetriever([]))
+    response = ask_report(client, rid, question)
+    assert response.status_code == 200
+    data = response.json()
+    assert data['answer_type'] == 'events'
+    assert '삼성전자' in data['answer'] and '2026-11-30~2026-12-29' in data['answer']
+    assert '다른 종목' not in data['answer'] and '기준일 이후' not in data['answer']
+    if has_filings:
+        assert '총 2건' in data['answer']
+        assert [source['title'] for source in data['sources']] == ['자기주식처분결정', '분기보고서']
+        assert [source['url'].rsplit('=', 1)[-1] for source in data['sources']] == [
+            '20261229000001', '20261201000001',
+        ]
+    else:
+        assert '0건' in data['answer'] and data['sources'] == []
+    assert llm.calls == [] and search.searched == []

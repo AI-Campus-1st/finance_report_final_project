@@ -1,5 +1,6 @@
 '''리포트 기준으로 공시 사건을 조회하고 답변 작성'''
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -26,6 +27,57 @@ class EventAnswer:
     text: str
     sources: list[dict]
     keys: list[str]
+
+
+_RECENT_FILINGS_QUESTION = re.compile(
+    r'(?:(?:이|해당)(?:종목|회사)(?:의)?)?(?:최근|최신)공시(?:를|가|는|은)?'
+    r'(?:알려(?:줘|주세요)?|보여(?:줘|주세요)?|뭐야|뭐예요|뭐가있어|있어|있나요|목록)?[?.!]*'
+)
+_RECENT_FILINGS = text('''
+    SELECT rcept_no, rcept_dt, report_nm, count(*) OVER () AS total
+    FROM raw_disclosures
+    WHERE stock_code = :stock_code AND rcept_dt > :start AND rcept_dt <= :end
+    ORDER BY rcept_dt DESC, rcept_no DESC
+    LIMIT 10
+''').bindparams(bindparam('start', type_=Date), bindparam('end', type_=Date))
+
+
+def asks_recent_stock_disclosures(question: str) -> bool:
+    return _RECENT_FILINGS_QUESTION.fullmatch(''.join(question.split())) is not None
+
+
+def _disclosure_source(number: int, receipt: str, title: str, filed: str) -> dict:
+    return {
+        'n': number, 'source_type': 'disclosure', 'label': '공시', 'title': title,
+        'publisher': 'DART', 'published_at': filed,
+        'url': f'https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt}',
+    }
+
+
+def recent_stock_disclosures(db: Session, report: Report) -> EventAnswer:
+    '''리포트의 종목코드와 기준 거래일로 최근 1개월 공시 조회'''
+    end = report.base_date
+    start = months_before(end, 1)
+    rows = db.execute(_RECENT_FILINGS, {
+        'stock_code': report.stock_code, 'start': start, 'end': end,
+    }).mappings().all()
+
+    name = report.body.get('stock_name') or report.stock_code
+    window = f'{start + timedelta(days=1)}~{end}'
+    if not rows:
+        return EventAnswer(f'{name}의 최근 1개월({window})에 수집된 공시는 0건이에요.', [], [])
+
+    total = rows[0]['total']
+    lines = [f'{name}의 최근 1개월({window})에 수집된 공시는 총 {total}건이에요.']
+    if total > len(rows):
+        lines.append(f'최신 공시 {len(rows)}건을 표시했어요.')
+    sources, keys = [], []
+    for n, row in enumerate(rows, start=1):
+        receipt, title, filed = row['rcept_no'], row['report_nm'], str(row['rcept_dt'])
+        lines.append(f'- {filed} · {title}')
+        sources.append(_disclosure_source(n, receipt, title, filed))
+        keys.append(receipt)
+    return EventAnswer('\n'.join(lines), sources, keys)
 
 
 def parse_event_filter(raw) -> EventFilter | None:
@@ -123,9 +175,5 @@ def answer_events(db: Session, report: Report, filters: EventFilter) -> EventAns
         label = EVENT_LABELS.get(row['event_type'], row['event_type'])
         lines.append(f'- {row["stock_name"]} · {label} · {filed}')
         keys.append(receipt)
-        sources.append({
-            'n': n, 'source_type': 'disclosure', 'label': '공시', 'title': row['report_nm'],
-            'publisher': 'DART', 'published_at': filed,
-            'url': f'https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt}',
-        })
+        sources.append(_disclosure_source(n, receipt, row['report_nm'], filed))
     return EventAnswer('\n'.join(lines), sources, keys)
