@@ -325,8 +325,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 
 시세
 
-- 수정주가가 아님. 가격제한폭을 넘고 주식 수도 바뀐 날(분할·병합)은 종가 대신 시가총액 변화율 사용
-- 보정 뒤에도 가격제한폭을 넘은 날이 있는 종목은 기간 수익률에서 제외. 가격제한폭 안의 권리락은 하락으로 계산됨
+- 수집한 종가는 KRX 원 종가. `reference_price`, `source_change_pct`를 함께 검증해 적재한 거래일은 산업군 기간 수익률에 활용 (기술 명세서 5-2)
+- 원천 기준가격이 없는 거래일은 기존 시가총액 보정 범위 밖의 권리락이 하락으로 계산될 수 있음
 - 6개월 수익률에는 시세 121거래일이 필요
 - 종목 리포트의 등락률은 최근 21거래일의 `close`, `reference_price`, `source_change_pct`로 계산하고 거래량이 0인 날은 제외 (12장). 차트는 `base_date`까지 60일의 종가(`source = 'krx'`)이며 분할·병합을 보정하지 않음
 - 시가총액 순위는 `raw_prices.market_cap` 사용. 종목 리포트의 업종 안 순위도 `base_date`의 `source = 'krx'` 값으로 계산. `stock_sectors.market_cap`은 KRICS 파일을 받은 날의 값이라 리포트에서 사용하지 않음

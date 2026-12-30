@@ -17,10 +17,10 @@
   - 실적 전환: 사업보고서의 영업이익이 전년과 부호가 바뀜
 - 하루 수익률: KRX 종가의 전 거래일 대비 변화율
   - 하루 규칙은 거래정지 종목과 가격제한폭(30%)을 넘은 종목 제외
-  - 기간 수익률은 가격제한폭을 넘고 주식 수도 바뀐 날(분할·병합)에 종가 대신 시가총액 변화율 사용
+  - 기간 수익률은 검증해 적재한 KRX 기준가격이 있으면 종가/기준가격 사용. 없으면 기존 분할·병합 보정 적용
     - 새 주식이 상장된 날은 종가가 제한폭 안에서 움직이므로 종가 변화율 그대로 사용
   - 보정한 뒤에도 하루라도 가격제한폭을 넘은 종목은 기간 수익률에서 제외 (무상증자 권리락은 새 주식이 나중에 상장되어 급락으로 잡힘)
-  - 한계: 가격제한폭 안의 권리락은 하락으로 잡힘. 없애려면 KRX 일별 시세의 등락률(기준가격 대비)을 raw_prices에 추가 필요
+  - 한계: 기준가격을 적재하지 않은 과거 거래일은 가격제한폭 안의 권리락이 하락으로 잡힐 수 있음
 - 재무·감사는 기준일까지 제출된 최근 사업연도 사업보고서만 사용
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_rules.py [--base-date 2026-12-02]`
   - 결과: `data/processed/sector_rules.json` (git 미포함)
@@ -39,7 +39,7 @@ sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'pro
 from sector_trend import WINDOWS  # noqa: E402
 
 OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
-RULE_VERSION = 'sector-rules-v2'  # v2: 사건과 의견을 공시 기준일까지 집계
+RULE_VERSION = 'sector-rules-v3'  # 기간 수익률에 검증한 KRX 기준가격 반영
 ONTOLOGY = json.loads((ROOT / 'shared' / 'ontology.json').read_text(encoding='utf-8'))  # 개체, 관계, 규칙의 정의
 RULES = {key: rule['name'] for key, rule in ONTOLOGY['rules'].items()}
 
@@ -116,7 +116,8 @@ def load(conn, base_date=None, filing_date=None):
                 SELECT coalesce(max(base_date) FILTER (WHERE base_date <= %s), min(base_date)) FROM stock_sectors)''', base_date),
         'prices': frame('''
             SELECT stock_code, trade_date, close::float8 AS close, volume, market_cap::float8 AS market_cap,
-                   listed_shares::float8 AS listed_shares
+                   listed_shares::float8 AS listed_shares, reference_price::float8 AS reference_price,
+                   source_change_pct::float8 AS source_change_pct
             FROM raw_prices WHERE source = 'krx' AND trade_date BETWEEN %s::date - 220 AND %s''', base_date, base_date),
         'index': frame('''
             SELECT indicator_code, obs_date, value::float8 AS value FROM raw_indicators
@@ -158,6 +159,19 @@ def daily_returns(prices):
     by_cap = (1 + by_price) * share_change - 1
     split = ((share_change - 1).abs() >= SHARES_CHANGE_MIN) & (by_price.abs() * 100 > PRICE_LIMIT)
     return by_price * 100, by_price.mask(split, by_cap) * 100
+
+
+def reference_period_moves(returns, prices):
+    '''검증된 원천 기준가격이 있는 거래일만 기간 수익률에 사용'''
+    if not {'reference_price', 'source_change_pct'} <= set(prices):
+        return returns
+    valid = prices['reference_price'].gt(0) & prices['source_change_pct'].notna() & prices['volume'].gt(0) & prices['close'].gt(0)
+    if not valid.any():
+        return returns
+    source = prices.loc[valid, ['trade_date', 'stock_code', 'close', 'reference_price']].copy()
+    source['change'] = (source['close'] / source['reference_price'] - 1) * 100
+    official = source.pivot(index='trade_date', columns='stock_code', values='change')
+    return official.reindex_like(returns).combine_first(returns)
 
 
 def period_return(returns, prices, days):
@@ -245,7 +259,8 @@ def compute(data):
             add('stock_move', sector, {'change': number(move), 'sector_median': number(sector_day[sector])},
                 [price_evidence, *(disclosure(r.rcept_no, r.report_nm) for r in filed.itertuples())], code)
 
-    # 기간 수익률
+    # 기간 수익률. 당일 급변 규칙에 쓰는 daily는 유지
+    returns = reference_period_moves(returns, prices)
     periods = {label: period_return(returns, prices, days) for label, days in WINDOWS.items()}
     market = {'median_1d': number(market_day),
               **{f'return_{k}': number(weighted(f)) for k, f in periods.items()}}

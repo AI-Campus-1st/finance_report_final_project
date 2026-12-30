@@ -142,7 +142,9 @@
 
 ### 5-2. 산업군 값과 규칙 (GEN-01, GEN-02)
 
-`pipeline/process/sector_rules.py`. 규칙 버전 `sector-rules-v2`
+`pipeline/process/sector_rules.py`. 규칙 버전 `sector-rules-v3`
+
+- 시장·산업군 기간 수익률은 검증된 KRX 기준가격 대비 등락률을 거래일별로 연결. 기준가격이 없는 거래일은 기존 보정 규칙 적용
 
 | 위치 | 내용 |
 |---|---|
