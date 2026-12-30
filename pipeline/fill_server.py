@@ -45,7 +45,8 @@ GROUPS = [
     ('collect_press_crawl',),
     ('collect_press_krx',),
     ('collect_rates', 'load_rates'),
-    ('collect_disclosures', 'load_disclosures', 'extract_disclosure_body', 'extract_events', 'label_disclosures'),
+    ('collect_disclosures', 'load_disclosures', 'refresh_corrected_reports', 'extract_disclosure_body', 'extract_events',
+     'label_disclosures'),
     ('calculate_event_returns',),
     ('collect_analyst', 'load_analyst'),
 ]

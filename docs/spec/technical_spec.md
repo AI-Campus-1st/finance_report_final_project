@@ -117,7 +117,7 @@
 
 | 주기 | 시각 (한국) | 단계 |
 |---|---|---|
-| `daily` | 매일 06:00 | 시세 → 지수 → 업종 → 보도자료 → 금리 → 공시 → 공시 본문 → 사건 → 사건 뒤 수익률 → 공시 유형 판정 → 의견 → 업계 의견 요약 → 임베딩. 모두 21단계 |
+| `daily` | 매일 06:00 | 시세 → 지수 → 업종 → 보도자료 → 금리 → 공시 → 정정된 사업보고서 → 공시 본문 → 사건 → 사건 뒤 수익률 → 공시 유형 판정 → 의견 → 업계 의견 요약 → 임베딩. 모두 21단계 |
 | `news` | `daily`가 끝난 직후 | 리포트 생성 `build_reports` → 급변일 연결 `link_price_events` |
 | `weekly` | 일요일 00:30 | 고유번호, 기업 정보, 재무, 감사의견 |
 | `local` | 수동 | KIND 관리종목과 지정 사유를 확인할 감사의견. EC2에서 KIND 접속이 막혀 팀원 PC에서 실행 |
@@ -661,6 +661,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_event_links.py` | 급변일 판정, 장 마감 전후 공시와 이슈 연결, 다시 실행해도 같은 결과. `EVENT_LINKS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_event_returns.py` | 기준일 선택, 시세가 빠진 기간 제외. 적재와 중앙값 조회는 `EVENT_RETURNS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_web_report.py` | 웹 검색 비교용 리포트의 저장과 이름 가리기, 업계 의견 근거의 제목 |
+| `tests/test_dart_corrected.py` | 정정된 사업보고서의 대상 선택, 보고서 단위 교체, 오래된 파일을 다시 적재해도 정정된 값 유지, 한 사업연도에 사업보고서가 2개인 회사. DB를 쓰는 3개는 `DART_CORRECTED_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_collect_incremental.py` | 공시, 재무제표, 시세의 이어받기. 시세 CSV의 변환, 기준가격과 원천 등락률이 맞지 않거나 없으면 둘 다 저장하지 않음. 전일 대비 값이 없는 CSV를 다시 적재해도 저장된 기준가격 유지 |
 | `tests/test_crontab.py`, `tests/test_run_all.py` | 실행 시각, `daily` 뒤 `news` 실행, 중복 실행 방지 |
 | `backend/tests/test_reports.py` | 최신 리포트 선택, 관심 업종 대체 순서 |

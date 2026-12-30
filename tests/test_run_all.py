@@ -68,6 +68,11 @@ def test_daily_prepares_chatbot_sources_before_embedding():
     assert order.index('collect_press_krx') < order.index('embed_documents')
 
 
+def test_corrected_reports_are_refreshed_after_disclosures_are_loaded():
+    order = [name for name, _ in run_all.STEPS['daily']]
+    assert order.index('load_disclosures') < order.index('refresh_corrected_reports')
+
+
 def test_only_rejects_step_from_other_schedule():
     with pytest.raises(SystemExit):
         run_all.main(['--schedule', 'daily', '--only', 'collect_kind'])
