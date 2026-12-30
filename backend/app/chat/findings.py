@@ -12,8 +12,8 @@ from datetime import date
 from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.orm import Session
 
-from app.chat.events import EventAnswer, disclosure_source
-from app.models import Report, RuleFinding, StockSector
+from app.chat.events import EventAnswer, disclosure_source, match_sector
+from app.models import Report, RuleFinding
 
 WHOLE = '전체'
 # 조건 이름: (규칙, 계산 값의 조건). 값의 조건이 없으면 규칙에 해당하는 회사 전체
@@ -51,18 +51,6 @@ def parse_finding_filter(raw) -> FindingFilter | None:
     if any(not isinstance(name, str) or name.strip() not in CONDITIONS for name in names):
         return None
     return FindingFilter((sector or '').strip() or None, tuple(dict.fromkeys(name.strip() for name in names)))
-
-
-def match_sector(db: Session, base_date: date, asked: str) -> str | None:
-    '''기준일의 산업군 이름. 줄여 쓴 이름('반도체')은 하나로 정해질 때만 인정'''
-    day = db.scalar(select(func.max(StockSector.base_date)).where(StockSector.base_date <= base_date)) \
-        or db.scalar(select(func.min(StockSector.base_date)))
-    names = db.scalars(select(StockSector.sector_name).where(StockSector.base_date == day).distinct()).all()
-    if asked in names:
-        return asked
-    short = asked.removesuffix('산업군').removesuffix('산업').removesuffix('업종').strip()
-    found = [name for name in names if short and short in name]
-    return found[0] if len(found) == 1 else None
 
 
 def snapshot_filing_date(db: Session, report: Report) -> date | None:

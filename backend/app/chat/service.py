@@ -305,8 +305,8 @@ def _event_answer(db: Session, report: Report, raw, sectors: list[str], route: R
                   about_report_stock: bool) -> ChatResult | None:
     '''분류가 적은 공시 조건으로 조회. 조건이 없거나 표현할 수 없으면 None'''
     filters = parse_event_filter(raw)
-    if filters is not None and filters.sector is None and sectors:
-        # 산업군을 sectors에만 적은 경우. 2개면 한 번에 조회할 수 없으므로 전체 건수로 답하지 않고 검색으로 진행
+    if filters is not None and sectors and filters.sector not in sectors:
+        # 산업군을 sectors에만 적었거나 줄여 쓴 경우 sectors의 정식 이름 사용. 2개면 한 번에 조회할 수 없으므로 전체 건수로 답하지 않고 검색으로 진행
         filters = replace(filters, sector=sectors[0]) if len(sectors) == 1 else None
     if filters is None:
         return None
