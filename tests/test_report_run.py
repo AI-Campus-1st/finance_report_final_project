@@ -21,7 +21,7 @@ TARGETS = (None, *SECTORS)
 
 @pytest.fixture
 def batch(monkeypatch):
-    queries, args, saved, rolled_back = [], [], [], []
+    queries, args, saved, rolled_back, findings = [], [], [], [], []
     existing = []
 
     def execute(sql, params):
@@ -63,11 +63,13 @@ def batch(monkeypatch):
     monkeypatch.setattr(report, 'check_events', lambda conn: None)
     monkeypatch.setattr(report.sector_rules, 'load', load)
     monkeypatch.setattr(report.sector_rules, 'compute', lambda _: {'sectors': {}})
+    monkeypatch.setattr(report.sector_rules, 'save_findings', lambda conn, result, day: findings.append((day, len(saved))) or 1)
     monkeypatch.setattr(report.report_market, 'filing_date', filing)
     monkeypatch.setattr(report.report_market, 'build', draft)
     monkeypatch.setattr(report.report_sector, 'build', draft)
     monkeypatch.setattr(report, 'save', save)
-    return SimpleNamespace(queries=queries, args=args, saved=saved, existing=existing, rolled_back=rolled_back)
+    return SimpleNamespace(queries=queries, args=args, saved=saved, existing=existing, rolled_back=rolled_back,
+                           findings=findings)
 
 
 def test_latest_trading_day_and_targets(batch):
@@ -131,6 +133,24 @@ def test_past_report_keeps_its_date_and_omits_web(batch):
     assert {row[0] for row in batch.saved} == {earlier}
     assert all(not row[3] for row in batch.saved)
     assert all(row[2]['status'] == 'generated' for row in batch.saved)
+
+
+def test_findings_are_saved_once_before_reports(batch):
+    report.run(data_only=True)
+    assert batch.findings == [(FILING, 0)]
+    batch.existing.extend((sector,) for sector in TARGETS)
+    report.run(data_only=True)  # 만들 리포트가 없으면 판단도 그대로
+    assert len(batch.findings) == 1
+
+
+def test_findings_failure_keeps_reports_and_is_reported(batch, monkeypatch):
+    def fail(*_):
+        raise RuntimeError('relation does not exist')
+
+    monkeypatch.setattr(report.sector_rules, 'save_findings', fail)
+    with pytest.raises(RuntimeError, match='판단 저장'):
+        report.run(data_only=True)
+    assert len(batch.saved) == len(TARGETS) and batch.rolled_back == [1]
 
 
 @pytest.mark.parametrize('kwargs', [

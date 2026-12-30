@@ -13,7 +13,7 @@
 | 구분 | 추가 | 재사용 |
 |---|---|---|
 | 서버, 컨테이너 | EC2용 `docker-compose.prod.yml`의 `caddy` (HTTPS 인증서) | 기존 `docker-compose.yml`의 4개 서비스 |
-| DB 표, 열 | 표 5개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
+| DB 표, 열 | 표 6개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
 | 외부 패키지 | 없음 | `openai`, `pandas`, `recharts`, `react-router-dom` |
 | 환경 변수 | EC2용 `SITE_ADDRESS`, `COMPOSE_FILE` | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
 | 실행 주기 | 없음 | `news` 주기가 리포트 생성과 급변일 연결을 맡고, `daily`에 이어서 실행 |
@@ -126,7 +126,7 @@
 - `daily`에서 실패한 단계가 있어도 `news` 실행. 다른 `daily`가 실행 중이라 건너뛴 경우(종료 코드 2)에는 실행하지 않음
 - 단계마다 시작·종료 시각과 오류를 `pipeline_runs`에 기록. `--only`로 지정한 단계만 다시 실행 가능
 - 주기 이름 `news`는 `pipeline_runs.schedule`의 허용 값이라 이름을 바꾸면 마이그레이션이 필요
-- 생성 순서: 시장 1건, 기준일 산업군 전체. `sector_rules.load`와 `compute`는 최대 한 번 실행
+- 생성 순서: 판단 전체 저장(`rule_findings`), 시장 1건, 기준일 산업군 전체. `sector_rules.load`와 `compute`는 최대 한 번 실행하고, 판단과 리포트가 같은 계산 결과를 사용. 만들 리포트가 없으면 판단도 저장하지 않음
 - `report.py`의 날짜 지정 (평가용)
   - 지난 `--report-date`에는 `--base-date`가 필요하고, `--base-date`만 지정할 수 없음. `--base-date`는 `--report-date`보다 앞서야 함
   - 지난 날짜이거나 `--base-date`를 지정하면 이슈를 수집하지 않음
@@ -135,6 +135,7 @@
 |---|---|
 | 같은 `base_date`의 `generated` 리포트가 있음 | 건너뜀. `--force`면 다시 생성 |
 | 같은 날 다시 생성 | 같은 `report_id`의 내용을 교체 (`uq_reports_day`) |
+| 판단 저장 실패 | 리포트는 계속 생성. 단계는 실패로 기록 |
 | LLM 오류 또는 검사 2회 실패 | 기본 문장으로 저장(`data_only`)하고 다음 리포트 진행. 단계는 실패로 기록 |
 | 이슈 수집 실패 | 이슈를 빈 목록으로 두고 계속 진행. 로그에 기록 |
 | 마지막 공시 적재 뒤 사건 추출이 끝나지 않음 | 추출하지 못한 사건을 0건으로 저장하지 않도록 리포트를 생성하지 않고 중단. 단계는 실패로 기록. `extract_events`를 실행한 뒤 다시 생성 |
@@ -288,6 +289,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|---|
 | 리포트 | `reports`, `report_claims` | 배치가 저장, 백엔드가 조회. 종목 리포트는 백엔드가 저장 |
 | 사건 | `events` | 배치가 저장, 백엔드가 조회(CHT-05, RPT-06) |
+| 판단 | `rule_findings` | 배치가 저장. 백엔드는 아직 조회하지 않음 |
 | 급변일 연결, 사건 뒤 수익률 | `event_links`, `event_returns` | 배치가 저장, 백엔드가 조회(RPT-06) |
 | 산업군 구성 | `stock_sectors` | 배치가 저장, 양쪽에서 조회 |
 | 회원 | `users`, `sessions`, `login_attempts`, `user_sector_prefs`, `user_sector_signals`, `user_watchlist`, `user_activity_days`, `llm_usage` | 백엔드 |
@@ -655,7 +657,8 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_report_build.py` | `body`와 `values`의 항목이 예시 자료와 같은 형식, 새 사건의 순서 |
 | `tests/test_report_common.py` | 문장 검사, 기본 문장, 문장에 맞는 근거 선택, `facts`, `values`의 `rule_name`과 `criteria`. 기준 문장을 LLM에 보내지 않음 |
 | `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률 제외. 2회 실패하면 빈 목록 |
-| `tests/test_report_run.py` | 날짜 인자, 건너뛰기, 사건 추출 확인, 일부 실패 시 계속 진행 |
+| `tests/test_report_run.py` | 날짜 인자, 건너뛰기, 사건 추출 확인, 판단 저장 순서, 일부 실패 시 계속 진행 |
+| `tests/test_rule_findings.py` | 판단의 모든 대상과 근거 저장, 같은 기준일 교체, 저장 실패 시 이전 판단 유지. `RULE_FINDINGS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_ontology.py` | 온톨로지의 표, 키, 관계, 사건 종류가 DB 구조와 일치. 모든 규칙의 `criteria`가 `thresholds`의 항목을 빠짐없이 사용 |
 | `tests/test_disclosure_events.py` | 사건 종류, 세부 값, 정정 공시 연결, 철회. 철회 뒤 본문 없는 정정 공시가 와도 철회일 유지 |
 | `tests/test_event_links.py` | 급변일 판정, 장 마감 전후 공시와 이슈 연결, 다시 실행해도 같은 결과. `EVENT_LINKS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
