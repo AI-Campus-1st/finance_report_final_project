@@ -18,6 +18,7 @@ EVIDENCE = [
     {'type': 'disclosure', 'title': '사업보고서', 'rcept_no': '20260318001574', 'stock_code': '1', 'stock_name': '가나건설'},
     {'type': 'price', 'date': '2026-12-28', 'previous_date': '2026-12-24', 'stock_code': '1', 'stock_name': '가나건설'},
     {'type': 'analyst_opinion', 'broker': '다라증권', 'post_id': '1', 'stock_code': '1', 'stock_name': '가나건설', 'published_at': '2026-12-23'},
+    {'type': 'analyst_opinion', 'broker': '마바증권', 'post_id': '2', 'sector_name': '자본재', 'published_at': '2026-12-24'},  # 업계 의견
 ]
 
 
@@ -101,6 +102,7 @@ def test_sheets_hide_names(run, tmp_path):
         assert not re.search(r'ours|web|웹 검색|model-a|https?://|searched', page)
         assert '웹 문장 &lt;b&gt;<' in page  # 링크 표시를 지우고 태그로 해석되지 않게 함
         assert '가나건설 사업보고서, 금융감독원 전자공시, 2026-03-18' in page
+        assert '자본재 애널리스트 의견, 마바증권, 2026-12-24' in page
     assert pages['P1'].index('비밀 우리 제목') < pages['P1'].index('웹 제목') and pages['P2'].index('웹 제목') < pages['P2'].index('비밀 우리 제목')
 
 
