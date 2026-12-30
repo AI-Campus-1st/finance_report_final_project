@@ -245,6 +245,30 @@ def test_market_evidence_names_strongest_and_weakest_of_the_day():
     assert '하루 중앙값이 가장 낮은 산업군: 가, 라 -1.98%' in lines
 
 
+def test_sector_return_names_the_sector():
+    '''회사의 수익률로 읽지 않게 산업군 이름을 붙이고, 회사가 적힌 문장은 그대로 둠'''
+    facts = ['최근 3개월 수익률 -34.62%, 시장 대비 -10.64%p', '가나전자 바이 의견, 최근 1개월 수익률 -2.90%, 시장 +4.05%']
+    report = Report(report_id=1, kind='sector', sector_name=SECTOR, headline='리포트', report_date=date(2026, 12, 30),
+                    base_date=date(2026, 12, 28), body={'facts': facts})
+    lines = report_chunks(report, [])[0].content.split('\n')
+    assert f'{SECTOR} 산업군의 {facts[0]}' in lines and facts[1] in lines
+    assert facts[0] not in lines
+
+
+def test_rate_evidence_shows_previous_and_current_value():
+    rates = [{'name': '국고채 3년', 'value': 3.47, 'change': 0.014, 'date': '2026-12-28'},
+             {'name': '국고채 10년', 'value': 3.627, 'change': -0.015, 'date': '2026-12-28'}]
+    facts = ['국고채 3년 금리 3.470%, 직전 발표일 대비 +0.014%p', '국고채 10년 금리 3.627%, 직전 발표일 대비 -0.015%p']
+    report = Report(report_id=1, kind='market', headline='리포트', report_date=date(2026, 12, 30),
+                    base_date=date(2026, 12, 28), body={'facts': facts, 'market': {'rates': rates}})
+    chunks = report_chunks(report, [])
+    lines = chunks[0].content.split('\n')
+    assert '국고채 3년 금리: 직전 발표일 3.456% → 2026-12-28 3.470% (+0.014%p)' in lines
+    assert '국고채 10년 금리: 직전 발표일 3.642% → 2026-12-28 3.627% (-0.015%p)' in lines
+    assert numbers_supported('3년은 3.456%에서 3.470%로 0.014%p 올랐고, 10년은 3.642%에서 3.627%로 0.015%p 내렸어요', chunks)
+    assert not numbers_supported('10년은 3.627%로 0.015%p 올랐어요', chunks)
+
+
 def test_sector_without_report_uses_market(client, use, db_session):
     with_facts(db_session)
     llm, _ = use_default(use, {'sectors': [SECTOR]})

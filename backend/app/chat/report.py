@@ -20,6 +20,7 @@ LIST_NAMES = {
     'opinion_gap': '증권사 의견과 흐름이 다른 대상', 'financial_burden': '부채비율이 높고 자금 조달 공시를 낸 회사',
     'earnings_turn': '영업이익이 흑자나 적자로 바뀐 회사', 'audit_risk': '감사보고서에 주의할 내용이 있는 회사',
 }
+PERIOD_RETURN = re.compile(r'최근 \d+개월 수익률 ')
 MAX_SECTORS = 2  # 리포트를 열지 않은 질문에 함께 쓰는 산업군 리포트 수
 RECEIPT = re.compile(r'[0-9]{14}')
 DATE = re.compile(r'(?<!\d)(\d{4})(?:-|년\s*)(\d{1,2})(?:-|월\s*)(\d{1,2})(?:일)?(?!\d)')
@@ -62,6 +63,25 @@ def day_extremes(sectors: list[dict]) -> list[str]:
             for label, value in (('높은', max(medians.values())), ('낮은', min(medians.values())))]
 
 
+def evidence_facts(report: Report, target: str) -> list[str]:
+    '''리포트에 저장된 사실 중 다른 뜻으로 읽힐 수 있는 문장을 고쳐 씀
+
+    - 산업군 수익률: 회사의 수익률로 읽지 않게 산업군 이름을 붙임
+    - 금리: 변화 폭만 답하지 않게 직전 값과 현재 값을 함께 표시
+    '''
+    rates = (report.body.get('market') or {}).get('rates') or []
+    lines = []
+    for fact in report.body['facts']:
+        rate = next((r for r in rates if fact.startswith(f'{r["name"]} 금리 ') and r.get('change') is not None), None)
+        if rate:
+            value, change = Decimal(str(rate['value'])), Decimal(str(rate['change']))
+            fact = f'{rate["name"]} 금리: 직전 발표일 {value - change:.3f}% → {rate["date"]} {value:.3f}% ({change:+.3f}%p)'
+        elif report.kind == 'sector' and PERIOD_RETURN.match(fact):
+            fact = f'{target} 산업군의 {fact}'
+        lines.append(fact)
+    return lines
+
+
 def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
     '''답변에 쓸 사실과 원문. 사실을 저장하지 않은 리포트는 기존 검색으로 연결'''
     facts = report.body.get('facts')
@@ -75,7 +95,7 @@ def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
     opinions = report.body.get('analyst', [])
     # 리포트 여러 건을 함께 근거로 쓸 때 어느 대상의 값인지 구분
     target = report.body.get('stock_name') or report.sector_name or '시장 전체'
-    lines = [f'대상: {target}', f'시세 기준일 {report.base_date}', *facts,
+    lines = [f'대상: {target}', f'시세 기준일 {report.base_date}', *evidence_facts(report, target),
              *day_extremes(report.body.get('sectors') or []), *list_ranges(claims)]
     if report.kind == 'sector':
         lines.insert(1, f'아래에 나온 회사는 모두 {target} 산업군 소속')
