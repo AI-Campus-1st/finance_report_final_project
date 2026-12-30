@@ -32,6 +32,10 @@ LINE_MAX = 160
 MAX_TOKENS = 6000
 MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
 BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
+# [근거 보기]에 표시할 규칙별 기준 문장. 기준값은 온톨로지의 thresholds에서 채움
+CRITERIA = {key: rule['criteria'].format(**{
+    **{name: '·'.join(value) if isinstance(value, list) else value for name, value in rule['thresholds'].items()},
+    'debt_ratio_quantile': BURDEN_TOP}) for key, rule in ONTOLOGY['rules'].items()}
 CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
 SECTOR_RULES = ('sector_move', 'event_surge')  # 판단 대상이 회사가 아닌 산업군인 규칙
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
@@ -104,7 +108,7 @@ def group_claims(findings, stocks):
             continue
         found.sort(key=lambda f: (-stocks.get(f.get('stock_code'), {}).get('market_cap', 0), -f['values'].get('recent', 0)))
         items = [{**{k: f[k] for k in ('stock_code', 'stock_name', 'sector_name') if k in f}, **f['values']} for f in found]
-        values = {'count': len(found), 'items': items[:MAX_ITEMS]}
+        values = {'rule_name': RULES[rule], 'criteria': CRITERIA[rule], 'count': len(found), 'items': items[:MAX_ITEMS]}
         tone = 'negative' if rule in RISK_RULES else 'neutral'
         if rule in ('sector_move', 'stock_move'):
             ups = {i['sector_median' if rule == 'sector_move' else 'change'] > 0 for i in items}

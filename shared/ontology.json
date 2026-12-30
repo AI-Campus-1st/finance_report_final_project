@@ -34,12 +34,14 @@
     "sector_move": {
       "name": "산업 동반 움직임",
       "judgment": "산업군 전체의 움직임",
+      "criteria": "산업군 등락률 중앙값이 하루 {move_pct}% 이상 움직이고, 같은 방향으로 시장 중앙값보다 {market_gap_pp}%p 이상 더 움직임",
       "paths": [["market", "sector", "company", "price_move"]],
       "thresholds": {"move_pct": 2, "market_gap_pp": 1}
     },
     "event_surge": {
       "name": "사건 집중",
       "judgment": "산업군에서 늘어난 사건",
+      "criteria": "최근 1개월 건수가 {min_count}건 이상이고, 이전 12개월 월평균의 {average_times}배 이상",
       "paths": [["sector", "company", "disclosure", "event"]],
       "thresholds": {"average_times": 2, "min_count": 3},
       "watch": "새로 나온 공시의 정정 여부와 실제 진행 결과"
@@ -47,6 +49,7 @@
     "stock_move": {
       "name": "종목 고유 움직임",
       "judgment": "해당 종목에 한정된 움직임",
+      "criteria": "시가총액 상위 {market_cap_rank}개 종목이 하루 {move_pct}% 이상 움직이고, 산업군 중앙값과 {sector_gap_pp}%p 이상 차이",
       "paths": [["sector", "company", "price_move", "disclosure"]],
       "thresholds": {"move_pct": 10, "sector_gap_pp": 7, "market_cap_rank": 200},
       "watch": "크게 움직인 종목의 후속 공시"
@@ -54,6 +57,7 @@
     "opinion_gap": {
       "name": "의견과 흐름 비교",
       "judgment": "의견과 최근 흐름이 다른 산업군·종목",
+      "criteria": "긍정 의견인데 최근 1개월 수익률이 시장보다 {market_gap_pp}%p 이상 낮거나, 부정 의견인데 {market_gap_pp}%p 이상 높음",
       "paths": [["analyst_opinion", "sector", "company", "price_move"], ["analyst_opinion", "company", "price_move"]],
       "thresholds": {"market_gap_pp": 5},
       "watch": "증권사 의견의 변경 여부"
@@ -61,6 +65,7 @@
     "financial_burden": {
       "name": "재무 부담",
       "judgment": "확인이 필요한 회사",
+      "criteria": "부채비율이 산업군 {debt_ratio_quantile}이고, 최근 {event_months}개월에 {event_types} 공시가 있음. {excluded_sectors} 산업군은 제외",
       "risk": true,
       "paths": [["sector", "company", "financial"], ["sector", "company", "disclosure", "event"]],
       "thresholds": {"debt_ratio_quantile": 0.75, "event_months": 6, "event_types": ["유상증자", "전환사채"], "excluded_sectors": ["금융"]},
@@ -69,6 +74,7 @@
     "earnings_turn": {
       "name": "실적 전환",
       "judgment": "실적 변화",
+      "criteria": "사업보고서의 영업이익이 전년과 비교해 흑자에서 적자로, 또는 적자에서 흑자로 바뀜",
       "paths": [["sector", "company", "financial"]],
       "thresholds": {},
       "watch": "다음 정기보고서의 영업이익"
@@ -76,6 +82,7 @@
     "audit_risk": {
       "name": "감사 위험",
       "judgment": "감사보고서 확인이 필요한 회사",
+      "criteria": "최근 사업연도 감사의견이 {opinions}이거나, 강조사항에 계속기업 불확실성이 있음",
       "risk": true,
       "paths": [["sector", "company", "audit"]],
       "thresholds": {"opinions": ["한정", "부적정", "의견거절"]},
