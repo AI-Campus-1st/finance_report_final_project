@@ -194,6 +194,14 @@ def test_concept_without_evidence_gets_general_explanation(client, use):
     assert body['sources'] == [] and llm.kinds() == ['router', 'general']  # 유사도 미달 근거로는 답변 생성 안 함
 
 
+def test_empty_general_answer_is_no_evidence(client, use):
+    '''주가가 움직인 이유처럼 일반 설명으로도 답하지 않는 질문'''
+    llm, _ = use(FakeLLM(ROUTE_CONCEPT, general={'answer': ''}), FakeRetriever([]))
+    body = ask(client, 'IT 소프트웨어는 왜 많이 올랐어?').json()
+    assert body['answer_type'] == 'no_evidence' and body['answer'] == prompts.NO_EVIDENCE_MESSAGE
+    assert llm.kinds() == ['router', 'general']
+
+
 def test_fact_without_evidence_is_refused(client, use):
     llm, _ = use(FakeLLM(ROUTE_FACT), FakeRetriever([]))
     body = ask(client, '가나전자 유상증자 했어?').json()
