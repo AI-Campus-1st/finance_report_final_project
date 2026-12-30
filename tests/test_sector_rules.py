@@ -114,7 +114,8 @@ def test_load_reads_events_and_opinions_until_filing_date():
     filed = date(2026, 12, 4)
     assert sr.load(Conn(), BASE, filed)['filing_date'] == filed
     used = {table: set(params) for table in ('FROM events', 'FROM raw_analyst_opinions', 'FROM raw_disclosures') for sql, params in calls if table in sql}
-    assert used == {'FROM events': {filed}, 'FROM raw_analyst_opinions': {filed}, 'FROM raw_disclosures': {BASE}}
+    assert used == {'FROM events': {filed, f'{filed:%Y%m%d}'},
+                   'FROM raw_analyst_opinions': {filed}, 'FROM raw_disclosures': {BASE}}
     assert sr.load(Conn(), BASE)['filing_date'] == BASE
 
 

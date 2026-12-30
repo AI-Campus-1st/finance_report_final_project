@@ -24,7 +24,7 @@ def test_load_financials_period_amounts(tmp_path, monkeypatch):
     monkeypatch.setattr(load_raw, 'DART_DIR', tmp_path)
     loaded = []
     monkeypatch.setattr(load_raw, 'load_batches',
-                        lambda conn, table, columns, key, rows: loaded.extend(dict(zip(columns, r, strict=True)) for r in rows))
+                        lambda conn, table, columns, key, rows, **_: loaded.extend(dict(zip(columns, r, strict=True)) for r in rows))
     load_raw.load_financials(None)
     names = ('reprt_code', 'thstrm_amount', 'frmtrm_amount', 'thstrm_add_amount', 'frmtrm_q_amount', 'frmtrm_add_amount')
     assert [tuple(row[n] for n in names) for row in loaded] == [

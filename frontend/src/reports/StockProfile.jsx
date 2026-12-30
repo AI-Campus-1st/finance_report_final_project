@@ -68,6 +68,9 @@ export default function StockProfile({ profile }) {
         {audit ? (
           <>
             <p className="meta">{audit.year}년 사업보고서</p>
+            {audit.opinions.some((item) => item.opinion === '적정') && (
+              <p className="small muted">적정은 재무제표가 기준에 맞게 작성됐다는 뜻이에요</p>
+            )}
             <ul className="list">
               {audit.opinions.map((item, index) => (
                 <li key={index} className="source-row">

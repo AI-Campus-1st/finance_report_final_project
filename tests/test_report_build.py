@@ -38,7 +38,7 @@ def sample(kind):
 def test_sector_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
     draft, expected = report_sector.build(None, {**RESULT, 'filing_date': BASE}, CHIP), sample('sector')
-    assert draft['body'].keys() == expected['body'].keys() | {'audit_unknown_companies', 'rights_burden'}
+    assert draft['body'].keys() == expected['body'].keys() | {'audit_unknown_companies'}
     assert [row['stock_code'] for row in draft['body']['audit_unknown_companies']] == ['A1', 'A2', 'A4']
     assert draft['body']['trend'].keys() >= expected['body']['trend'].keys()
     assert draft['body']['leaders'][0].keys() == expected['body']['leaders'][0].keys()
@@ -78,20 +78,20 @@ def test_market_draft_matches_sample_format(monkeypatch):
 
 
 
-def test_rights_burden_joins_only_equity_funding_with_actual_debt_inputs(monkeypatch):
-    replace_queries(monkeypatch)
+def test_financial_burden_keeps_actual_source_inputs_in_saved_finding():
     source = data(financials=statements('A1', 300, 100, (5, -5)) + statements('A2', 50, 100),
                   events=[('20261202000001', 'A1', '유상증자', BASE),
                           ('20261202000002', 'A1', '전환사채', BASE),
                           ('20261202000003', 'A2', '유상증자', BASE)])
+    source['financials']['currency'] = 'KRW'
     result = sector_rules.compute(source)
-    draft = report_sector.build(None, {**result, 'filing_date': BASE}, CHIP)
-    snapshot = draft['body']['rights_burden']
-    [match] = snapshot['matches']
-    assert snapshot['debt_sample_count'] == 2
-    assert match['stock_code'] == 'A1' and match['debt_ratio'] == 300
-    assert match['debt_inputs']['equity']['amount'] == 100
-    assert match['debt_inputs']['liabilities']['amount'] == 300
-    funding, financial = match['evidence']
-    assert funding['rcept_no'] == '20261202000001'
-    assert financial['rcept_no'] == match['debt_inputs']['liabilities']['rcept_no']
+    [finding] = [f for f in result['sectors'][CHIP]['findings'] if f['rule'] == 'financial_burden']
+    vals = finding['values']
+    assert finding['stock_code'] == 'A1' and vals['debt_ratio'] == 300
+    assert vals['debt_inputs']['equity']['amount'] == '100.0'
+    assert vals['debt_inputs']['liabilities']['amount'] == '300.0'
+    assert vals['debt_inputs']['equity']['currency'] == 'KRW'
+    finance, rights, convertible = finding['evidence']
+    assert finance['rcept_no'] == vals['debt_inputs']['liabilities']['rcept_no']
+    assert {e['stock_code'] for e in finding['evidence']} == {'A1'}
+    assert (rights['rcept_no'], convertible['rcept_no']) == ('20261202000001', '20261202000002')

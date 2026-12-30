@@ -3,7 +3,8 @@
 1. 하루 요청 수 초과면 429 RATE_LIMITED
 2. 용어 사전 1단계: 뜻만 묻는 질문이고 단어가 사전에 있으면 LLM 없이 사전 뜻풀이로 답함 (glossary.py)
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
-   - 리포트 근거로 먼저 답하고, 답할 수 없으면 공시 조건 조회, 검색 순서로 진행
+   - 재무 부담, 감사 위험, 실적 전환에 해당하는 회사를 찾는 질문은 저장된 판단으로 답함 (findings.py)
+   - 그 밖에는 리포트 근거로 먼저 답하고, 답할 수 없으면 공시 조건 조회, 검색 순서로 진행
    - 종목 리포트를 열었으면 "이 종목"을 그 회사로 보고, 공시 조건 조회와 검색도 그 회사로 좁힘
    - 리포트를 열지 않았으면 최신 시장 리포트와 질문에 나온 산업군의 최신 리포트를 사용 (default_report)
      산업군이 없는 개념 질문과 특정 회사의 공시·매매 질문은 사전·공시 검색이 더 정확하므로 리포트를 건너뜀
@@ -38,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.chat import glossary, prompts, state
 from app.chat.events import (answer_events, answer_stock_events, asks_recent_stock_disclosures, parse_event_filter,
                              recent_stock_disclosures)
+from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.report import default_chunks, numbers_supported, parse_sectors, report_chunks, sector_names
@@ -159,7 +161,7 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         elif stock_report is None:
             report_context = report.sector_name or '시장'
             system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
-        system += prompts.EVENT_FILTER_RULES
+        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES
     if stock_report is not None:
         stock_name = stock_report.body.get('stock_name') or stock_report.stock_code
         system += prompts.STOCK_REPORT_RULES.format(name=stock_name, code=stock_report.stock_code)
@@ -177,6 +179,23 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
     sectors = parse_sectors(raw_route.get('sectors'), all_sectors)
+    # 리포트 문장에는 대상이 최대 5개만 있으므로 회사를 찾는 질문은 저장된 판단 전체에서 먼저 조회
+    finding = parse_finding_filter(raw_route.get('finding_filter')) if report is not None else None
+    if finding is not None and not route.advice and not route.stock:
+        if finding.sector is None and len(sectors) == 1:
+            finding = replace(finding, sector=sectors[0])
+        # 산업군을 2개 물으면 한 번에 조회할 수 없으므로 전체 산업군으로 답하지 않음
+        result = answer_findings(db, report, finding) if finding.sector or len(sectors) < 2 else None
+        if result is not None:
+            return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+
+    events = None
+    if report is not None and not route.advice:
+        events = _event_answer(db, report, raw_route.get('event_filter'), sectors, route, about_report_stock)
+    # 리포트에는 사건별 회사가 일부만 있으므로 공시 종류를 지정한 질문은 공시 목록 전체에서 먼저 조회
+    if events is not None and raw_route['event_filter'].get('event_types') and (about_report_stock or not route.stock):
+        return events
+
     # 회사의 공시나 매매를 묻는 질문은 시장 값보다 그 회사 공시가 알맞음
     company_filing = route.stock and (route.advice or '공시' in question)
     if report is not None and default_report and (sectors or route.kind == 'fact') and not company_filing:
@@ -192,21 +211,8 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         if route.advice and not default_report:
             return ChatResult(prompts.ADVICE_REFUSAL, 'advice')
 
-    if report is not None and not route.advice:
-        filters = parse_event_filter(raw_route.get('event_filter'))
-        if filters is not None and filters.sector is None and sectors:
-            # 산업군을 sectors에만 적은 경우. 2개면 한 번에 조회할 수 없으므로 전체 건수로 답하지 않고 검색으로 진행
-            filters = replace(filters, sector=sectors[0]) if len(sectors) == 1 else None
-        if filters is not None and stock_report is not None and route.stock and filters.sector is None:
-            # 종류를 지정하지 않은 공시 질문은 사건 5종 밖의 공시도 뜻하므로 그 회사의 공시 검색으로 진행
-            if about_report_stock and raw_route['event_filter'].get('event_types'):
-                result = answer_stock_events(db, report, stock_name, filters)
-                return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
-            filters = None
-        if filters is not None:
-            result = answer_events(db, report, filters)
-            if result is not None:
-                return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+    if events is not None:
+        return events
 
     # 질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)
     # 열어 본 종목 리포트의 회사는 이름이 같은 다른 회사가 잡히지 않게 종목코드로 먼저 찾음
@@ -298,6 +304,25 @@ def _asks_report_stock(route: Route, question: str, name: str, code: str) -> boo
         return bool(THIS_STOCK.search(question))
     same_name = re.sub(r'\s', '', route.stock).casefold() == re.sub(r'\s', '', name).casefold()
     return same_name or code in (route.stock, route.stock_code) or bool(THIS_STOCK.fullmatch(route.stock))
+
+
+def _event_answer(db: Session, report: Report, raw, sectors: list[str], route: Route,
+                  about_report_stock: bool) -> ChatResult | None:
+    '''분류가 적은 공시 조건으로 조회. 조건이 없거나 표현할 수 없으면 None'''
+    filters = parse_event_filter(raw)
+    if filters is not None and filters.sector is None and sectors:
+        # 산업군을 sectors에만 적은 경우. 2개면 한 번에 조회할 수 없으므로 전체 건수로 답하지 않고 검색으로 진행
+        filters = replace(filters, sector=sectors[0]) if len(sectors) == 1 else None
+    if filters is None:
+        return None
+    if report.kind == 'stock' and route.stock and filters.sector is None:
+        # 종류를 지정하지 않은 공시 질문은 사건 5종 밖의 공시도 뜻하므로 그 회사의 공시 검색으로 진행
+        if not about_report_stock or not raw.get('event_types'):
+            return None
+        result = answer_stock_events(db, report, report.body.get('stock_name') or report.stock_code, filters)
+    else:
+        result = answer_events(db, report, filters)
+    return result and ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
 
 
 def _report_answer(question: str, search_query: str, chunks: list[Chunk], llm: LLMClient,

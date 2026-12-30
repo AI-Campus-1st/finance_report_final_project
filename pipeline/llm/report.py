@@ -3,6 +3,7 @@
 - 같은 기준일의 LLM 리포트가 있으면 건너뜀 (휴장일 비용 방지). 기본 문장으로 저장된 리포트는 다시 생성
 - 리포트마다 웹 검색으로 이슈를 1회 수집 (`report_issues.py`). 기본 문장 모드 또는 과거 날짜에는 수집하지 않음
 - 공시를 적재한 뒤 사건 추출이 끝나지 않았으면 생성하지 않고 예외로 중단. 추출하지 못한 사건을 0건으로 저장하지 않기 위함
+- 리포트를 쓰기 전에 24개 산업군의 판단 전체를 `rule_findings`에 저장 (`sector_rules.save_findings`). 리포트와 같은 계산 결과 사용
 - 리포트마다 따로 저장하고, 실패하거나 기본 문장으로 저장한 리포트가 있으면 마지막에 예외로 올림
 - 모델: `.env`의 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` (비우면 같은 모델)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/llm/report.py`
@@ -68,6 +69,12 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
         result.update(report_date=report_date, filing_date=filing_date)
         names = {'sectors': set(result['sectors']), 'companies': set(data['sectors']['stock_name'])}
         failed = []
+        try:
+            log(f'판단 {sector_rules.save_findings(conn, result, filing_date)}건 저장')
+        except Exception as error:  # noqa: BLE001 - 판단 저장의 실패가 리포트 생성을 막지 않게 함
+            conn.rollback()
+            failed.append('판단 저장')
+            log(f'판단 저장 실패: {error}')
         for sector in targets:
             name = sector or '시장'
             try:
@@ -86,7 +93,7 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
             if written and written['status'] != 'generated':
                 failed.append(name)
     if failed:
-        raise RuntimeError(f'생성하지 못했거나 기본 문장으로 저장한 리포트: {failed}')
+        raise RuntimeError(f'저장하지 못했거나 기본 문장으로 저장한 항목: {failed}')
 
 
 def main():

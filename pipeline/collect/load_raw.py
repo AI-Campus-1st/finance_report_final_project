@@ -20,6 +20,7 @@
   - `raw_analyst_opinions`: `data/raw/mirae/report_list.jsonl` (미래에셋증권 리서치 게시판 목록, WAT-02·DAT-05)
     - 제목에서 의견을 꺼내 매핑된 글만 적재 (`mirae_analyst.parse_opinion`). 매핑이 바뀌면 다시 적재
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
+  - 재무제표·감사의견은 보고서 단위로 교체. 정정된 보고서의 행 수가 줄어도 이전 행이 남지 않음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
   - 대상: corp_codes, financials, audit, disclosures, news, glossary, press, indicators, corp_info, prices, pykrx_prices, pykrx_indicators, market_index, analyst (생략 시 전체)
@@ -57,6 +58,7 @@ PYKRX_DIR = ROOT / 'data' / 'raw' / 'pykrx'
 FSC_INDEX_DIR = ROOT / 'data' / 'raw' / 'fsc' / 'index'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
+REPORT_KEY = ('corp_code', 'bsns_year', 'reprt_code')  # 정기보고서 1건. 재무제표·감사의견 표의 앞 3개 열
 
 
 def resolvable(host):
@@ -119,10 +121,26 @@ def to_amount(value):
         return None
 
 
-def upsert(conn, table, columns, key, rows, keep=()):
+def replace_stale(cur, table, group):
+    '''임시 테이블과 저장된 행을 group 단위로 비교해 이전 접수번호의 행을 지움
+
+    - 저장된 접수번호가 더 뒤이면 임시 테이블 쪽을 지움 (오래된 원본 파일을 다시 적재해도 정정된 값 유지)
+    - 결산월을 바꾼 회사는 한 사업연도에 사업보고서가 2개라 응답 하나에 접수번호가 여러 개일 수 있음.
+      그래서 가장 큰 번호가 아니라 응답에 있는 번호 전체와 비교
+    '''
+    same = ' AND '.join(f's.{c} = n.{c}' for c in group)
+    keys = ', '.join(group)
+    received = f'(SELECT {keys}, max(rcept_no) AS latest, array_agg(DISTINCT rcept_no) AS nos FROM tmp_{table} GROUP BY {keys})'
+    cur.execute(f'''DELETE FROM tmp_{table} s USING {received} n
+                    WHERE {same} AND n.latest < (SELECT max(rcept_no) FROM {table} s WHERE {same})''')
+    cur.execute(f'DELETE FROM {table} s USING {received} n WHERE {same} AND s.rcept_no <> ALL (n.nos)')
+
+
+def upsert(conn, table, columns, key, rows, keep=(), group=()):
     """rows(튜플 목록)를 임시 테이블에 COPY 후 기본 키 기준 upsert. 처리 행 수 반환
 
     - keep: 새 값이 NULL이면 저장된 값을 유지할 열
+    - group: 이 열들이 같은 행을 한 묶음으로 교체 (`replace_stale`)
     """
     if not rows:
         return 0
@@ -134,6 +152,8 @@ def upsert(conn, table, columns, key, rows, keep=()):
         with cur.copy(f'COPY tmp_{table} ({cols}) FROM STDIN') as copy:
             for row in rows:
                 copy.write_row(row)
+        if group:
+            replace_stale(cur, table, group)
         cur.execute(
             f'INSERT INTO {table} ({cols}) SELECT DISTINCT ON ({", ".join(key)}) {cols} FROM tmp_{table} '
             f'ON CONFLICT ({", ".join(key)}) DO UPDATE SET {updates}'
@@ -143,16 +163,16 @@ def upsert(conn, table, columns, key, rows, keep=()):
     return count
 
 
-def load_batches(conn, table, columns, key, row_iter, keep=()):
-    """행 생성기를 BATCH 단위로 나눠 적재"""
+def load_batches(conn, table, columns, key, row_iter, keep=(), group=()):
+    """행 생성기를 BATCH 단위로 나눠 적재. group(맨 앞 열들)이 같은 행은 나누지 않음"""
     total, rows, start = 0, [], time.time()
     for row in row_iter:
-        rows.append(row)
-        if len(rows) >= BATCH:
-            total += upsert(conn, table, columns, key, rows, keep)
+        if len(rows) >= BATCH and (not group or row[:len(group)] != rows[-1][:len(group)]):
+            total += upsert(conn, table, columns, key, rows, keep, group)
             rows = []
             log(f'{table} {total:,}행')
-    total += upsert(conn, table, columns, key, rows, keep)
+        rows.append(row)
+    total += upsert(conn, table, columns, key, rows, keep, group)
     log(f'{table} 완료: {total:,}행 ({time.time() - start:.0f}초)')
 
 
@@ -166,6 +186,21 @@ def read_jsonl(path):
                 continue
 
 
+def latest_reports(path, only=None):
+    '''보고서마다 마지막으로 받은 정상 응답(status 000). 정정으로 다시 받은 보고서는 파일에 여러 번 있음
+
+    - only: 읽을 (corp_code, bsns_year, reprt_code). 생략하면 전체
+    '''
+    def reports():
+        for n, rec in enumerate(read_jsonl(path)):
+            key = (rec['corp_code'], rec['bsns_year'], rec.get('reprt_code') or '11011')
+            if rec['status'] == '000' and (only is None or key in only):
+                yield n, key, rec
+
+    last = {key: n for n, key, _ in reports()}
+    return (rec for n, key, rec in reports() if last[key] == n)
+
+
 def load_corp_codes(conn):
     def rows():
         with open(DART_DIR / 'corp_codes.csv', encoding='utf-8-sig', newline='') as f:
@@ -174,15 +209,13 @@ def load_corp_codes(conn):
     load_batches(conn, 'raw_corp_codes', ['corp_code', 'corp_name', 'stock_code', 'modify_date'], ['corp_code'], rows())
 
 
-def load_financials(conn):
+def load_financials(conn, only=None):
     columns = ['corp_code', 'bsns_year', 'reprt_code', 'fs_div', 'sj_div', 'row_no', 'ord', 'account_id',
                'account_nm', 'account_detail', 'thstrm_amount', 'frmtrm_amount', 'bfefrmtrm_amount',
                'thstrm_add_amount', 'frmtrm_q_amount', 'frmtrm_add_amount', 'currency', 'rcept_no']
 
     def rows():
-        for rec in read_jsonl(DART_DIR / 'full' / 'financials.jsonl'):
-            if rec['status'] != '000':
-                continue
+        for rec in latest_reports(DART_DIR / 'full' / 'financials.jsonl', only):
             for i, it in enumerate(rec['list'], start=1):
                 ord_ = blank(it.get('ord'))
                 yield (
@@ -194,7 +227,8 @@ def load_financials(conn):
                     to_amount(it.get('frmtrm_q_amount')), to_amount(it.get('frmtrm_add_amount')),
                     blank(it.get('currency')), it['rcept_no'],
                 )
-    load_batches(conn, 'raw_financials', columns, ['corp_code', 'bsns_year', 'reprt_code', 'fs_div', 'sj_div', 'row_no'], rows())
+    load_batches(conn, 'raw_financials', columns, [*REPORT_KEY, 'fs_div', 'sj_div', 'row_no'], rows(),
+                 group=REPORT_KEY)
 
 
 def term_of(text):
@@ -217,14 +251,12 @@ def opinion_group(text):
     return '확인 불가'
 
 
-def load_audit(conn):
+def load_audit(conn, only=None):
     columns = ['corp_code', 'bsns_year', 'reprt_code', 'row_no', 'term_raw', 'term', 'auditor', 'opinion_raw',
                'opinion_group', 'emphasis', 'key_audit_matters', 'special_matters', 'settlement_date', 'rcept_no']
 
     def rows():
-        for rec in read_jsonl(DART_DIR / 'full' / 'audit_opinions.jsonl'):
-            if rec['status'] != '000':
-                continue
+        for rec in latest_reports(DART_DIR / 'full' / 'audit_opinions.jsonl', only):
             for i, it in enumerate(rec['list'], start=1):
                 yield (
                     rec['corp_code'], rec['bsns_year'], '11011', i, blank(it.get('bsns_year')), term_of(it.get('bsns_year')),
@@ -232,7 +264,7 @@ def load_audit(conn):
                     blank(it.get('emphs_matter')), blank(it.get('core_adt_matter')), blank(it.get('adt_reprt_spcmnt_matter')),
                     to_date(it.get('stlm_dt'), '%Y-%m-%d'), blank(it.get('rcept_no')),
                 )
-    load_batches(conn, 'raw_audit_opinions', columns, ['corp_code', 'bsns_year', 'reprt_code', 'row_no'], rows())
+    load_batches(conn, 'raw_audit_opinions', columns, [*REPORT_KEY, 'row_no'], rows(), group=REPORT_KEY)
 
 
 def load_disclosures(conn):

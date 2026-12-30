@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import get_member_or_guest
+from app.chat.rights_burden import rights_burden_snapshot
 from app.analyst import stock_opinions
 from app.db import get_db
 from app.errors import AppError
@@ -62,7 +63,7 @@ def load_report(db: Session, report_id: int, user_id: int | None) -> tuple[Repor
     return corrected_stock_view(db, report, claims) if report.kind == 'stock' else (report, claims)
 
 
-def suggested_questions(report: Report, rules: set[str]) -> list[str]:
+def suggested_questions(report: Report, rules: set[str], *, has_rights_burden: bool = False) -> list[str]:
     '''기술 명세 8-4 순서대로 근거가 있는 질문을 최대 3개 선택'''
     body = report.body
     if report.kind == 'stock':
@@ -81,7 +82,7 @@ def suggested_questions(report: Report, rules: set[str]) -> list[str]:
     else:
         events = body.get('events', {})
         choices = [
-            (bool(body.get('rights_burden', {}).get('matches')),
+            (has_rights_burden,
              '이 산업군에서 최근 6개월 유상증자 공시를 냈고 부채비율이 상위 25%인 회사는 어디야?'),
             (any(events.get(k, {}).get('recent', 0) > 0 for k in ('유상증자', '전환사채')),
              '이 산업에서 자금 조달 공시를 낸 회사는 어디야?'),
@@ -121,7 +122,7 @@ def existing_audit_unknown_companies(db: Session, report: Report) -> list[dict]:
 def report_detail(report_id: int, db: Session = Depends(get_db),
                   user_id: int | None = Depends(get_member_or_guest)) -> ReportDetail:
     report, claims = load_report(db, report_id, user_id)
-    body = {k: v for k, v in report.body.items() if k != 'facts'}
+    body = {k: v for k, v in report.body.items() if k not in ('facts', 'rights_burden')}
     if report.kind == 'stock':
         profile = body.get('profile')
         if profile is None:
@@ -136,11 +137,15 @@ def report_detail(report_id: int, db: Session = Depends(get_db),
         companies = existing_audit_unknown_companies(db, report)
         if len(companies) == body['audit_unknown']:
             body['audit_unknown_companies'] = companies
+    burden = rights_burden_snapshot(db, report) if report.kind == 'sector' else None
+    if burden is not None:
+        body['rights_burden'] = burden
     return ReportDetail(
         report_id=report.report_id, kind=report.kind, sector_name=report.sector_name,
         report_date=report.report_date, base_date=report.base_date, headline=report.headline,
         summary=report.summary, status=report.status,
-        suggested_questions=suggested_questions(report, {c.rule for c in claims}),
+        suggested_questions=suggested_questions(
+            report, {c.rule for c in claims}, has_rights_burden=bool(burden and burden['matches'])),
         body=body,
         timeline=stock_timeline(db, report) if report.kind == 'stock' else None,
         claims=[ClaimDetail(

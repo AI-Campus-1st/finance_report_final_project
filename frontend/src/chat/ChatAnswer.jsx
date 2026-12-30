@@ -1,6 +1,7 @@
-// 답변 말풍선 (CHT-02): 답변 본문, 단어 사전 보조정보(term_notes), 출처 카드
+// 답변 말풍선 (CHT-02): 답변 본문, 단어 사전 보조정보(term_notes), 접고 펴는 출처 목록
 // - 근거 없음(no_evidence) 답변이고 onWebSearch가 있으면 [일반 정보 찾아보기] 버튼
 // - 본문은 서버가 준 answer를 그대로 표시. 줄바꿈(\n)마다 문단을 나눔
+import { IconChevron } from '../components/icons.jsx'
 
 // 단어 사전 보조정보 한 줄: "영어: Exchange Rate, 분류: 금융·경제 > 환율·국제수지"
 // - subcategory가 null이면 상위 분류까지만
@@ -11,6 +12,8 @@ function noteLine(note, withTerm) {
   if (withTerm) parts.unshift(note.term)
   return parts.join(', ')
 }
+
+const OPEN_SOURCES = 3 // 출처가 이보다 많으면 접은 채로 표시
 
 export function TermNotes({ notes }) {
   // 응답에 term_notes가 없거나(백엔드 반영 전) 빈 배열이면 영역 자체를 그리지 않음
@@ -57,11 +60,17 @@ export default function ChatAnswer({ turn, onWebSearch }) {
         </button>
       )}
       {turn.sources?.length > 0 && (
-        <ul className="chat-sources" aria-label="출처">
-          {turn.sources.map((s) => (
-            <SourceCard key={s.n} source={s} />
-          ))}
-        </ul>
+        <details className="claim-evidence" open={turn.sources.length <= OPEN_SOURCES}>
+          <summary>
+            출처 {turn.sources.length}개
+            <IconChevron />
+          </summary>
+          <ul className="chat-sources" aria-label="출처">
+            {turn.sources.map((s) => (
+              <SourceCard key={s.n} source={s} />
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   )

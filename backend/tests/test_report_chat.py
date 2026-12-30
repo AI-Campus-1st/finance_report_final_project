@@ -4,12 +4,12 @@ from dataclasses import replace
 from datetime import date
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.chat import prompts, service
 from app.chat.events import EventAnswer
 from app.chat.report import numbers_supported, report_chunks
-from app.models import LlmUsage, Report, ReportClaim
+from app.models import LlmUsage, Report, ReportClaim, RuleFinding
 from tests.test_chat import FakeLLM, FakeRetriever, ROUTE_CONCEPT, ROUTE_FACT, chunk, use  # noqa: F401
 from tests.test_report_detail import seed
 
@@ -308,20 +308,36 @@ def test_two_sectors_are_not_counted_as_all(client, use, db_session, monkeypatch
 
 
 
+def rights_finding(row, filing_date, *, seq=1, **override):
+    funding, financial, code = '20261228000001', '20260329000002', '005930'
+    values = {
+        'fiscal_year': 2025, 'debt_ratio': 185.25, 'capital_impaired': False,
+        'rank_fraction': 0.9, 'rank_threshold': 0.75, 'funding_months': 6,
+        'debt_inputs': {
+            name: {'amount': amount, 'rcept_no': financial, 'currency': 'KRW', 'fs_div': 'CFS'}
+            for name, amount in [('liabilities', '185250'), ('equity', '100000')]
+        },
+    }
+    evidence = [
+        {'type': 'disclosure', 'role': 'funding', 'stock_code': code, 'event_type': '유상증자',
+         'event_date': '2026-12-28', 'rcept_no': funding},
+        {'type': 'disclosure', 'role': 'financial', 'stock_code': code, 'rcept_no': financial},
+    ]
+    attributes = dict(base_date=row.base_date, filing_date=filing_date, seq=seq,
+                      rule='financial_burden', sector_name=row.sector_name, stock_code=code, stock_name='표본회사',
+                      values=values, evidence=evidence, criteria='표본 규칙', rule_version='표본')
+    return RuleFinding(**(attributes | override))
+
+
 def test_rights_burden_reuses_sector_report_evidence(client, use, db_session):
     rid = with_facts(db_session, kind='sector')
     with db_session.begin() as db:
         report = db.get(Report, rid)
-        report.body = {**report.body, 'rights_burden': {
-            'eligible': True, 'filing_date': '2026-12-29', 'months': 6, 'top_pct': 25,
-            'debt_sample_count': 15, 'incomplete_count': 0, 'matches': [{
-                'stock_code': '005930', 'stock_name': '표본회사', 'fiscal_year': 2025,
-                'debt_ratio': 185.25, 'capital_impaired': False, 'evidence': [
-                    {'type': 'disclosure', 'role': 'funding', 'rcept_no': '20261229000001', 'title': '유상증자 결정'},
-                    {'type': 'disclosure', 'role': 'financial', 'rcept_no': '20260329000002', 'title': '사업보고서'},
-                ],
-            }],
-        }}
+        report.body = {**report.body, 'filing_date': '2026-12-28'}
+        db.add(rights_finding(report, date(2026, 12, 28)))
+        db.execute(text('CREATE TABLE raw_disclosures (rcept_no text, report_nm text)'))
+        db.execute(text("INSERT INTO raw_disclosures VALUES "
+                        "('20261228000001', '유상증자 결정'), ('20260329000002', '사업보고서')"))
 
     llm, retriever = use(ReportLLM({}), FakeRetriever([]))
     question = '이 산업군에서 최근 6개월 유상증자 공시를 냈고 부채비율 상위 25%인 회사는?'
@@ -330,15 +346,55 @@ def test_rights_burden_reuses_sector_report_evidence(client, use, db_session):
     answer = response.json()
     assert answer['answer_type'] == 'events'
     assert '1곳' in answer['answer'] and '부채비율 185.25%' in answer['answer']
-    snapshot = client.get(f'/api/reports/{rid}').json()['body']['rights_burden']
+    detail = client.get(f'/api/reports/{rid}').json()
+    snapshot = detail['body']['rights_burden']
     assert [s['url'].split('=')[-1] for s in answer['sources']] == [
         e['rcept_no'] for e in snapshot['matches'][0]['evidence']]
     assert [s['title'] for s in answer['sources']] == ['유상증자 결정', '사업보고서']
+    assert '유상증자' in detail['suggested_questions'][0]
     unsupported = ask_report(client, rid, question.replace('6개월', '3개월')).json()
     assert not unsupported['sources'] and '최근 6개월' in unsupported['answer']
     after = ask_report(client, rid, '유상증자 후 부채비율이 높은 회사는 어디야?').json()
     assert not after['sources'] and '전후의 부채비율 변화' in after['answer']
     assert llm.calls == [] and retriever.searched == []
+
+
+@pytest.mark.parametrize('broken', ['company', 'funding_date', 'financial_date', 'ratio', 'currency', 'scope', 'rank'])
+def test_rights_burden_rejects_unverified_paths(db_session, broken):
+    from app.chat.rights_burden import verified_sources
+
+    rid = with_facts(db_session, kind='sector')
+    with db_session() as db:
+        row = rights_finding(db.get(Report, rid), date(2026, 12, 28))
+        one, two = row.evidence
+        if broken == 'company':
+            one['stock_code'] = '000660'
+        elif broken == 'funding_date':
+            one['rcept_no'] = '20261229000001'
+        elif broken == 'financial_date':
+            two['rcept_no'] = '20261229000002'
+            for operand in row.values['debt_inputs'].values():
+                operand['rcept_no'] = two['rcept_no']
+        elif broken == 'ratio':
+            row.values['debt_ratio'] = 186
+        elif broken == 'currency':
+            row.values['debt_inputs']['equity']['currency'] = 'USD'
+        elif broken == 'scope':
+            row.values['debt_inputs']['equity']['fs_div'] = 'OFS'
+        else:
+            row.values['rank_fraction'] = 0.75
+        assert not verified_sources(row, [one])
+
+
+def test_rights_burden_does_not_use_later_finding_snapshot(client, use, db_session):
+    rid = with_facts(db_session, kind='sector')
+    with db_session.begin() as db:
+        report = db.get(Report, rid)
+        report.body = {**report.body, 'filing_date': '2026-12-28'}
+        db.add(rights_finding(report, date(2026, 12, 29)))
+    llm, _ = use(ReportLLM({}), FakeRetriever([]))
+    answer = ask_report(client, rid, '유상증자 공시가 있고 부채비율이 높은 회사는 어디야?').json()
+    assert '해당 기준일' in answer['answer'] and answer['sources'] == [] and llm.calls == []
 
 
 def test_rights_burden_legacy_snapshot_reports_missing_data(client, use, db_session):

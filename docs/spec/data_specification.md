@@ -14,7 +14,7 @@
 |---|---|---|
 | 외부 출처, API 키 | 없음 | 스톡냥이의 수집 코드와 `.env` 항목. 이슈는 기존 뉴스 카드의 웹 검색 사용 |
 | 수집 범위 | 2026년부터 분기·반기 재무제표 | 같은 DART API와 `raw_financials` |
-| DB 표 | `events`(`0002`), `reports`, `report_claims`(`0004`), `event_links`(`0006`), `event_returns`(`0007`) | 항목별 값은 JSONB 열에 저장 |
+| DB 표 | `events`(`0002`), `reports`, `report_claims`(`0004`), `event_links`(`0006`), `event_returns`(`0007`), `rule_findings`(`0009`) | 항목별 값은 JSONB 열에 저장 |
 | DB 열 | `raw_financials`의 누적·전년 동기 금액 3개(`0003`), `reports.stock_code`(`0005`), `raw_prices`의 `reference_price`, `source_change_pct`(`0008`) | - |
 | 정의 파일 | `shared/ontology.json` (개체, 관계, 규칙) | - |
 
@@ -49,6 +49,7 @@
 외부 출처 -> data/raw/ -> raw_*
 raw_* -> events, stock_sectors, mart_*
 raw_*, events, stock_sectors, mart_* -> reports, report_claims -> 화면, 챗봇
+                                        -> rule_findings
 LLM 웹 검색 -> reports.body.issues
 raw_prices, stock_sectors -> reports, report_claims (종목 리포트. 백엔드가 처음 조회할 때 저장)
 raw_prices, raw_disclosures, reports.body.issues -> event_links -> 종목 리포트의 차트
@@ -61,6 +62,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 원본 파일 | `data/raw/` (git 제외) | API 응답, 내려받은 파일 | 다시 수집 |
 | 원본 표 | `raw_*` | 형식만 맞춘 값 | `load_raw.py`로 다시 적재 |
 | 가공 표 | `events`, `event_links`, `event_returns`, `stock_sectors`, `mart_*`, `public_docs` | 추출·계산한 값 | 각 처리 코드 실행 |
+| 판단 | `rule_findings` | 분석 규칙의 판단 전체 (6-4) | `sector_rules.py --load-db` |
 | 리포트 | `reports`, `report_claims` | 생성 시점의 값과 문장 | 시장·산업군은 `report.py --force`. LLM 문장은 실행마다 달라질 수 있음. 종목은 저장된 행을 지운 뒤 다시 조회 |
 | 회원 | `users` 등 8개 (9장) | 서비스 이용 중 생긴 값 | 다시 만들 수 없음 |
 
@@ -70,7 +72,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 
 ### 3-1. 자동 수집
 
-단계 이름은 `pipeline/run_all.py`의 `STEPS` 기준. 스톡냥이와 다른 점은 재무제표의 분기·반기 수집, 한국거래소 보도자료의 매일 수집, 새 공시의 유형 판정
+단계 이름은 `pipeline/run_all.py`의 `STEPS` 기준. 스톡냥이와 다른 점은 재무제표의 분기·반기 수집, 한국거래소 보도자료의 매일 수집, 정정된 사업보고서의 재수집, 새 공시의 유형 판정
 
 | 자료 | 출처 | 수집 / 적재 단계 | 원본 파일 (`data/raw/`) | 저장 표 | 주기 |
 |---|---|---|---|---|---|
@@ -85,10 +87,15 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 한국거래소 보도자료 | 한국거래소 홈페이지 | `collect_press_krx` | `press/krx/` | `raw_press_releases` (`krx`) | 매일 |
 | 회사 고유번호 | DART `corpCode.xml` | `collect_corp_codes` / `load_corp_codes` | `dart/corp_codes.csv` | `raw_corp_codes` | 매주 |
 | 재무제표, 감사의견 | DART `fnlttSinglAcntAll`, `accnutAdtorNmNdAdtOpinion` | `collect_financials` / `load_financials` | `dart/full/*.jsonl` | `raw_financials`, `raw_audit_opinions` | 매주 |
+| 정정된 사업보고서의 재무제표, 감사의견 | 위와 같음 | `refresh_corrected_reports` | 위와 같음 | 위와 같음 | 매일 |
 
 - 시세와 지수는 다음 영업일 13시 이후 공개. 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
 - 공시 원문은 주요사항보고서 전체와, 제목에 위험 관련 단어가 있는 거래소 공시만 수집. 거래소 공시인 최대주주변경은 이 단어 목록에 포함
 - 재무제표는 연결을 먼저 요청하고, 없으면 별도를 저장
+- 재무제표와 감사의견은 한 번 받은 보고서를 다시 요청하지 않음. 정정된 값은 `refresh_corrected_reports` 단계(`pipeline/collect/dart_corrected.py`)가 반영
+  - 대상: 최근 60일에 나온 [기재정정] 사업보고서 중 접수번호가 DB의 재무제표나 감사의견보다 뒤인 것. [첨부정정]은 DART API가 정정 전 값을 그대로 주므로 제외. 분기·반기보고서는 분석 규칙이 쓰지 않아 제외
+  - 저장된 보고서를 통째로 교체. 원본 파일에는 정정 전·후 응답이 모두 남고, 적재할 때 마지막 응답 사용. 저장된 접수번호가 더 뒤이면 적재하지 않음
+  - 이미 만든 리포트는 바뀌지 않음
 - 이어 받는 위치는 DB가 아니라 `data/raw/`의 원본 파일로 정함. DB만 복원한 컴퓨터에서는 첫 수집 전에 `pipeline/collect/restore_state.py`로 이어받기 기록을 만듦. 만들지 않으면 공시를 2021년, 재무제표를 2015년부터 다시 받음
 - 새 공시의 유형은 매일 `label_disclosures` 단계가 보고서 제목으로 판정해 `mart_disclosure_labels`에 추가. 기존 판정은 바꾸지 않음
 - `collect_corp_info`로 받는 기업 기본정보(`raw_corp_info`)는 매주 적재되지만 조회하는 코드가 없음
@@ -162,7 +169,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|---|---|
 | 2,786건 | 2,185건 | 1,068건 | 417건 | 162건 |
 
-### 4-2. 표 38개의 사용 구분
+### 4-2. 표 39개의 사용 구분
 
 `0001`의 33개와 이 저장소에서 추가한 5개
 
@@ -172,7 +179,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 유지: 가공 자료 | `stock_sectors`, `mart_sector_trend`, `mart_analyst_summaries`, `mart_disclosure_labels`, `mart_price_adjust_events`, `glossary` | 6 |
 | 유지: 회원 | `users`, `sessions`, `login_attempts`, `llm_usage`, `user_watchlist`, `user_sector_prefs`, `user_sector_signals`, `user_activity_days` | 8 |
 | 유지: 검색, 운영 | `public_docs`, `pipeline_runs` | 2 |
-| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns` | 5 |
+| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns`, `rule_findings` | 6 |
 | 화면에서 호출하지 않는 API만 조회 | `raw_news`, `news_briefs` | 2 |
 | 적재되지만 서비스에서 조회하지 않음 | `raw_corp_info`, `mart_sector_leaders`, `raw_market_actions`, `mart_price_jumps` | 4 |
 | 비어 있음 | `corp_master`, `raw_kind_managed`, `raw_delisting` | 3 |
@@ -250,6 +257,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 이슈 | `reports` | `body` |
 
 - 이슈는 별도 표가 없고 `reports.body`의 `issues` 목록에 저장
+- `rule_findings`는 `shared/ontology.json`에 없음 (6-4)
 - `event_links`, `event_returns`와 "주가 움직임 - 같은 시기 -> 이슈", "사건 - 이후 변화 -> 주가" 관계는 `shared/ontology.json`에 없음. 표의 내용은 12장
 
 ### 6-2. 관계를 얻는 방법
@@ -304,6 +312,26 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 최대주주변경은 철회를 판정하지 않음 | 건수에 포함됨 |
 | 감자비율은 회사가 적은 값 그대로 저장 | 남는 비율을 적은 회사가 있어 회사끼리 비교 불가 |
 
+### 6-4. 판단 (`rule_findings`)
+
+24개 산업군에 분석 규칙을 적용한 결과. 리포트 문장은 대상과 근거를 최대 5개까지 저장하지만(7장) 이 표에는 모두 저장
+
+| 열 | 내용 |
+|---|---|
+| `base_date`, `filing_date` | 시세 기준일, 공시 기준일. 같은 계산으로 만든 시장·산업군 리포트의 `base_date`, `body.filing_date`와 같음 |
+| `seq` | 같은 기준일 안의 순서. 앞의 두 날짜와 함께 기본 키. 다시 계산하면 바뀔 수 있으므로 다른 표에서 가리키지 않음 |
+| `rule` | 규칙의 키. `shared/ontology.json`의 `rules` |
+| `sector_name` | 산업군 |
+| `stock_code`, `stock_name` | 대상 종목. 대상이 산업군이면 `NULL` |
+| `values` | 계산 값. 항목은 `report_claims.values.items`와 같고, 산업군과 종목은 위의 열에 저장 |
+| `evidence` | 근거 전체. `report_claims.evidence`와 달리 판단 대상의 산업군과 종목을 근거마다 반복하지 않음. 공시 제목이 없으면 `raw_disclosures`에서 접수번호로 조회 |
+| `criteria`, `rule_version` | 판단할 때의 기준 문장과 규칙 버전 |
+| `calculated_at` | 계산 시각 |
+
+- 규칙, 산업군, 종목이 같은 판단이 여러 건일 수 있음 (사건 종류별 사건 집중, 증권사별 의견 비교). 회사 수를 셀 때는 `stock_code`의 중복 제외
+- 기준일의 행이 없으면 계산하지 않은 것이고, 기준일의 행은 있는데 대상이 없으면 해당하는 판단이 없는 것
+- 같은 기준일로 다시 계산하면 그때의 원본 자료로 교체. 이미 만든 리포트의 문장과 수가 다를 수 있음
+
 ## 7. 리포트 자료
 
 ### 7-1. 입력
@@ -347,6 +375,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 - Not Rated와 대응표에 없는 표현은 저장하지 않음
 - 모든 화면이 저장 값 `opinion`을 그대로 표시. 원문 표현은 `opinion_raw`에 보관
 - 증권사 업종명 11개만 산업군과 대응. 대응표에 없는 업종명은 산업군 리포트에 표시되지 않으므로 새 이름이 나오면 `ANALYST_SECTOR_MAP`에 추가
+
+- `rule_findings`의 재무 부담 판단에 실제 부채·자본 입력값과 통화, 연결·별도 구분, 재무 공시 번호 보관. 산업군 상세 API의 `rights_burden`은 기준일이 일치하고 경로·부채비율 검사를 통과한 판단만 조회
 
 ### 7-2. `reports`
 
@@ -394,7 +424,6 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `leaders` | 목록 최대 5개 | `stock_code`, `stock_name`, `market_cap`(원), `revenue_growth`, `op_margin`, `debt_ratio`(%) |
 | `audit_unknown` | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
 | `audit_unknown_companies` | 객체 목록 | 기준일에 감사의견을 확인할 수 없는 회사의 `stock_code`, `stock_name` |
-| `rights_burden` | 객체 | 공시 기준일, 기간, 상위 비율, 부채비율 표본 수, 근거 미확인 수와 조건을 충족한 회사별 근거. 각 회사의 대표 유상증자 공시 1건, 부채·자본 입력값과 재무 공시 접수번호 보관 |
 | `watch` | 문자열 목록 최대 3개 | 확인할 점. `shared/ontology.json`의 `watch` 문구 |
 
 공통
@@ -584,6 +613,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | `event_links` | 대상 기간(기본은 최근 60일)의 행을 지우고 다시 저장 | 그 전 기간은 모두 보관. 연결한 공시나 리포트를 지우면 함께 삭제 |
 | `event_returns` | 최근 65거래일의 사건을 지우고 다시 계산. `--backfill`은 전체 | 모두 보관. 사건을 지우거나 철회하면 함께 삭제 |
 | `mart_analyst_summaries` | 같은 날의 행을 덮어씀 | 날짜별로 모두 보관 |
+| `rule_findings` | 시세 기준일과 공시 기준일이 같은 행을 통째로 교체 | 기준일별로 모두 보관 |
 | `reports`, `report_claims` | 시장·산업군은 같은 날의 같은 리포트를 교체. 종목은 저장된 리포트를 다시 사용 | 모두 보관. 화면에는 산업군별 최근 30건 |
 | `public_docs` | 바뀐 문서만 교체 | 공시 3년, 보도자료 5년 |
 | `pipeline_runs` | 단계마다 1행 추가 | 모두 보관 |
@@ -601,6 +631,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | `event_returns` | 없음 | `events`를 채운 뒤 `event_returns.py --backfill` |
 | `glossary` | 없음 | 스톡냥이 DB에서 복사(2,785개) 또는 `load_raw.py glossary`(2,599개) |
 | `reports`, `report_claims` | 없음 | `report.py` 또는 예시 자료 `load_sample_reports.py` |
+| `rule_findings` | 없음 | `report.py`가 리포트를 만들 때 저장. 리포트 없이 저장하려면 `sector_rules.py --load-db` |
 | `event_links` | 없음 | `event_links.py`. 60일보다 앞선 기간은 `--start` 지정 |
 | `public_docs` | 없음 | 스톡냥이 DB에서 변환해 복사(8-1) 또는 `rag_index.py`(비용 발생) |
 | `pipeline_runs` | 없음 | 수집을 실행하면 기록됨. 그 전까지 화면에 "갱신 지연" 표시 |

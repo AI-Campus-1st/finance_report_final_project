@@ -22,8 +22,10 @@
   - 보정한 뒤에도 하루라도 가격제한폭을 넘은 종목은 기간 수익률에서 제외 (무상증자 권리락은 새 주식이 나중에 상장되어 급락으로 잡힘)
   - 한계: 기준가격을 적재하지 않은 과거 거래일은 가격제한폭 안의 권리락이 하락으로 잡힐 수 있음
 - 재무·감사는 기준일까지 제출된 최근 사업연도 사업보고서만 사용
-- 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_rules.py [--base-date 2026-12-02]`
+- 저장: `save_findings`가 판단 전체를 `rule_findings`에 저장. 리포트를 만들 때 `report.py`가 같은 계산 결과로 호출
+- 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_rules.py [--base-date 2026-12-02] [--filing-date 2026-12-03]`
   - 결과: `data/processed/sector_rules.json` (git 미포함)
+  - `--load-db`: `rule_findings`에도 저장
 '''
 import argparse
 import json
@@ -33,6 +35,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from psycopg.types.json import Jsonb
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'process')]
@@ -57,6 +60,11 @@ BURDEN_QUANTILE, BURDEN_MONTHS, FUNDING_TYPES, NO_DEBT_RULE = limits(
 BAD_AUDITS = set(*limits('audit_risk', 'opinions'))
 UNKNOWN_AUDIT = '확인 불가'
 OPINION_GAP, = limits('opinion_gap', 'market_gap_pp')
+BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
+# [근거 보기]에 표시할 규칙별 기준 문장. 기준값은 온톨로지의 thresholds에서 채움
+CRITERIA = {key: rule['criteria'].format(**{
+    **{name: '·'.join(value) if isinstance(value, list) else value for name, value in rule['thresholds'].items()},
+    'debt_ratio_quantile': BURDEN_TOP}) for key, rule in ONTOLOGY['rules'].items()}
 POSITIVE, NEGATIVE = {'바이', '비중확대'}, {'셀', '비중축소'}
 PRICE_LIMIT = 30.1  # 가격제한폭 30%. 정확히 30%인 날이 소수 오차로 빠지지 않도록 0.1 여유
 SHARES_CHANGE_MIN = 0.01
@@ -125,7 +133,9 @@ def load(conn, base_date=None, filing_date=None):
         'events': frame('''
             SELECT rcept_no, stock_code, event_type, event_date FROM events
             WHERE event_date BETWEEN %s::date - INTERVAL '13 months' AND %s
-              AND (withdrawn_on IS NULL OR withdrawn_on > %s)''', filing_date, filing_date, filing_date),
+              AND left(rcept_no, 8) <= %s
+              AND (withdrawn_on IS NULL OR withdrawn_on > %s)''',
+            filing_date, filing_date, f'{filing_date:%Y%m%d}', filing_date),
         'disclosures': frame('''
             SELECT rcept_no, stock_code, report_nm FROM raw_disclosures
             WHERE rcept_dt <= %s AND rcept_dt >= (
@@ -137,7 +147,7 @@ def load(conn, base_date=None, filing_date=None):
             ORDER BY published_at, post_id''', filing_date, filing_date),
         'financials': frame('''
             SELECT c.stock_code, f.fs_div, f.sj_div, f.row_no, f.account_id, f.account_nm, f.rcept_no,
-                   f.thstrm_amount::float8 AS amount, f.frmtrm_amount::float8 AS previous
+                   f.thstrm_amount AS amount, f.frmtrm_amount AS previous, f.currency
             FROM raw_financials f JOIN raw_corp_codes c USING (corp_code)
             WHERE c.stock_code IS NOT NULL AND f.reprt_code = '11011' AND f.bsns_year = %s
               AND (f.account_id = ANY(%s) OR f.account_nm = ANY(%s)) AND left(f.rcept_no, 8) <= %s''',
@@ -194,7 +204,7 @@ def pick_accounts(financials):
     has_cfs = set(financials.loc[financials['fs_div'] == 'CFS', 'stock_code'])
     rows = financials[(financials['fs_div'] == 'CFS') | ~financials['stock_code'].isin(has_cfs)]
     rows = rows[rows['amount'].notna()].sort_values(['stock_code', 'sj_div', 'row_no'])
-    rows = rows.astype({'amount': float, 'previous': float})  # 자료가 없을 때도 숫자 열로 유지
+    rows = rows.assign(source_amount=rows['amount'].map(str)).astype({'amount': float, 'previous': float})  # 자료가 없을 때도 숫자 열로 유지
     out = pd.DataFrame(index=sorted(set(rows['stock_code'])))
     for key, (ids, names, statements) in ACCOUNTS.items():
         found = rows[(rows['account_id'].isin(ids) | rows['account_nm'].isin(names)) & rows['sj_div'].isin(statements)]
@@ -202,6 +212,9 @@ def pick_accounts(financials):
         out[key], out[f'{key}_previous'] = first['amount'], first['previous']
         if key in ('liabilities', 'equity'):
             out[f'{key}_rcept_no'] = first['rcept_no']
+            out[f'{key}_source_amount'] = first['source_amount']
+            out[f'{key}_currency'] = first.get('currency')
+            out[f'{key}_fs_div'] = first['fs_div']
     out['rcept_no'] = rows.groupby('stock_code')['rcept_no'].max()
     # 자본이 0 이하(자본잠식)면 부채비율을 계산할 수 없어 가장 높은 값으로 처리
     out['debt_ratio'] = (out['liabilities'] / out['equity'] * 100).mask((out['equity'] <= 0) & out['liabilities'].notna(), np.inf)
@@ -213,6 +226,10 @@ def pick_accounts(financials):
 def number(value, digits=2):
     '''JSON에 넣을 숫자. 값이 없거나 무한대면 None'''
     return None if value is None or not np.isfinite(value) else round(float(value), digits)
+
+
+def optional_value(value):
+    return value if pd.notna(value) else None
 
 
 def disclosure(rcept_no, title=None):
@@ -298,18 +315,22 @@ def compute(data):
     for code in stocks.index:
         sector = sector_of[code]
         if sector not in NO_DEBT_RULE and debt_rank.get(code, 0) > BURDEN_QUANTILE and code in funding.groups:
-            add('financial_burden', sector,
-                {'fiscal_year': year, 'debt_ratio': number(debt[code]), 'capital_impaired': bool(np.isinf(debt[code])),
-                 'sector_cutoff': number(cutoff[sector])},
-                [*({**disclosure(receipt), 'role': 'financial'} for receipt in dict.fromkeys(
-                    accounts.loc[code, ['liabilities_rcept_no', 'equity_rcept_no']]) if pd.notna(receipt)),
-                 *({**disclosure(r.rcept_no), 'role': 'funding', 'event_type': r.event_type,
-                    'event_date': r.event_date.strftime('%Y-%m-%d')} for r in funding.get_group(code).itertuples())], code)
-            findings[sector][-1]['debt_inputs'] = {
-                name: {'amount': number(accounts.at[code, name], 0),
-                       'rcept_no': (str(receipt) if pd.notna(receipt := accounts.at[code, f'{name}_rcept_no']) else None)}
+            inputs = {
+                name: {'amount': accounts.at[code, f'{name}_source_amount'],
+                       'rcept_no': optional_value(accounts.at[code, f'{name}_rcept_no']),
+                       'currency': optional_value(accounts.at[code, f'{name}_currency']),
+                       'fs_div': optional_value(accounts.at[code, f'{name}_fs_div'])}
                 for name in ('liabilities', 'equity')
             }
+            add('financial_burden', sector,
+                {'fiscal_year': year, 'debt_ratio': number(debt[code]), 'capital_impaired': bool(np.isinf(debt[code])),
+                 'sector_cutoff': number(cutoff[sector]), 'debt_inputs': inputs,
+                 'rank_fraction': float(debt_rank[code]), 'funding_months': BURDEN_MONTHS,
+                 'rank_threshold': BURDEN_QUANTILE},
+                [*({**disclosure(receipt), 'role': 'financial', 'stock_code': code} for receipt in dict.fromkeys(
+                    accounts.loc[code, ['liabilities_rcept_no', 'equity_rcept_no']]) if pd.notna(receipt)),
+                 *({**disclosure(r.rcept_no), 'role': 'funding', 'stock_code': code, 'event_type': r.event_type,
+                    'event_date': r.event_date.strftime('%Y-%m-%d')} for r in funding.get_group(code).itertuples())], code)
         if code in risky.groups:
             rows = risky.get_group(code)
             bad = sorted(set(rows['opinion_group']) & BAD_AUDITS)
@@ -369,17 +390,37 @@ def compute(data):
                              for code in sorted(set(group.index) - confirmed)]
         result[sector] = {**values, 'events': counts.get(sector, {}), 'fiscal_year': year, 'leaders': leaders,
                           'audit_unknown': len(unknown_companies), 'audit_unknown_companies': unknown_companies,
-                          'debt_sample_count': int(debt_rank.reindex(group.index).count()), 'findings': findings[sector]}
+                          'findings': findings[sector]}
     return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result}
+
+
+def save_findings(conn, result, filing_date=None):
+    '''compute() 결과의 판단 전체를 `rule_findings`에 저장 → 저장한 수. 시세와 공시 기준일이 같으면 통째로 교체'''
+    key = (result['base_date'], filing_date or result['base_date'])
+    rows = [(*key, seq, f['rule'], sector, f.get('stock_code'), f.get('stock_name'), Jsonb(f['values']), Jsonb(f['evidence']),
+             CRITERIA[f['rule']], result['rule_version'])
+            for seq, (sector, f) in enumerate(((s, f) for s, v in result['sectors'].items() for f in v['findings']), start=1)]
+    with conn.cursor() as cur:
+        cur.execute('DELETE FROM rule_findings WHERE base_date = %s AND filing_date = %s', key)
+        cur.executemany(
+            '''INSERT INTO rule_findings (base_date, filing_date, seq, rule, sector_name, stock_code, stock_name, values, evidence,
+                                          criteria, rule_version)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)''', rows)
+    conn.commit()
+    return len(rows)
 
 
 def main():
     from load_raw import connect
     parser = argparse.ArgumentParser(description='산업군별 값 계산과 분석 규칙 적용')
     parser.add_argument('--base-date', type=date.fromisoformat, help='기준일 YYYY-MM-DD (기본: 시세 마지막 거래일)')
+    parser.add_argument('--filing-date', type=date.fromisoformat, help='공시 기준일 YYYY-MM-DD (기본: 기준일)')
+    parser.add_argument('--load-db', action='store_true', help='판단 전체를 rule_findings에 저장')
     args = parser.parse_args()
     with connect() as conn:
-        result = compute(load(conn, args.base_date))
+        result = compute(load(conn, args.base_date, args.filing_date))
+        if args.load_db:
+            save_findings(conn, result, args.filing_date)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=1, allow_nan=False), encoding='utf-8')
     total = pd.Series([f['rule_name'] for s in result['sectors'].values() for f in s['findings']], dtype=str).value_counts()

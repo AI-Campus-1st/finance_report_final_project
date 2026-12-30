@@ -34,6 +34,8 @@ export default function ChatPanel({ open, onClose }) {
   const panelRef = useRef(null)
   const inputRef = useRef(null)
   const endRef = useRef(null)
+  const lastTurnRef = useRef(null)
+  const answeredId = useRef(null) // 방금 답변이 온 메시지
   const { size, setSize, dragProps, stepBy } = usePanelResize(panelRef)
 
   // 처음 열 때 한 번만 이전 대화 복원. 실패하면 빈 대화로 시작
@@ -64,8 +66,16 @@ export default function ChatPanel({ open, onClose }) {
   }, [open, reportId, setSize])
 
   // 새 메시지가 생기거나 리포트가 바뀌면 맨 아래로 스크롤
+  // 방금 온 답변이 길어 처음이 가려지면 질문부터 보이게 함
   useEffect(() => {
-    if (open) endRef.current?.scrollIntoView({ block: 'end' })
+    if (!open || !endRef.current) return
+    endRef.current.scrollIntoView({ block: 'end' })
+    const turn = lastTurnRef.current
+    if (turn && answeredId.current === messages.at(-1)?.id
+        && turn.getBoundingClientRect().top < turn.parentElement.getBoundingClientRect().top) {
+      turn.scrollIntoView({ block: 'start' })
+    }
+    answeredId.current = null
   }, [messages, open, reportId])
 
   const update = (id, patch) => setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...patch } : m)))
@@ -85,6 +95,7 @@ export default function ChatPanel({ open, onClose }) {
   async function send({ id, question, web, reportId: askedReport }) {
     try {
       const turn = await api.chatAsk(question, { webSearch: web, reportId: askedReport })
+      answeredId.current = id
       update(id, { status: 'done', turn })
       setRemaining(turn.remaining_today)
     } catch (e) {
@@ -187,7 +198,7 @@ export default function ChatPanel({ open, onClose }) {
 
       <div className="chat-body" aria-live="polite">
         {messages.map((m) => (
-          <div key={m.id} className="chat-turn">
+          <div key={m.id} className="chat-turn" ref={m.id === lastId ? lastTurnRef : null}>
             <p className="chat-bubble chat-bubble-question">{m.web ? `일반 정보 찾아보기: ${m.question}` : m.question}</p>
             {m.status === 'pending' && (
               <p className="muted small">{m.web ? '웹에서 찾고 있어요' : '자료를 찾고 있어요'}</p>
