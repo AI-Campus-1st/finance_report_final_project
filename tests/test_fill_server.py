@@ -45,7 +45,14 @@ def test_failed_running_old_and_missing_steps_are_missed():
 
 def test_runs_whole_group_in_daily_order_without_llm():
     assert names(fill_server.steps_to_run(['load_press', 'load_prices', 'embed_documents'])) == [
-        'collect_prices', 'load_prices', 'sector_trend', 'collect_press_fss', 'load_press']
+        'collect_prices', 'load_prices', 'sector_trend', 'collect_press_fss', 'load_press', 'calculate_event_returns']
+
+
+@pytest.mark.parametrize('missed, expected', [
+    ('collect_prices', True), ('collect_disclosures', True), ('calculate_event_returns', True), ('collect_rates', False),
+])
+def test_recalculates_event_returns_when_its_inputs_are_collected_again(missed, expected):
+    assert ('calculate_event_returns' in names(fill_server.steps_to_run([missed]))) is expected
 
 
 def test_groups_cover_every_daily_step_except_llm():

@@ -129,8 +129,10 @@ def missed_steps(latest, since):
 
 
 def steps_to_run(missed, include_all=False):
-    '''빠진 단계가 들어 있는 묶음의 단계를 daily 순서로'''
+    '''빠진 단계가 들어 있는 묶음과, 그 자료로 다시 계산해야 하는 단계를 daily 순서로'''
     chosen = {step for group in GROUPS if include_all or set(group) & set(missed) for step in group}
+    if chosen & {'load_prices', 'extract_events'}:  # 사건 뒤 수익률은 시세와 사건으로 계산하므로 둘 중 하나를 다시 받으면 함께 계산
+        chosen.add('calculate_event_returns')
     return [(name, step) for name, step in run_all.STEPS['daily'] if name in chosen]
 
 
