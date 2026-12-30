@@ -186,3 +186,89 @@ def test_stock_report_recent_disclosures(client, use, db_session, question, has_
     else:
         assert '0건' in data['answer'] and data['sources'] == []
     assert llm.calls == [] and search.searched == []
+
+
+STOCK_ROUTE = {'topic': 'finance', 'advice': False, 'kind': 'fact', 'search_query': '공시', 'keywords': []}
+CB_FILTER = {'sector': None, 'event_types': ['전환사채'], 'months': 3}
+
+
+@pytest.fixture
+def stock_report(db_session, tables):
+    '''회사000001의 종목 리포트. 같은 산업군과 다른 산업군의 회사도 같은 종류의 공시를 냄'''
+    with db_session() as db:
+        report = Report(kind='stock', stock_code='000001', headline='회사000001 종목 리포트', report_date=BASE, base_date=BASE,
+                        summary=[], status='data_only', rule_version='test',
+                        body={'stock_name': '회사000001', 'facts': ['기준 거래일 종가 1,000원'],
+                              'profile': {'position': {'sector': BATTERY}}})
+        db.add_all([report, sector_row('000001'), sector_row('000002'), sector_row('000003', BIO)])
+        filing(db, '000001', '20261201000001', '2026-12-01')
+        filing(db, '000001', '20261202000001', '2026-12-02')
+        filing(db, '000001', '20261203000001', '2026-12-03', withdrawn='2026-12-10')
+        filing(db, '000001', '20261230000001', '2026-12-30')
+        filing(db, '000001', '20260901000001', '2026-09-01')
+        filing(db, '000002', '20261204000001', '2026-12-04')
+        filing(db, '000003', '20261205000001', '2026-12-05')
+        db.commit()
+        return report.report_id
+
+
+def ask_stock(client, use, rid, question, route, retriever=None):
+    llm = ReportLLM({'answer': '', 'citations': []})
+    llm.route = {**STOCK_ROUTE, **route}
+    use(llm, retriever or FakeRetriever([]))
+    return ask_report(client, rid, question).json(), llm
+
+
+@pytest.mark.parametrize('question,stock', [
+    ('이 종목이 낸 전환사채 공시는?', '회사000001'),
+    ('이 종목이 낸 전환사채 공시는?', '이 종목'),
+    ('이 회사가 낸 전환사채 공시는?', None),
+    ('회사 000001의 전환사채 공시는?', '회사 000001'),
+])
+def test_stock_report_counts_only_that_stock(client, use, stock_report, question, stock):
+    data, llm = ask_stock(client, use, stock_report, question, {'stock': stock, 'event_filter': CB_FILTER})
+    assert data['answer_type'] == 'events'
+    assert data['answer'] == ('회사000001의 2026-09-30~2026-12-29 전환사채 공시는 총 2건이에요.\n'
+                              '- 전환사채 · 2026-12-02\n- 전환사채 · 2026-12-01')
+    assert [s['url'][-14:] for s in data['sources']] == ['20261202000001', '20261201000001']
+    system = llm.calls[0][0]
+    assert '회사000001(000001) 종목 리포트' in system and '시장 리포트' not in system and BATTERY in system
+
+
+def test_stock_report_without_matching_event_is_zero(client, use, stock_report):
+    data, _ = ask_stock(client, use, stock_report, '이 종목 감자했어?',
+                        {'stock': '회사000001', 'event_filter': {**CB_FILTER, 'event_types': ['감자']}})
+    assert data['answer_type'] == 'events' and data['answer'].endswith('감자 공시는 0건이에요.') and data['sources'] == []
+
+
+@pytest.mark.parametrize('sector,companies', [(BATTERY, 2), (None, 3)])
+def test_stock_report_still_answers_wider_scope(client, use, stock_report, sector, companies):
+    data, _ = ask_stock(client, use, stock_report, '전환사채 공시를 낸 회사는 어디야?',
+                        {'stock': None, 'event_filter': {**CB_FILTER, 'sector': sector}})
+    assert data['answer_type'] == 'events' and f'{companies}개 회사' in data['answer']
+
+
+@pytest.mark.parametrize('stock,types', [('다른회사', ['전환사채']), ('회사000001', None)])
+def test_other_company_or_any_filing_uses_search(client, use, stock_report, stock, types):
+    '''다른 회사 질문을 전체 산업군 건수로 답하지 않고, 종류 없는 공시 질문은 사건 5종으로 좁히지 않음'''
+    data, _ = ask_stock(client, use, stock_report, '최근에 낸 공시 알려 줘',
+                        {'stock': stock, 'event_filter': {**CB_FILTER, 'event_types': types}},
+                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+    assert data['answer_type'] == 'answer'
+
+
+def test_stock_report_searches_by_its_code(client, use, stock_report):
+    retriever = FakeRetriever([chunk(1, 'disclosure')], corp='00000001')
+    asked = []
+    retriever.find_corp = lambda value: asked.append(value) or '00000001'
+    ask_stock(client, use, stock_report, '이 종목이 최근에 낸 공시 알려 줘', {'stock': None}, retriever)
+    assert asked == ['000001']
+
+
+def test_particle_is_not_this_company(client, use, stock_report):
+    '''"주식이 회사에"의 "이 회사"는 열어 본 종목을 가리키는 말이 아님'''
+    retriever = FakeRetriever([chunk(1, 'press')])
+    asked = []
+    retriever.find_corp = lambda value: asked.append(value)
+    ask_stock(client, use, stock_report, '늘어난 주식이 회사에 주는 영향은?', {'stock': None}, retriever)
+    assert asked == []
