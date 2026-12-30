@@ -1,6 +1,6 @@
 // 챗봇 창의 열림 상태와 질문 중인 리포트 공유 (React Context, CHT-04)
 // - 카드와 상세 화면의 [챗봇에게 질문하기]: openReport로 리포트를 바꾸고 창 열기
-// - 오른쪽 아래 버튼: openGeneral로 리포트를 비우고 창 열기
+// - 오른쪽 아래 버튼: openGeneral로 리포트를 비우고 창 열기. 이때 서버는 최신 시장·산업군 리포트를 먼저 사용
 // - 창을 닫아도 리포트는 그대로 두지만, 다시 여는 두 방법 모두 리포트를 새로 정하므로 이전 리포트가 남지 않음
 // - 사용자가 바뀌면(로그인, 로그아웃) 리포트를 비움
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'

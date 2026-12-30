@@ -6,9 +6,15 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlsplit
 
+from sqlalchemy.orm import Session
+
+from app.activity import today_kst
 from app.chat.retrieval import Chunk
 from app.models import Report, ReportClaim
+from app.report_detail import load_report
+from app.reports import latest_report
 
+MAX_SECTORS = 2  # 리포트를 열지 않은 질문에 함께 쓰는 산업군 리포트 수
 RECEIPT = re.compile(r'[0-9]{14}')
 DATE = re.compile(r'(?<!\d)(\d{4})(?:-|년\s*)(\d{1,2})(?:-|월\s*)(\d{1,2})(?:일)?(?!\d)')
 MONTH_DAY = re.compile(r'(?<!\d)(\d{1,2})월\s*(\d{1,2})일')
@@ -39,7 +45,9 @@ def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
         chunks.append(Chunk(len(chunks) + 1, kind, key, content, title, url, published, publisher, 1.0))
 
     opinions = report.body.get('analyst', [])
-    lines = [f'시세 기준일 {report.base_date}', *facts]
+    # 리포트 여러 건을 함께 근거로 쓸 때 어느 대상의 값인지 구분
+    target = report.body.get('stock_name') or report.sector_name or '시장 전체'
+    lines = [f'대상: {target}', f'시세 기준일 {report.base_date}', *facts]
     if opinions:
         lines.append(f'제3자 증권사 의견: {json.dumps(opinions, ensure_ascii=False)}')
     add('report', f'report:{report.report_id}', '\n'.join(lines), report.headline, report.report_date)
@@ -68,6 +76,26 @@ def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
                 url, source.get('publisher'))
 
     return chunks
+
+
+def sector_names(market: Report) -> list[str]:
+    return [s['sector_name'] for s in market.body.get('sectors', [])]
+
+
+def parse_sectors(raw, names: list[str]) -> list[str]:
+    '''분류 결과 중 시장 리포트에 있는 산업군만 인정'''
+    if not isinstance(raw, list):
+        return []
+    found = [name.strip() for name in raw if isinstance(name, str) and name.strip() in names]
+    return list(dict.fromkeys(found))[:MAX_SECTORS]
+
+
+def default_chunks(db: Session, market: Report, sectors: list[str], user_id: int) -> list[Chunk]:
+    '''리포트를 열지 않은 질문의 근거. 산업군 리포트를 앞에 두고, 없는 산업군은 시장 리포트의 순위로 답함'''
+    today = today_kst()
+    reports = [report for name in sectors if (report := latest_report(db, today, name))]
+    return [chunk for report in [*reports, market]
+            for chunk in report_chunks(*load_report(db, report.report_id, user_id))]
 
 
 def number_values(text: str) -> set[tuple]:
