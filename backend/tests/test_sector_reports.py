@@ -41,10 +41,19 @@ def test_past_reports_latest_first(client, add_report):  # noqa: F811
     add_report(sector='반도체', days=1)
     rows = reports(client, sector_name='반도체')
     assert [r['report_id'] for r in rows] == [ids[1], ids[2], ids[0]]
-    assert rows[0] == {'report_id': ids[1], 'report_date': (TODAY - timedelta(days=1)).isoformat(),
+    assert rows[0] == {'report_id': ids[1], 'kind': 'sector', 'sector_name': '반도체',
+                       'report_date': (TODAY - timedelta(days=1)).isoformat(),
                        'base_date': (TODAY - timedelta(days=3)).isoformat(), 'headline': '반도체 -1',
-                       'summary': ['첫 줄', '둘째 줄']}
+                       'summary': ['첫 줄', '둘째 줄'], 'suggested_questions': []}
     assert [r['report_id'] for r in reports(client, sector_name='반도체', limit=1)] == [ids[1]]
+
+
+def test_suggested_questions_use_own_rules(client, add_report):  # noqa: F811
+    add_report(sector='반도체', days=-1, rules=['earnings_turn'])
+    add_report(sector='반도체', days=-2, rules=['audit_risk'])
+    add_report(sector='반도체', days=-3)
+    questions = [r['suggested_questions'] for r in reports(client, sector_name='반도체')]
+    assert questions == [['영업이익이 흑자나 적자로 바뀐 회사는 몇 개야?'], ['감사의견을 확인해야 하는 회사가 있어?'], []]
 
 
 def test_past_reports_default_limit(client, add_report):  # noqa: F811

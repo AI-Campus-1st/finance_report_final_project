@@ -300,7 +300,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|---|---|
 | `GET /api/reports/today` | 선택 | 홈 카드 2개 | `GET /api/news/today`에서 변경 |
 | `GET /api/reports/{report_id}` | 산업군만 필요 | 리포트 상세 | `GET /api/news/{brief_id}`에서 변경 |
-| `GET /api/reports?sector_name=&limit=30` | 필요 | 지난 리포트 목록, 최신순. `limit`은 1~30 | 추가 |
+| `GET /api/reports?sector_name=&limit=30` | 필요 | 지난 리포트 목록, 최신순. `limit`은 1~30. 항목은 홈 카드(7-1)와 같음 | 추가 |
 | `GET /api/sectors/overview` | 불필요 | 24개 산업군의 흐름 | 추가 |
 | `POST /api/chat` | 필요 | 답변 | 요청에 `report_id` 추가 |
 
@@ -452,7 +452,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/SectorSections.jsx` | 흐름, 사건, 이슈, 대표 기업, 감사의견, 의견, 확인할 점 | `PeersPage.jsx`의 재무비율 표 |
 | `reports/TrendChart.jsx` | 1·3·6개월 산업군과 시장 수익률 막대 차트. 필요할 때만 내려받음 | `PeersPage.jsx`의 축, 툴팁, 색 |
 | `sectors/SectorsPage.jsx` | 24개 산업군 표, 기간 버튼, "리포트 있음" 표시 | `PeersPage.jsx`의 기간 버튼과 표 |
-| `sectors/SectorPage.jsx` | 흐름, 최신 리포트, 지난 리포트. 목록은 `RequireLogin`으로 보호 | `RequireLogin.jsx` |
+| `sectors/SectorPage.jsx` | 흐름, 최신 리포트([자세히 보기], [챗봇에게 질문하기]), 지난 리포트. 목록은 `RequireLogin`으로 보호 | `RequireLogin.jsx` |
 | `chat/chatContext.jsx` | 챗봇 창의 열림 상태와 질문 중인 리포트 | `auth.jsx`와 같은 Context 방식 |
 
 - 차트의 시장 수익률은 `return - excess`로 표시. 일별 시세를 추가로 저장하지 않음
@@ -470,6 +470,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 공유 상태: `{open, report: {report_id, title, suggested_questions}}`
 - [챗봇에게 질문하기]: `report`를 바꾸고 창을 엶. 이전 대화는 유지
+- `title`: "오늘의 리포트", "<산업군 이름> 리포트", 종목 리포트는 "<종목 이름> 리포트"
 - 오른쪽 아래 버튼: `report`를 비우고 창을 엶
 - `REPORT_NOT_FOUND` 응답: 오류 문구를 표시하고 `report`를 비움
 - 새로고침하면 `report`가 비워지고 대화만 복원

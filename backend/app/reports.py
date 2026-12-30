@@ -62,13 +62,21 @@ def latest_report(db: Session, today: date, sector_name: str | None = None) -> R
                      .order_by(Report.report_date.desc()).limit(1))
 
 
+def report_cards(db: Session, reports: list[Report]) -> list[ReportCard]:
+    '''추천 질문에 쓸 규칙은 리포트 수와 관계없이 1번에 조회'''
+    rules = {r.report_id: set() for r in reports}
+    for report_id, rule in db.execute(
+            select(ReportClaim.report_id, ReportClaim.rule).where(ReportClaim.report_id.in_(rules))):
+        rules[report_id].add(rule)
+    return [ReportCard(
+        report_id=r.report_id, kind=r.kind, sector_name=r.sector_name,
+        report_date=r.report_date, base_date=r.base_date, headline=r.headline,
+        summary=r.summary, suggested_questions=suggested_questions(r, rules[r.report_id]),
+    ) for r in reports]
+
+
 def card(db: Session, report: Report) -> ReportCard:
-    rules = set(db.scalars(select(ReportClaim.rule).where(ReportClaim.report_id == report.report_id)))
-    return ReportCard(
-        report_id=report.report_id, kind=report.kind, sector_name=report.sector_name,
-        report_date=report.report_date, base_date=report.base_date, headline=report.headline,
-        summary=report.summary, suggested_questions=suggested_questions(report, rules),
-    )
+    return report_cards(db, [report])[0]
 
 
 def sector_report(db: Session, user_id: int, today: date) -> Report | None:
