@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analyst import months_before
-from app.chat.events import EventAnswer, disclosure_source
+from app.chat.events import EventAnswer, disclosure_source, pick_sector
 from app.chat.findings import DETAIL_LIMIT_BURDEN, TITLES, details
 from app.chat.guard import is_advice_text
 from app.models import Report, RuleFinding
@@ -16,6 +16,12 @@ from app.models import Report, RuleFinding
 BURDEN_MONTHS = 6
 BURDEN_TOP = 25
 BURDEN_RANK = 0.75
+# 산업군 이름에 들어 있지만 그 말만으로는 산업군을 뜻하지 않는 말
+COMMON_WORDS = {'및', '기업', '서비스', '제품', '장비', '부품', '전기', '기초', '복합'}
+WORD_END = r'(?=$|[^가-힣A-Za-z0-9]|에|의|은|는|이|가|과|와|나|도|랑|주|사|쪽|산업|업종|업계|섹터|분야|회사|기업|종목|관련)'
+SECTOR_WORD = re.compile(r'([가-힣A-Za-z0-9]{2,})\s*(?:산업군|산업|업종|업계|섹터)')
+# '산업군' 앞에 있어도 산업군 이름이 아닌 말: 열어 둔 산업군을 가리키는 말과 '냈고 산업군 상위 25%'의 '냈고' 같은 말
+NOT_SECTOR = re.compile(r'해당|현재|동일|동종|소속|최근|오늘|리포트|공시|유상증자|부채비율|재무부담|부담|.*(?:고|며|은|는|을|를|의|에서|으로|면서)')
 
 
 def iso_date(value) -> date | None:
@@ -109,6 +115,28 @@ def rights_burden_snapshot(db: Session, report: Report) -> dict | None:
     return {'filing_date': filing.isoformat(), 'matches': matches, 'incomplete_count': incomplete}
 
 
+def asked_sectors(question: str, names: list[str]) -> list[str] | None:
+    '''질문에 적은 산업군. 적지 않았으면 빈 목록, 적었지만 하나로 정할 수 없으면 None'''
+    found, rest = [], question
+    for name in names:
+        rest, count = re.subn(r'\s*'.join(map(re.escape, ''.join(name.split()))), ' ', rest)
+        if count:
+            found.append(name)
+    for word in {w for name in names for w in name.split()} - COMMON_WORDS:
+        if re.search(rf'(?<![가-힣A-Za-z0-9]){re.escape(word)}{WORD_END}', rest, re.IGNORECASE):
+            matched = [name for name in names if word in name.split()]
+            if len(matched) > 1:
+                return None
+            found += matched
+    if not found:
+        for word in SECTOR_WORD.findall(rest):
+            if not NOT_SECTOR.fullmatch(word):
+                name = pick_sector(names, word)
+                if name is None:
+                    return None
+                found.append(name)
+    return list(dict.fromkeys(found))
+
 
 def answer_rights_burden(db: Session, report: Report | None, question: str) -> EventAnswer | None:
     compact = ''.join(question.split())
@@ -126,7 +154,11 @@ def answer_rights_burden(db: Session, report: Report | None, question: str) -> E
         select(Report).where(Report.kind == 'market', Report.report_date == report.report_date,
                              Report.base_date == report.base_date))
     names = [s['sector_name'] for s in market.body.get('sectors', [])] if market else []
-    matched = [name for name in names if ''.join(name.split()) in compact]
+    if report.sector_name and report.sector_name not in names:
+        names.append(report.sector_name)
+    matched = asked_sectors(question, names)
+    if matched is None:
+        return EventAnswer('어느 산업군인지 확인하지 못했어요. 산업군 하나를 화면에 나온 이름으로 적어 주세요.', [], [])
     if len(matched) > 1:
         return EventAnswer('한 번에 산업군 하나만 확인할 수 있어요.', [], [])
     sector = matched[0] if matched else report.sector_name
