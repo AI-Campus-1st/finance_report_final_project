@@ -7,7 +7,6 @@
 from report_common import fill_titles, group_claims, stock_table
 from sector_rules import ANALYST_SECTOR_MAP, ONTOLOGY
 
-REPORT_SECTORS = ('반도체 및 디스플레이', '배터리 및 전기 장비', '제약 및 바이오', '자본재')
 TREND = ('median_1d', *(f'{name}_{label}' for label in ('1m', '3m', '6m') for name in ('return', 'median', 'excess')))
 LEADER = ('stock_code', 'stock_name', 'market_cap', 'revenue_growth', 'op_margin', 'debt_ratio')
 WATCH = {key: rule['watch'] for key, rule in ONTOLOGY['rules'].items() if 'watch' in rule}  # 확인할 점. 앞의 규칙부터 표시
@@ -52,6 +51,7 @@ def build(conn, result, sector):
         'body': {'filing_date': until.isoformat() if until else None, 'trend': {k: values[k] for k in TREND},
                  'events': values['events'], 'new_events': new_events(conn, base_date, until, sector, stocks) if until else [],
                  'fiscal_year': values['fiscal_year'], 'audit_unknown': values['audit_unknown'],
+                 'audit_unknown_companies': values['audit_unknown_companies'],
                  'leaders': [{k: leader[k] for k in LEADER} for leader in values['leaders']], 'issues': [],
                  'analyst': analyst_opinions(conn, until or base_date, sector, stocks),
                  'watch': [text for rule, text in WATCH.items() if rule in rules][:3]},

@@ -5,13 +5,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import get_member_or_guest
+from app.analyst import stock_opinions
 from app.db import get_db
 from app.errors import AppError
-from app.models import Report, ReportClaim
+from app.models import RawAuditOpinion, RawCorpCode, Report, ReportClaim, StockSector
 from app.stock_timeline import stock_timeline
 from app.stock_profile import stock_profile, with_current_opinions
 from app.stock_prices import corrected_stock_view
@@ -92,14 +93,47 @@ def suggested_questions(report: Report, rules: set[str]) -> list[str]:
     return [question for available, question in choices if available][:3]
 
 
+def existing_audit_unknown_companies(db: Session, report: Report) -> list[dict]:
+    '''목록 저장 이전 리포트의 기준일과 사업연도로 미확인 회사 조회'''
+    snapshot = db.scalar(select(func.max(StockSector.base_date)).where(StockSector.base_date <= report.base_date))
+    if snapshot is None:
+        snapshot = db.scalar(select(func.min(StockSector.base_date)))
+    cutoff = report.base_date.strftime('%Y%m%d')
+    confirmed = (
+        select(RawCorpCode.stock_code)
+        .join(RawAuditOpinion, RawAuditOpinion.corp_code == RawCorpCode.corp_code)
+        .where(RawCorpCode.stock_code == StockSector.stock_code,
+               RawAuditOpinion.bsns_year == report.body['fiscal_year'],
+               (RawAuditOpinion.term == '당기') | RawAuditOpinion.term.is_(None),
+               RawAuditOpinion.opinion_group != '확인 불가',
+               func.substr(RawAuditOpinion.rcept_no, 1, 8) <= cutoff)
+        .exists()
+    )
+    rows = db.execute(select(StockSector.stock_code, StockSector.stock_name)
+                      .where(StockSector.base_date == snapshot, StockSector.sector_name == report.sector_name, ~confirmed)
+                      .order_by(StockSector.stock_code))
+    return [{'stock_code': code, 'stock_name': name} for code, name in rows]
+
+
 @router.get('/{report_id:int}')
 def report_detail(report_id: int, db: Session = Depends(get_db),
                   user_id: int | None = Depends(get_member_or_guest)) -> ReportDetail:
     report, claims = load_report(db, report_id, user_id)
     body = {k: v for k, v in report.body.items() if k != 'facts'}
     if report.kind == 'stock':
-        body['profile'] = (with_current_opinions(body['profile']) if 'profile' in body
-                           else stock_profile(db, report.stock_code, report.base_date))
+        profile = body.get('profile')
+        if profile is None:
+            body['profile'] = stock_profile(db, report.stock_code, report.base_date)
+        else:
+            # 기준일 이전에 발간됐으나 늦게 적재된 의견도 최신 조회 결과로 표시
+            opinions = stock_opinions(db, report.stock_code, report.base_date, all_brokers=True)
+            body['profile'] = ({**profile, 'opinions': opinions.model_dump(mode='json')['opinions']}
+                               if opinions.opinions else with_current_opinions(profile))
+    if (report.kind == 'sector' and body.get('audit_unknown') and body.get('fiscal_year')
+            and 'audit_unknown_companies' not in body):
+        companies = existing_audit_unknown_companies(db, report)
+        if len(companies) == body['audit_unknown']:
+            body['audit_unknown_companies'] = companies
     return ReportDetail(
         report_id=report.report_id, kind=report.kind, sector_name=report.sector_name,
         report_date=report.report_date, base_date=report.base_date, headline=report.headline,

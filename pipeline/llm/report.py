@@ -1,4 +1,4 @@
-'''오늘의 리포트 1건과 산업군 리포트 4건 생성
+'''오늘의 리포트 1건과 기준일 산업군 전체 리포트 생성
 
 - 같은 기준일의 LLM 리포트가 있으면 건너뜀 (휴장일 비용 방지). 기본 문장으로 저장된 리포트는 다시 생성
 - 리포트마다 웹 검색으로 이슈를 1회 수집 (`report_issues.py`). 기본 문장 모드 또는 과거 날짜에는 수집하지 않음
@@ -57,7 +57,8 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
                WHERE base_date = %s AND report_date <= %s AND status = %s
                  AND kind IN ('market', 'sector')''',
             (data['base_date'], report_date, 'generated'))}
-        targets = [s for s in (None, *report_sector.REPORT_SECTORS) if force or s not in done]
+        sectors = sorted(data['sectors']['sector_name'].dropna().unique())
+        targets = [sector for sector in (None, *sectors) if force or sector not in done]
         if not targets:
             log(f'기준일 {data["base_date"]} 리포트가 이미 있음')
             return

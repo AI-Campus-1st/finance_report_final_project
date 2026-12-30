@@ -127,7 +127,7 @@
 - `daily`에서 실패한 단계가 있어도 `news` 실행. 다른 `daily`가 실행 중이라 건너뛴 경우(종료 코드 2)에는 실행하지 않음
 - 단계마다 시작·종료 시각과 오류를 `pipeline_runs`에 기록. `--only`로 지정한 단계만 다시 실행 가능
 - 주기 이름 `news`는 `pipeline_runs.schedule`의 허용 값이라 이름을 바꾸면 마이그레이션이 필요
-- 생성 순서: 시장 1건, 산업군 4건. `sector_rules.load`와 `compute`는 한 번만 실행
+- 생성 순서: 시장 1건, 기준일 산업군 전체. `sector_rules.load`와 `compute`는 최대 한 번 실행
 - `report.py`의 날짜 지정 (평가용)
   - 지난 `--report-date`에는 `--base-date`가 필요하고, `--base-date`만 지정할 수 없음. `--base-date`는 `--report-date`보다 앞서야 함
   - 지난 날짜이거나 `--base-date`를 지정하면 이슈를 수집하지 않음
@@ -310,6 +310,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `new_events` | - | O | 새 사건 공시의 회사, 사건 종류, 접수번호, 제목, 날짜 |
 | `leaders`, `fiscal_year` | - | O | 시가총액 상위 5개의 재무 값과 기준 사업연도 |
 | `audit_unknown` | - | O | 감사의견을 확인할 수 없는 회사 수 |
+| `audit_unknown_companies` | - | O | 확인할 수 없는 회사의 종목코드와 회사명 목록 |
 | `analyst` | O | O | 증권사, 발표일, 대상, 의견 |
 | `analyst_headline` | O | - | 업계 의견 한 줄 요약 또는 `null` |
 | `watch` | - | O | 확인할 점 최대 3개 |
@@ -387,7 +388,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - `sector`: `personal_sector`, `chosen_sector` 순서로 찾아 리포트가 있는 첫 산업군의 최신 리포트. 시장 리포트와 날짜가 같지 않아도 표시. 산업군 1건의 생성이 실패한 날에 직전 리포트를 보여 주기 위함
 - `sector_trend`: 둘 다 리포트가 없을 때만 값이 있음. `chosen_sector`의 값을 최신 시장 리포트의 `body.sectors`에서 조회
 - 비로그인이면 `sector`와 `sector_trend` 모두 `null`
-- 리포트 제공 산업군 목록은 백엔드에 두지 않고 `reports`에 리포트가 있는지로 판단. 24개로 늘려도 백엔드 수정 없음
+- 리포트 제공 산업군 목록은 백엔드에 두지 않고 `reports`에 리포트가 있는지로 판단. 산업군 목록은 기준일 분류에서 조회
 
 ### 7-2. 리포트 상세
 

@@ -356,8 +356,11 @@ def compute(data):
         leaders = [{'stock_code': c, 'stock_name': name_of[c], 'market_cap': number(group.at[c, 'market_cap'], 0),
                     **{k: number(accounts.at[c, k]) if c in accounts.index else None
                        for k in ('revenue_growth', 'op_margin', 'debt_ratio')}} for c in group.index[:LEADER_COUNT]]
+        unknown_companies = [{'stock_code': code, 'stock_name': group.at[code, 'stock_name']}
+                             for code in sorted(set(group.index) - confirmed)]
         result[sector] = {**values, 'events': counts.get(sector, {}), 'fiscal_year': year, 'leaders': leaders,
-                          'audit_unknown': sum(c not in confirmed for c in group.index), 'findings': findings[sector]}
+                          'audit_unknown': len(unknown_companies), 'audit_unknown_companies': unknown_companies,
+                          'findings': findings[sector]}
     return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result}
 
 

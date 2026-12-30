@@ -3,6 +3,7 @@
 // - filing_date, new_events, audit_unknown이 없는 이전 리포트는 시세 기준일로 표시하고 새 사건 목록과 확인 불가 회사 수를 숨김
 import { Suspense, lazy } from 'react'
 import { Link } from 'react-router-dom'
+import { IconChevron } from '../components/icons.jsx'
 import { Issues, OpinionList } from './MarketSections.jsx'
 import { PERIODS, SourceLink, TrendTable, auditReasons, dartUrl, shortDate, signed } from './common.jsx'
 
@@ -48,25 +49,22 @@ function StockLink({ code, children }) {
 }
 
 function NewEvents({ events }) {
+  if (!events?.length) return null
   return (
     <div>
       <h3 className="eyebrow">새로 접수된 사건 공시</h3>
-      {events.length === 0 ? (
-        <p className="muted">새로 접수된 사건 공시가 없어요</p>
-      ) : (
-        <ul className="list">
-          {events.map((e) => (
-            <li key={e.rcept_no} className="source-row">
-              <SourceLink url={dartUrl(e.rcept_no)}>{e.title}</SourceLink>
-              <span className="meta">
-                <strong><StockLink code={e.stock_code}>{e.stock_name}</StockLink></strong>
-                <span>{EVENT_LABELS[e.event_type] ?? e.event_type}</span>
-                <span>{e.event_date} 접수</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="list">
+        {events.map((e) => (
+          <li key={e.rcept_no} className="source-row">
+            <SourceLink url={dartUrl(e.rcept_no)}>{e.title}</SourceLink>
+            <span className="meta">
+              <strong><StockLink code={e.stock_code}>{e.stock_name}</StockLink></strong>
+              <span>{EVENT_LABELS[e.event_type] ?? e.event_type}</span>
+              <span>{e.event_date} 접수</span>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -130,7 +128,7 @@ function Leaders({ leaders, year }) {
   )
 }
 
-function Audit({ values, unknown, year }) {
+function Audit({ values, unknown, unknownCompanies, year }) {
   const { count = 0, items = [] } = values ?? {}
   return (
     <section className="section">
@@ -156,7 +154,16 @@ function Audit({ values, unknown, year }) {
           </ul>
         </>
       )}
-      {unknown != null && <p className="small muted">감사의견을 확인할 수 없는 회사 {unknown}개</p>}
+      {unknownCompanies?.length ? (
+        <details className="claim-evidence">
+          <summary>감사의견을 확인할 수 없는 회사 {unknown}개 <IconChevron /></summary>
+          <ul className="list">
+            {unknownCompanies.map(({ stock_code, stock_name }) => (
+              <li key={stock_code}><StockLink code={stock_code}>{stock_name}</StockLink></li>
+            ))}
+          </ul>
+        </details>
+      ) : (unknown != null && <p className="small muted">감사의견을 확인할 수 없는 회사 {unknown}개</p>)}
     </section>
   )
 }
@@ -207,12 +214,17 @@ export default function SectorSections({ report }) {
           <h2 className="section-title">주요 사건</h2>
           <p className="small muted">공시 기준 {shortDate(body.filing_date ?? report.base_date)}</p>
         </div>
-        {body.new_events && <NewEvents events={body.new_events} />}
+        <NewEvents events={body.new_events} />
         <EventCounts events={body.events} />
       </section>
       <Issues title="주요 이슈" issues={body.issues ?? []} />
       <Leaders leaders={body.leaders} year={body.fiscal_year} />
-      <Audit values={claims.find((c) => c.rule === 'audit_risk')?.values} unknown={body.audit_unknown} year={body.fiscal_year} />
+      <Audit
+        values={claims.find((c) => c.rule === 'audit_risk')?.values}
+        unknown={body.audit_unknown}
+        unknownCompanies={body.audit_unknown_companies}
+        year={body.fiscal_year}
+      />
       <Opinions opinions={body.analyst ?? []} />
     </>
   )
