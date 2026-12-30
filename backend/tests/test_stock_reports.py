@@ -260,3 +260,66 @@ def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, 
     assert data['audit']['opinions'][0]['opinion'] == '적정'
     assert [row['broker'] for row in data['opinions']] == ['표본증권', '예시증권']
     assert data['opinions'][0]['published_at'] == '2026-11-30'
+
+
+@pytest.mark.parametrize('code, before, after, reference, official', [
+    ('035720', 558000, 120500, 112000, '7.59'),
+    ('247540', 497400, 135900, 124700, '8.98'),
+    ('366030', 89900, 19500, 15000, '30.00'),
+])
+def test_official_change_replaces_legacy_cached_facts(client, db_session, code, before, after, reference, official):
+    from decimal import Decimal
+    from app.chat.report import report_chunks
+    from app.report_detail import load_report
+
+    day = date(2026, 1, 8)
+    with db_session.begin() as db:
+        db.add_all([
+            RawPrice(stock_code=code, trade_date=date(2026, 1, 7), source='krx', close=before),
+            RawPrice(stock_code=code, trade_date=day, source='krx', close=after,
+                     reference_price=reference, source_change_pct=Decimal(official)),
+        ])
+        legacy = Report(kind='stock', stock_code=code, base_date=day, report_date=day,
+                        headline=code, summary=['이전 산식'], body={'stock_name': code, 'facts': ['이전 산식']},
+                        status='generated', rule_version='stock-price-v1')
+        db.add(legacy)
+        db.flush()
+        report_id = legacy.report_id
+
+    response = client.get(f'/api/reports/{report_id}')
+    assert response.status_code == 200
+    report = response.json()
+    assert report['report_id'] == report_id
+    evidence, = report['claims'][0]['evidence']
+    assert evidence['reference_price'] == reference
+    assert evidence['change'] == float(official)
+    assert any(f'+{official}%' in line for line in report['summary'])
+    with db_session() as db:
+        db_report, claims = load_report(db, report_id, 1)
+        assert f'+{official}%' in report_chunks(db_report, claims)[0].content
+        assert db.get(Report, report_id).summary == ['이전 산식']
+
+
+def test_twenty_day_return_compounds_reference_moves():
+    from types import SimpleNamespace
+    from decimal import Decimal
+    from datetime import timedelta
+    from app.stock_prices import price_facts
+
+    # 첫 거래일의 분할 후 기준가격 100과 나머지 거래일 기준가격 100
+    before = date(2026, 1, 1)
+    prices = [
+        SimpleNamespace(trade_date=before + timedelta(days=offset), close=Decimal('101'),
+                        reference_price=Decimal('100'), source_change_pct=Decimal('1'))
+        for offset in range(20, 0, -1)
+    ]
+    prices.append(SimpleNamespace(trade_date=before, close=Decimal('500')))
+    _, claims, complete = price_facts(prices, '표본', '005930')
+    assert complete
+    assert claims[1].values['change'] == 22.02
+    missing = prices[5]
+    missing.reference_price = None
+    facts, claims, complete = price_facts(prices, '표본', '005930')
+    assert not complete
+    assert len(claims) == 1
+    assert any('최근 20거래일' in line for line in facts)

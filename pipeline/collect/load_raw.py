@@ -32,7 +32,7 @@ import re
 import socket
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -374,27 +374,41 @@ def to_int(value):
     return int(amount) if amount is not None else None
 
 
+def source_price_basis(row, close):
+    '''전일비에서 복원한 기준가격과 원천 등락률을 반올림 오차 범위에서 검증'''
+    difference = to_amount(row.get('CMPPREVDD_PRC'))
+    rate = to_amount(row.get('FLUC_RT'))
+    if difference is None or rate is None or not difference.is_finite() or not rate.is_finite():
+        return None, None
+    reference = close - difference
+    if reference <= 0 or abs(100 * difference / reference - rate) > Decimal('0.01'):
+        return None, None
+    return reference, rate
+
+
 def price_rows(path):
     '''KRX 일별 시세 CSV 1개를 raw_prices 행으로. 거래정지일은 원본대로 시가·고가·저가·거래량 0 (금융위 시세와 같은 규칙)'''
     with open(path, encoding='utf-8-sig', newline='') as f:
         for r in csv.DictReader(f):
             close = to_amount(r['TDD_CLSPRC'])
-            if close is None:
+            if close is None or not close.is_finite():
                 continue
+            reference, change_pct = source_price_basis(r, close)
             yield (r['ISU_CD'].strip(), to_date(r['BAS_DD'], '%Y%m%d'), 'krx', to_amount(r['TDD_OPNPRC']),
                    to_amount(r['TDD_HGPRC']), to_amount(r['TDD_LWPRC']), close, to_int(r['ACC_TRDVOL']),
-                   to_int(r['ACC_TRDVAL']), to_int(r['MKTCAP']), to_int(r['LIST_SHRS']), blank(r['MKT_NM']))
+                   to_int(r['ACC_TRDVAL']), to_int(r['MKTCAP']), to_int(r['LIST_SHRS']), blank(r['MKT_NM']),
+                   reference, change_pct)
 
 
-def load_prices(conn, price_dir=KRX_PRICE_DIR):
+def load_prices(conn, price_dir=KRX_PRICE_DIR, *, prices_from=None):
     with conn.cursor() as cur:
         cur.execute('SELECT max(trade_date) FROM raw_prices WHERE source = %s', ('krx',))
         last = cur.fetchone()[0]
-    since = last.strftime('%Y%m%d') if last else ''
+    since = prices_from.strftime('%Y%m%d') if prices_from else last.strftime('%Y%m%d') if last else ''
     paths = sorted(p for p in Path(price_dir).glob('*.csv') if p.stem >= since)
     log(f'raw_prices 대상 파일 {len(paths)}개 (기준 {since or "전체"})')
     columns = ['stock_code', 'trade_date', 'source', 'open', 'high', 'low', 'close', 'volume',
-               'trading_value', 'market_cap', 'listed_shares', 'market']
+               'trading_value', 'market_cap', 'listed_shares', 'market', 'reference_price', 'source_change_pct']
 
     def rows():
         for path in paths:
@@ -508,4 +522,12 @@ def run(targets=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('targets', nargs='*', choices=list(LOADERS), help='생략 시 전체')
-    run(parser.parse_args().targets)
+    parser.add_argument('--prices-from', type=date.fromisoformat, help='저장한 시세 CSV 재적재 시작일 YYYY-MM-DD')
+    args = parser.parse_args()
+    if args.prices_from is None:
+        run(args.targets)
+    elif args.targets == ['prices']:
+        with connect() as conn:
+            load_prices(conn, prices_from=args.prices_from)
+    else:
+        parser.error('--prices-from 옵션은 prices 단독 적재에서 사용')

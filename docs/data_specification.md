@@ -577,6 +577,9 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 - `raw_news`는 웹 검색 이슈가 없는 과거 날짜의 이슈 집계에만 사용 (제안). 주제, 언론사, 건수만 쓰고 제목과 본문은 표시하지 않음
 - `pykrx` 수정주가는 2026-12-04까지만 있고 2026-12-25 이후 수집 가능 여부를 확인하지 않아 사용하지 않음
 
+- 종목 리포트용 원천 등락률은 `raw_prices.reference_price`, `source_change_pct`에 저장. `TDD_CLSPRC - CMPPREVDD_PRC`로 복원한 기준가격과 `FLUC_RT`가 0.01%p 안에서 일치한 값만 사용
+- 기존 원천 CSV가 남아 있으면 `python pipeline/collect/load_raw.py prices --prices-from YYYY-MM-DD`로 대상 기간 재적재. 저장된 종목 리포트는 상세·챗봇 조회에서 같은 ID로 보완
+
 ## 13. 확정이 필요한 항목
 
 | 항목 | 제안 | 이유 |

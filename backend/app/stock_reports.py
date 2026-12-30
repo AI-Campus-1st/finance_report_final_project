@@ -14,8 +14,9 @@ from app.chat.llm import LLMUnavailable, OpenAIClient
 from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
-from app.models import RawPrice, Report, ReportClaim, StockSector
+from app.models import RawPrice, Report, StockSector
 from app.stock_profile import stock_profile
+from app.stock_prices import LONG_PERIOD, RULE_VERSION, price_facts, price_query
 
 router = APIRouter(prefix='/api/reports', dependencies=[Depends(get_current_user_id)])
 PROMPT_VERSION = 'stock-summary-v1'
@@ -69,28 +70,14 @@ def make_report(db, code, prices, today, *, use_llm):
     ).order_by(StockSector.base_date.desc()).limit(1))
     name = stock.stock_name if stock else code
     close = float(current.close)
-    facts = [f'{name} 종가는 {close:,.2f}원이에요.']
-    claims = []
-    for offset, period in ((1, '직전 거래일'), (20, '20거래일 전')):
-        if len(prices) <= offset:
-            continue
-        previous = prices[offset]
-        change = round((current.close / previous.close - 1) * 100, 2)
-        sentence = f'{name} 종가는 {period} 대비 {change:+.2f}% 변했어요.'
-        facts.append(sentence)
-        claims.append(ReportClaim(
-            seq=len(claims) + 1, text=sentence, tone='neutral', rule='stock_price_change',
-            values={'rule_name': 'KRX 종가 비교', 'change': float(change)},
-            evidence=[{'type': 'price', 'stock_code': code, 'stock_name': name,
-                       'date': current.trade_date.isoformat(), 'previous_date': previous.trade_date.isoformat(),
-                       'close': close, 'previous_close': float(previous.close), 'change': float(change)}],
-        ))
+    facts, claims, complete = price_facts(prices, name, code)
     summary, model = summarize(facts) if use_llm else (facts[:3], None)
     report = Report(report_date=today, base_date=current.trade_date, kind='stock', stock_code=code,
                     headline=f'{name[:51]} 종목 리포트', summary=summary,
                     body={'stock_name': name, 'close': close, 'facts': facts,
-                          'profile': stock_profile(db, code, current.trade_date)},
-                    status='generated' if model else 'data_only', rule_version='stock-price-v1',
+                          'profile': stock_profile(db, code, current.trade_date),
+                          'price_basis_complete': complete},
+                    status='generated' if model else 'data_only', rule_version=RULE_VERSION,
                     prompt_version=PROMPT_VERSION if model else None, llm_model=model)
     db.add(report)
     db.flush()
@@ -112,11 +99,8 @@ def created_today(db, today):
 def open_stock_report(code: Annotated[str, Path(pattern=r'^[0-9A-Z]{6}$')], response: Response,
                       db: Session = Depends(get_db)) -> StockReportResult:
     today = today_kst()
-    price_query = select(RawPrice).where(
-        RawPrice.stock_code == code, RawPrice.source == 'krx',
-        RawPrice.trade_date <= today, RawPrice.close > 0,
-    ).order_by(RawPrice.trade_date.desc())
-    base_date = db.scalar(price_query.with_only_columns(RawPrice.trade_date).limit(1))
+    query = price_query(code, today)
+    base_date = db.scalar(query.with_only_columns(RawPrice.trade_date).limit(1))
     if base_date is None:
         raise AppError(404, 'STOCK_PRICE_NOT_FOUND', '이 종목의 기준 시세가 없어요')
     report_id = cached_id(db, code, base_date)
@@ -137,6 +121,6 @@ def open_stock_report(code: Annotated[str, Path(pattern=r'^[0-9A-Z]{6}$')], resp
                 response.headers['Retry-After'] = '2'
                 return StockReportResult(report_id=None)
             use_llm = created_today(db, today) < DAILY_LLM_LIMIT
-        prices = db.scalars(price_query.where(RawPrice.trade_date <= base_date).limit(21)).all()
+        prices = db.scalars(query.where(RawPrice.trade_date <= base_date).limit(LONG_PERIOD + 1)).all()
         report_id = make_report(db, code, prices, today, use_llm=use_llm)
     return StockReportResult(report_id=report_id)

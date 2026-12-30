@@ -55,7 +55,9 @@ function EvidenceItem({ evidence: e, items }) {
         <span className="meta">
           <span>시세</span>
           <span>{e.date}</span>
-          <span>{e.previous_date}과 비교</span>
+          {e.method === 'krx_reference'
+            ? <span>KRX 기준가격 {e.reference_price.toLocaleString('ko-KR')}원</span>
+            : <span>{e.previous_date}{e.method === 'krx_chain' ? '부터 기준가격 등락률 연결' : '과 비교'}</span>}
         </span>
       </li>
     )
