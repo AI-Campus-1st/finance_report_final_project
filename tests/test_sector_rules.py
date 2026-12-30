@@ -193,3 +193,25 @@ def test_shared_values_match_backend():
     peers = constants('peers.py')
     for key, name in {'liabilities': 'LIABILITIES', 'equity': 'EQUITY', 'revenue': 'REVENUE', 'operating': 'OPERATING_INCOME'}.items():
         assert ast.literal_eval(peers[name]) == sr.ACCOUNTS[key]
+
+
+def test_reference_price_changes_period_ranking_without_changing_daily_rules():
+    source = data(last={'A1': -72.68, 'B1': 4})
+    before = sr.compute(source)
+    prices = source['prices']
+    sample = (prices['stock_code'] == 'A1') & (prices['trade_date'] == BASE)
+    prices.loc[sample, 'reference_price'] = 250.7
+    prices.loc[sample, 'source_change_pct'] = 8.97
+
+    after = sr.compute(source)
+
+    assert before['sectors'][CHIP]['return_1m'] < before['sectors'][BANK]['return_1m']
+    for period in ('1m', '3m', '6m'):
+        assert after['sectors'][CHIP][f'return_{period}'] == pytest.approx(2.24, abs=0.01)
+        assert after['sectors'][BANK][f'return_{period}'] == 1
+    assert before['market']['median_1d'] == after['market']['median_1d']
+    assert found(before, 'stock_move') == found(after, 'stock_move')
+    assert before['sectors'][ETC]['return_1m'] == after['sectors'][ETC]['return_1m']
+
+    prices.loc[sample, 'source_change_pct'] = float('nan')
+    assert sr.compute(source)['sectors'][CHIP]['return_1m'] == before['sectors'][CHIP]['return_1m']
