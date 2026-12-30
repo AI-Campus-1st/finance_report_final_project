@@ -426,3 +426,48 @@ def test_rights_burden_legacy_snapshot_reports_missing_data(client, use, db_sess
     llm, _ = use(ReportLLM({}), FakeRetriever([]))
     data = ask_report(client, rid, '이 업종의 유상증자 공시와 재무 부담에 해당되는 회사는 어디야?').json()
     assert '근거가 없어요' in data['answer'] and data['sources'] == [] and llm.calls == []
+
+
+SECTOR_NAMES = ['IT 서비스', 'IT 하드웨어', '기업 서비스', '반도체 및 디스플레이', '배터리 및 전기 장비', '소재', '자본재',
+                '자유소비재', '제약 및 바이오', '필수소비재']
+
+
+@pytest.mark.parametrize('asked,expected', [
+    ('배터리 산업에서', ['배터리 및 전기 장비']),
+    ('배터리 회사 중', ['배터리 및 전기 장비']),
+    ('배터리및전기장비 산업군에서', ['배터리 및 전기 장비']),
+    ('반도체 장비 업종에서', ['반도체 및 디스플레이']),
+    ('제약사 중', ['제약 및 바이오']),
+    ('IT 하드웨어에서', ['IT 하드웨어']),
+    ('이 산업군에서', []),
+    ('해당 업종의 기업 중', []),
+    ('', []),
+    ('2차전지 산업에서', None),   # 이름에 없는 말
+    ('IT 산업에서', None),        # 둘 이상에 들어 있는 말
+    ('소비재 업종에서', None),
+    ('전체 산업군에서', None),
+])
+def test_rights_burden_sector_asked_in_question(asked, expected):
+    from app.chat.rights_burden import asked_sectors
+    assert asked_sectors(f'{asked} 유상증자 공시를 냈고 산업군 부채비율 상위 25%인 회사는?', SECTOR_NAMES) == expected
+
+
+def test_rights_burden_does_not_answer_with_opened_sector(client, use, db_session):
+    '''다른 산업군을 줄여 쓰거나 찾을 수 없는 이름으로 물으면 열어 둔 산업군의 회사를 답하지 않음'''
+    rid = with_facts(db_session, kind='sector')
+    with db_session.begin() as db:
+        report = db.get(Report, rid)
+        opened = report.sector_name
+        report.body = {**report.body, 'filing_date': '2026-12-28'}
+        db.add(rights_finding(report, date(2026, 12, 28)))
+        db.execute(text('CREATE TABLE raw_disclosures (rcept_no text, report_nm text)'))
+        db.add(Report(report_date=report.report_date, base_date=report.base_date, kind='market', headline='시장', summary=[],
+                      body={'sectors': [{'sector_name': n} for n in dict.fromkeys([opened, *SECTOR_NAMES])]},
+                      status='data_only', rule_version='표본'))
+    other = next(n for n in ('배터리 및 전기 장비', '반도체 및 디스플레이') if n != opened)
+    use(ReportLLM({}), FakeRetriever([]))
+    question = ' 유상증자 공시를 냈고 부채비율이 높은 회사는?'
+    assert '표본회사' in ask_report(client, rid, '이 산업군에서' + question).json()['answer']
+    for asked, expected in [(other.split()[0] + ' 산업에서', other), ('2차전지 산업에서', '어느 산업군인지')]:
+        answer = ask_report(client, rid, asked + question).json()['answer']
+        assert expected in answer and '표본회사' not in answer

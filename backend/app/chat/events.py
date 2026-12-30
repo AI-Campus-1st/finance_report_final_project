@@ -179,9 +179,13 @@ def sector_day(db: Session, base_date: date) -> date | None:
 
 
 def match_sector(db: Session, base_date: date, asked: str) -> str | None:
-    '''기준일의 산업군 이름. 줄여 쓴 이름('반도체')은 하나로 정해질 때만 인정'''
+    '''기준일의 산업군 이름'''
     day = sector_day(db, base_date)
-    names = db.scalars(select(StockSector.sector_name).where(StockSector.base_date == day).distinct()).all()
+    return pick_sector(db.scalars(select(StockSector.sector_name).where(StockSector.base_date == day).distinct()).all(), asked)
+
+
+def pick_sector(names: list[str], asked: str) -> str | None:
+    '''줄여 쓴 이름('반도체')은 하나로 정해질 때만 인정'''
     if asked in names:
         return asked
     short = asked.removesuffix('산업군').removesuffix('산업').removesuffix('업종').strip()
