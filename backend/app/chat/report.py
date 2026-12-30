@@ -14,6 +14,12 @@ from app.models import Report, ReportClaim
 from app.report_detail import load_report
 from app.reports import latest_report
 
+# 분석 항목의 이름. 리포트에는 규칙마다 일부 대상만 저장하므로 전체 개수를 근거에 함께 적을 때 사용
+LIST_NAMES = {
+    'sector_move': '함께 움직인 산업군', 'stock_move': '산업군보다 크게 움직인 종목', 'event_surge': '평소보다 늘어난 공시(산업군과 공시 종류별)',
+    'opinion_gap': '증권사 의견과 흐름이 다른 대상', 'financial_burden': '부채비율이 높고 자금 조달 공시를 낸 회사',
+    'earnings_turn': '영업이익이 흑자나 적자로 바뀐 회사', 'audit_risk': '감사보고서에 주의할 내용이 있는 회사',
+}
 MAX_SECTORS = 2  # 리포트를 열지 않은 질문에 함께 쓰는 산업군 리포트 수
 RECEIPT = re.compile(r'[0-9]{14}')
 DATE = re.compile(r'(?<!\d)(\d{4})(?:-|년\s*)(\d{1,2})(?:-|월\s*)(\d{1,2})(?:일)?(?!\d)')
@@ -34,6 +40,28 @@ def parse_date(value: str) -> date | None:
         return None
 
 
+def list_ranges(claims: list[ReportClaim]) -> list[str]:
+    '''분석 항목별로 근거에 적힌 대상이 전체인지 일부인지 알리는 줄'''
+    lines = []
+    for claim in claims:
+        name, total, items = LIST_NAMES.get(claim.rule), claim.values.get('count'), claim.values.get('items')
+        if name and isinstance(total, int) and isinstance(items, list) and items:
+            # '나머지 2개'처럼 답해도 숫자 검사를 통과하도록 나머지 개수도 표시
+            shown = (f'{total}개를 모두 표시' if total <= len(items) else
+                     f'{total}개 중 {len(items)}개만 표시. 나머지 {total - len(items)}개는 리포트에 없음')
+            lines.append(f'목록 범위: {name} 전체 {shown}')
+    return lines
+
+
+def day_extremes(sectors: list[dict]) -> list[str]:
+    '''하루 중앙값이 가장 높은 산업군과 가장 낮은 산업군. 순위 줄만으로는 마지막 순위를 다르게 읽는 답변이 있어 따로 표시'''
+    medians = {s['sector_name']: s['median_1d'] for s in sectors if s.get('median_1d') is not None}
+    if not medians:
+        return []
+    return [f'하루 중앙값이 가장 {label} 산업군: {", ".join(n for n, v in medians.items() if v == value)} {value:+.2f}%'
+            for label, value in (('높은', max(medians.values())), ('낮은', min(medians.values())))]
+
+
 def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
     '''답변에 쓸 사실과 원문. 사실을 저장하지 않은 리포트는 기존 검색으로 연결'''
     facts = report.body.get('facts')
@@ -47,7 +75,10 @@ def report_chunks(report: Report, claims: list[ReportClaim]) -> list[Chunk]:
     opinions = report.body.get('analyst', [])
     # 리포트 여러 건을 함께 근거로 쓸 때 어느 대상의 값인지 구분
     target = report.body.get('stock_name') or report.sector_name or '시장 전체'
-    lines = [f'대상: {target}', f'시세 기준일 {report.base_date}', *facts]
+    lines = [f'대상: {target}', f'시세 기준일 {report.base_date}', *facts,
+             *day_extremes(report.body.get('sectors') or []), *list_ranges(claims)]
+    if report.kind == 'sector':
+        lines.insert(1, f'아래에 나온 회사는 모두 {target} 산업군 소속')
     if opinions:
         lines.append(f'제3자 증권사 의견: {json.dumps(opinions, ensure_ascii=False)}')
     add('report', f'report:{report.report_id}', '\n'.join(lines), report.headline, report.report_date)

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.chat import prompts, service
 from app.chat.events import EventAnswer
 from app.chat.report import numbers_supported, report_chunks
-from app.models import LlmUsage, Report
+from app.models import LlmUsage, Report, ReportClaim
 from tests.test_chat import FakeLLM, FakeRetriever, ROUTE_CONCEPT, ROUTE_FACT, chunk, use  # noqa: F401
 from tests.test_report_detail import seed
 
@@ -217,6 +217,32 @@ def test_stock_report_evidence_names_the_stock():
     report = Report(report_id=1, kind='stock', headline='가나전자 종목 리포트', report_date=date(2026, 12, 30),
                     base_date=date(2026, 12, 28), body={'stock_name': '가나전자', 'facts': ['종가 1,000원']})
     assert report_chunks(report, [])[0].content.startswith('대상: 가나전자\n')
+
+
+@pytest.mark.parametrize('kind,member', [('sector', True), ('market', False)])
+def test_evidence_tells_membership_and_list_range(kind, member):
+    '''산업군 리포트의 회사 소속과, 목록이 전체인지 일부인지를 근거에 표시'''
+    report = Report(report_id=1, kind=kind, sector_name=SECTOR if member else None, headline='리포트',
+                    report_date=date(2026, 12, 30), base_date=date(2026, 12, 28), body={'facts': ['근거']})
+    claims = [ReportClaim(rule=rule, text='', evidence=[], values=values) for rule, values in [
+        ('event_surge', {'count': 7, 'items': [{}] * 5}), ('audit_risk', {'count': 5, 'items': [{}] * 5}),
+        ('stock_move', {}), ('없는 규칙', {'count': 3, 'items': [{}]})]]
+    lines = report_chunks(report, claims)[0].content.split('\n')
+    assert (f'아래에 나온 회사는 모두 {SECTOR} 산업군 소속' in lines) == member
+    assert [line for line in lines if line.startswith('목록 범위')] == [
+        '목록 범위: 평소보다 늘어난 공시(산업군과 공시 종류별) 전체 7개 중 5개만 표시. 나머지 2개는 리포트에 없음',
+        '목록 범위: 감사보고서에 주의할 내용이 있는 회사 전체 5개를 모두 표시']
+    assert numbers_supported('전체 7개 중 5개이고 나머지 2개는 확인할 수 없어요', report_chunks(report, claims))
+
+
+def test_market_evidence_names_strongest_and_weakest_of_the_day():
+    sectors = [{'sector_name': name, 'median_1d': value} for name, value in
+               [('가', -1.98), ('나', 0.1), ('다', None), ('라', -1.98)]]
+    report = Report(report_id=1, kind='market', headline='리포트', report_date=date(2026, 12, 30),
+                    base_date=date(2026, 12, 28), body={'facts': ['근거'], 'sectors': sectors})
+    lines = report_chunks(report, [])[0].content.split('\n')
+    assert '하루 중앙값이 가장 높은 산업군: 나 +0.10%' in lines
+    assert '하루 중앙값이 가장 낮은 산업군: 가, 라 -1.98%' in lines
 
 
 def test_sector_without_report_uses_market(client, use, db_session):
