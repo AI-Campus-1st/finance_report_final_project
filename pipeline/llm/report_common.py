@@ -24,18 +24,13 @@ from psycopg.types.json import Jsonb
 from analyst_summary import BANNED as ADVICE
 from load_raw import log
 from news_brief import KST, parse_json
-from sector_rules import BURDEN_MONTHS, BURDEN_QUANTILE, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
+from sector_rules import BURDEN_MONTHS, BURDEN_TOP, CRITERIA, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
 
 PROMPT_VERSION = 'report-v2'  # v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함
 HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
 LINE_MAX = 160
 MAX_TOKENS = 6000
 MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
-BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
-# [근거 보기]에 표시할 규칙별 기준 문장. 기준값은 온톨로지의 thresholds에서 채움
-CRITERIA = {key: rule['criteria'].format(**{
-    **{name: '·'.join(value) if isinstance(value, list) else value for name, value in rule['thresholds'].items()},
-    'debt_ratio_quantile': BURDEN_TOP}) for key, rule in ONTOLOGY['rules'].items()}
 CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
 SECTOR_RULES = ('sector_move', 'event_surge')  # 판단 대상이 회사가 아닌 산업군인 규칙
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}

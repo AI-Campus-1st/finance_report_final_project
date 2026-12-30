@@ -22,8 +22,10 @@
   - 보정한 뒤에도 하루라도 가격제한폭을 넘은 종목은 기간 수익률에서 제외 (무상증자 권리락은 새 주식이 나중에 상장되어 급락으로 잡힘)
   - 한계: 기준가격을 적재하지 않은 과거 거래일은 가격제한폭 안의 권리락이 하락으로 잡힐 수 있음
 - 재무·감사는 기준일까지 제출된 최근 사업연도 사업보고서만 사용
-- 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_rules.py [--base-date 2026-12-02]`
+- 저장: `save_findings`가 판단 전체를 `rule_findings`에 저장. 리포트를 만들 때 `report.py`가 같은 계산 결과로 호출
+- 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_rules.py [--base-date 2026-12-02] [--filing-date 2026-12-03]`
   - 결과: `data/processed/sector_rules.json` (git 미포함)
+  - `--load-db`: `rule_findings`에도 저장
 '''
 import argparse
 import json
@@ -33,6 +35,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from psycopg.types.json import Jsonb
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'process')]
@@ -57,6 +60,11 @@ BURDEN_QUANTILE, BURDEN_MONTHS, FUNDING_TYPES, NO_DEBT_RULE = limits(
 BAD_AUDITS = set(*limits('audit_risk', 'opinions'))
 UNKNOWN_AUDIT = '확인 불가'
 OPINION_GAP, = limits('opinion_gap', 'market_gap_pp')
+BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
+# [근거 보기]에 표시할 규칙별 기준 문장. 기준값은 온톨로지의 thresholds에서 채움
+CRITERIA = {key: rule['criteria'].format(**{
+    **{name: '·'.join(value) if isinstance(value, list) else value for name, value in rule['thresholds'].items()},
+    'debt_ratio_quantile': BURDEN_TOP}) for key, rule in ONTOLOGY['rules'].items()}
 POSITIVE, NEGATIVE = {'바이', '비중확대'}, {'셀', '비중축소'}
 PRICE_LIMIT = 30.1  # 가격제한폭 30%. 정확히 30%인 날이 소수 오차로 빠지지 않도록 0.1 여유
 SHARES_CHANGE_MIN = 0.01
@@ -364,13 +372,33 @@ def compute(data):
     return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result}
 
 
+def save_findings(conn, result, filing_date=None):
+    '''compute() 결과의 판단 전체를 `rule_findings`에 저장 → 저장한 수. 시세와 공시 기준일이 같으면 통째로 교체'''
+    key = (result['base_date'], filing_date or result['base_date'])
+    rows = [(*key, seq, f['rule'], sector, f.get('stock_code'), f.get('stock_name'), Jsonb(f['values']), Jsonb(f['evidence']),
+             CRITERIA[f['rule']], result['rule_version'])
+            for seq, (sector, f) in enumerate(((s, f) for s, v in result['sectors'].items() for f in v['findings']), start=1)]
+    with conn.cursor() as cur:
+        cur.execute('DELETE FROM rule_findings WHERE base_date = %s AND filing_date = %s', key)
+        cur.executemany(
+            '''INSERT INTO rule_findings (base_date, filing_date, seq, rule, sector_name, stock_code, stock_name, values, evidence,
+                                          criteria, rule_version)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)''', rows)
+    conn.commit()
+    return len(rows)
+
+
 def main():
     from load_raw import connect
     parser = argparse.ArgumentParser(description='산업군별 값 계산과 분석 규칙 적용')
     parser.add_argument('--base-date', type=date.fromisoformat, help='기준일 YYYY-MM-DD (기본: 시세 마지막 거래일)')
+    parser.add_argument('--filing-date', type=date.fromisoformat, help='공시 기준일 YYYY-MM-DD (기본: 기준일)')
+    parser.add_argument('--load-db', action='store_true', help='판단 전체를 rule_findings에 저장')
     args = parser.parse_args()
     with connect() as conn:
-        result = compute(load(conn, args.base_date))
+        result = compute(load(conn, args.base_date, args.filing_date))
+        if args.load_db:
+            save_findings(conn, result, args.filing_date)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=1, allow_nan=False), encoding='utf-8')
     total = pd.Series([f['rule_name'] for s in result['sectors'].values() for f in s['findings']], dtype=str).value_counts()
