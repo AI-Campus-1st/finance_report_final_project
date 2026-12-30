@@ -9,6 +9,7 @@
   - 같은 날 같은 종류의 공시가 여러 건이면 세부 값(회차, 주식 수 등)이 가장 많이 같은 사건을 선택
   - 최초 공시가 수집 범위에 없으면 가장 이른 정정 공시를 대표로 쓰고, 사건 날짜는 본문의 최초제출일 사용
 - 정정 공시로 핵심 값(주식 수, 발행액 등)이 모두 지워지면 철회로 보고 `withdrawn_on`에 접수일 저장. 세부 값은 철회 전 값을 유지
+  - 뒤에 본문 없는 정정 공시가 와도 철회일을 유지하고, 값이 다시 채워진 정정 공시가 오면 철회 해제
 - 사건 날짜는 최초 공시의 접수일. 이사회 결의일·변경일은 세부 값에 저장
 - 세부 값은 마지막 정정 공시 기준. 본문에 값이 없거나 '-'이면 항목을 넣지 않음
 - 전체를 다시 계산해 접수번호 기준으로 갱신하고, 더 이상 나오지 않는 사건은 삭제하므로 재실행해도 중복되지 않음
@@ -27,7 +28,7 @@ sys.path.insert(0, str(ROOT / 'pipeline' / 'process'))
 
 from disclosure_rule_labels import norm_title  # noqa: E402
 
-RULE_VERSION = 'events-v1'
+RULE_VERSION = 'events-v2'  # v2: 철회 뒤 본문 없는 정정 공시가 와도 철회일 유지
 
 SUBSIDIARY = re.compile(r'(종속|자)회사의주요경영사항')
 EVENT_TITLES = [
@@ -232,12 +233,13 @@ def build_events(rows):
                 event_date, first_dates = ref, {ref}
         if event is None:
             event = {'rcept_no': rcept_no, 'corp_code': corp_code, 'stock_code': stock_code, 'event_type': kind,
-                     'event_date': event_date, 'details': {}, 'first_dates': first_dates, 'all_dates': set()}
+                     'event_date': event_date, 'withdrawn_on': None, 'details': {}, 'first_dates': first_dates, 'all_dates': set()}
             events.append(event)
         event['latest_rcept_no'] = rcept_no
         event['all_dates'] |= dates
         withdrawn = event['rcept_no'] != rcept_no and is_withdrawn(kind, body, details)
-        event['withdrawn_on'] = rcept_dt if withdrawn else None
+        if details or withdrawn:
+            event['withdrawn_on'] = rcept_dt if withdrawn else None
         if details and not (withdrawn and event['details']):  # 본문이 없거나 값이 지워진 정정 공시는 앞의 값을 유지
             event['details'] = details
     return [e for events in by_company.values() for e in events]
