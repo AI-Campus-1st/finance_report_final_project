@@ -165,6 +165,16 @@ class StockSector(Base):
     market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
 
 
+class MartPriceAdjustEvent(Base):
+    '''분할·병합·권리락일 (파이프라인 price_adjust_events 적재, 백엔드는 종목 차트용으로 필요한 열만 매핑)'''
+
+    __tablename__ = 'mart_price_adjust_events'
+
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    event_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+
+
 class MartSectorTrend(Base):
     '''업종 트렌드 지표 (파이프라인 sector_trend 적재, 백엔드는 조회만). 수익률은 비율(0.128 = 12.8%)'''
 

@@ -128,7 +128,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 출처 | 확인된 조건 | 이 서비스의 사용 방법 |
 |---|---|---|
 | DART | 개인 키 하루 20,000회 | 키마다 하루 19,000회에서 중단. 공시 제목과 원문 링크 표시 |
-| 공공데이터포털 시세·지수 | 한국거래소 자료. 공공누리 유형은 안내마다 달라 재확인 필요 | 지수 값, 계산한 수익률, 종목 리포트의 종가와 최근 60일 종가 차트 표시. 원본 시세는 외부에 배포하지 않음 |
+| 공공데이터포털 시세·지수 | 한국거래소 자료. 공공누리 유형은 안내마다 달라 재확인 필요 | 지수 값, 계산한 수익률, 종목 리포트의 종가와 최근 2년 시세 차트 표시. 원본 시세는 외부에 배포하지 않음 |
 | 미래에셋증권 게시판 | 자동 대량 수집 금지 고지 있음 | 하루 1회, 새 글의 제목만 수집. PDF 미수집, 목표주가 미저장 |
 | 한국거래소, KIND | 사전 동의 없는 복제·배포 금지 | 챗봇에 짧은 인용과 원문 링크만 표시 |
 | 금융감독원 | 비영리, 출처 표시. 원문 링크 사용 시 통지 필요 | 챗봇 출처 카드에 기관명과 링크 표시 |
@@ -187,7 +187,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 - 조회하지 않는 표와 비어 있는 표도 삭제하지 않음. 삭제하면 마이그레이션이 필요하고 얻는 이점이 없음
 - `raw_market_actions`는 스톡냥이 서버 DB에 비어 있음. 3-2의 방법으로 채운 DB에만 값이 있음
 - `raw_market_actions`와 `mart_sector_leaders`는 `fill_server.py`가 최신 날짜를 표시할 때만 조회
-- `mart_price_adjust_events`는 `event_links.py`와 `event_returns.py`가 분할·병합·권리락일을 제외할 때 조회
+- `mart_price_adjust_events`는 `event_links.py`와 `event_returns.py`가 분할·병합·권리락일을 제외할 때, 백엔드가 종목 리포트의 차트를 만들 때 조회
 - `news_briefs`에 새로 저장하는 배치는 없음
 - `corp_master`가 비어 있어도 챗봇은 `raw_disclosures`에서 회사를 찾음 (기존 동작)
 - `mart_disclosure_labels`는 챗봇 검색 자료의 부가 정보에만 쓰임. 비어 있어도 동작
@@ -355,7 +355,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 - 수집한 종가는 KRX 원 종가. `reference_price`, `source_change_pct`를 함께 검증해 적재한 거래일은 산업군 기간 수익률에 활용 (기술 명세서 5-2)
 - 원천 기준가격이 없는 거래일은 기존 시가총액 보정 범위 밖의 권리락이 하락으로 계산될 수 있음
 - 6개월 수익률에는 시세 121거래일이 필요
-- 종목 리포트의 등락률은 최근 21거래일의 `close`, `reference_price`, `source_change_pct`로 계산하고 거래량이 0인 날은 제외 (12장). 차트는 `base_date`까지 60일의 종가(`source = 'krx'`)이며 분할·병합을 보정하지 않음
+- 종목 리포트의 등락률은 최근 21거래일의 `close`, `reference_price`, `source_change_pct`로 계산하고 거래량이 0인 날은 제외 (12장). 차트는 `base_date`까지 730일의 시가·고가·저가·종가(`source = 'krx'`)이며 거래량이 0인 날을 제외하고 분할·병합을 보정하지 않음. 이동평균 계산은 기술 명세서 5-8
 - 시가총액 순위는 `raw_prices.market_cap` 사용. 종목 리포트의 업종 안 순위도 `base_date`의 `source = 'krx'` 값으로 계산. `stock_sectors.market_cap`은 KRICS 파일을 받은 날의 값이라 리포트에서 사용하지 않음
 
 재무와 감사의견
@@ -642,7 +642,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 
 | 기능 | 추가한 표, 열 | 사용하는 자료 |
 |---|---|---|
-| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns` |
+| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns`, `mart_price_adjust_events` |
 | RPT-07 관계 보기 | 없음 | `report_claims.values`, `report_claims.evidence` |
 | DAT-06 움직임과 공시·이슈 연결 | `event_links` | `raw_prices`, `raw_indicators`(`KS11`), `mart_price_adjust_events`, `raw_disclosures`, `stock_sectors`(종목 이름), `reports.body.issues` |
 | DAT-07 사건 뒤 주가 변화 | `event_returns` | `events`, `raw_disclosures.rcept_time`, `raw_prices`, `mart_price_adjust_events`, `stock_sectors` |

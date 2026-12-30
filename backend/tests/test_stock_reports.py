@@ -4,7 +4,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from threading import Event
 from types import SimpleNamespace
 
@@ -18,7 +18,8 @@ from app.chat.llm import LLMUnavailable
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.models import RawAnalystOpinion, RawPrice, Report
+from app.models import MartPriceAdjustEvent, RawAnalystOpinion, RawPrice, Report
+from app.stock_timeline import chart_prices
 
 URL = '/api/reports/stocks/005930'
 
@@ -185,6 +186,59 @@ def test_stock_detail_shows_only_timeline_links_through_its_base_date(client, db
     assert [row['date'] for row in timeline['prices']] == ['2026-01-05', '2026-01-06']
     assert [move['date'] for move in timeline['moves']] == ['2026-01-06']
     assert [link['rcept_no'] for link in timeline['moves'][0]['links']] == ['20260106000001']
+
+
+def price_row(day, close, **values):
+    return RawPrice(**{'stock_code': '005930', 'trade_date': day, 'source': 'krx', 'open': close, 'high': close,
+                       'low': close, 'close': close, 'volume': 1, 'listed_shares': 1000, **values})
+
+
+def test_chart_prices_use_earlier_prices_for_averages_and_skip_halted_days(db_session):
+    last = date(2026, 12, 28)
+    with db_session.begin() as db:
+        db.add_all(price_row(last - timedelta(days=n), 1000 + n) for n in range(1, 760))
+        db.add(price_row(last, 1000, open=990, high=1010, low=980))
+        db.add(price_row(last + timedelta(days=1), 5000))
+    with db_session() as db:
+        rows = chart_prices(db, '005930', last)
+    assert rows[-1] == {'date': '2026-12-28', 'open': 990, 'high': 1010, 'low': 980, 'close': 1000, 'ma5': 1002,
+                        'ma20': 1009.5, 'ma60': 1029.5, 'ma120': 1059.5, 'ma200': 1099.5, 'adjustment': None}
+
+    with db_session.begin() as db:
+        halted = db.get(RawPrice, ('005930', last - timedelta(days=1), 'krx'))
+        halted.open = halted.high = halted.low = halted.volume = 0
+        db.get(RawPrice, ('005930', last - timedelta(days=2), 'krx')).open = 0
+    with db_session() as db:
+        rows = chart_prices(db, '005930', last)
+    assert [row['date'] for row in rows[-2:]] == ['2026-12-26', '2026-12-28']
+    assert rows[-2]['open'] is None
+    assert rows[-1]['ma5'] == (1000 + 1002 + 1003 + 1004 + 1005) / 5
+
+
+@pytest.mark.parametrize('kind, values, known', [
+    ('merge', {'close': 5500, 'listed_shares': 200}, False),
+    ('split', {'close': 210, 'listed_shares': 5000}, False),
+    ('rights', {'close': 900}, True),
+    ('other', {'close': 900, 'reference_price': 910}, False),
+    (None, {'close': 900, 'reference_price': 1000}, False),
+    (None, {'close': 900, 'reference_price': 1002}, False),
+    (None, {'close': 900, 'listed_shares': 1200}, False),
+])
+def test_chart_averages_restart_at_price_adjustment(db_session, kind, values, known):
+    start = date(2026, 12, 1)
+    with db_session.begin() as db:
+        db.add(price_row(start - timedelta(days=730), 1000))
+        db.add_all(price_row(start + timedelta(days=n), 1000) for n in range(10))
+        db.add_all(price_row(start + timedelta(days=n), **{**values, 'reference_price': values.get('reference_price') if n == 10 else None})
+                   for n in range(10, 15))
+        if known:
+            db.add(MartPriceAdjustEvent(stock_code='005930', event_date=start + timedelta(days=10), kind=kind))
+    with db_session() as db:
+        rows = chart_prices(db, '005930', start + timedelta(days=14))
+    assert [row['adjustment'] for row in rows] == [None] * 10 + [kind] + [None] * 4
+    assert rows[9]['ma5'] == 1000
+    assert (rows[10]['ma5'] is None) == bool(kind)
+    assert rows[14]['ma5'] == values['close']
 
 
 def test_daily_limit_uses_data_only_without_blocking_new_stock_reports(client, db_session, monkeypatch):

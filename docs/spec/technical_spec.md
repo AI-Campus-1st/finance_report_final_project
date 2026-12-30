@@ -262,7 +262,18 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 대상 기간의 기존 행을 지우고 다시 저장하므로 반복 실행해도 중복되지 않음
 - 연결된 자료가 없는 급변일은 저장하지 않으며 화면에도 표시되지 않음
-- 조회는 `backend/app/stock_timeline.py`의 `stock_timeline`. 리포트의 `base_date`까지 60일의 종가와 연결 자료를 상세 응답의 `timeline`(7-2)에 추가
+- 조회는 `backend/app/stock_timeline.py`의 `stock_timeline`. 리포트의 `base_date`까지 730일의 시세와 이동평균, 60일의 연결 자료를 상세 응답의 `timeline`(7-2)에 추가
+
+차트의 이동평균 (`chart_prices`)
+
+- 5·20·60·120·200거래일의 원 종가 평균. 표시 기간보다 앞선 시세까지 최대 700거래일을 읽어 계산. 거래량이 0인 날은 제외
+- 분할·병합·권리락일부터 거래일 수를 다시 셈. 거래일 수가 부족한 이동평균은 `null`
+- 조정일은 `mart_price_adjust_events`에서 조회. 이 표는 수동으로 적재하므로 표에 없는 날은 `price_adjustment`가 시세로 판정
+
+| 시세의 상태 | 조정으로 보는 조건 |
+|---|---|
+| 기준가격 있음 | 기준가격이 직전 거래일 종가와 0.3% 넘게 다름. 그 이하는 호가 단위로 맞춘 차이로 판단. 상장주식수가 1% 넘게 반대 방향으로 바뀌었으면 분할이나 병합, 아니면 `other` |
+| 기준가격 없음 | 종가가 직전 거래일보다 30.10% 넘게 바뀌고 상장주식수가 1% 넘게 반대 방향으로 바뀐 날만 분할이나 병합 |
 
 ### 5-9. 사건 뒤 수익률 (DAT-07)
 
@@ -296,7 +307,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 회원 | `users`, `sessions`, `login_attempts`, `user_sector_prefs`, `user_sector_signals`, `user_watchlist`, `user_activity_days`, `llm_usage` | 백엔드 |
 | 챗봇 검색 | `public_docs`, `glossary` | 배치가 저장, 백엔드가 조회 |
 | 실행 기록 | `pipeline_runs` | 배치가 저장, 백엔드가 조회(COM-03) |
-| 원본과 계산 자료 | `raw_*`, `mart_*` | 배치. `raw_prices`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_analyst_opinions`, `mart_sector_trend`는 백엔드도 조회 |
+| 원본과 계산 자료 | `raw_*`, `mart_*` | 배치. `raw_prices`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_analyst_opinions`, `mart_sector_trend`, `mart_price_adjust_events`는 백엔드도 조회 |
 
 - `events`, `event_returns`, `raw_disclosures`, `public_docs`는 백엔드에 ORM 모델을 두지 않고 SQL로 조회
 - 10장의 API가 추가로 조회하는 표: `news_briefs`, `raw_news`, `mart_analyst_summaries`
@@ -396,7 +407,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 홈 카드의 항목에 `status`, `body`(`facts` 제외), `claims`, `timeline` 추가
 - 종목 리포트의 `body.profile` 형식은 데이터 명세서 7-3
-- `timeline`: 종목 리포트만 값이 있고 나머지는 `null`. `prices`는 `{date, close}` 목록, `moves`는 `{date, change, links}` 목록이며 최근 급변일부터 정렬
+- `timeline`: 종목 리포트만 값이 있고 나머지는 `null`. `prices`는 `{date, open, high, low, close, ma5, ma20, ma60, ma120, ma200, adjustment}` 목록이며 `adjustment`는 `split`, `merge`, `rights`, `other` 또는 `null`. `open`, `high`, `low`는 원천 값이 없거나 0이면 `null`. `moves`는 `{date, change, links}` 목록이며 최근 급변일부터 정렬
 - `links`: 데이터 명세서 12장의 `evidence`에 `link_id`, `rcept_no`, `report_id`를 추가한 값. 공시를 이슈보다 먼저 정렬
 - `claims`: `claim_id`, `seq`, `text`, `tone`, `rule`, `rule_name`, `criteria`, `values`, `evidence`
 - `rule_name`과 `criteria`는 `values`에 저장된 값. 두 값이 없는 이전 시장·산업군 리포트는 `null`이고, 화면은 `ClaimList.jsx`의 `RULE_NAMES`로 규칙 이름만 표시. 종목 리포트는 `criteria`가 항상 `null`
@@ -594,7 +605,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/MarketSections.jsx` | 지수·금리, 산업군 순위, 주요 공시, 이슈, 의견 |
 | `reports/SectorSections.jsx` | 흐름, 사건, 이슈, 대표 기업, 감사의견, 의견, 확인할 점. 대표 기업과 새 사건 공시의 종목명은 `/reports/stocks/:code`로 연결 |
 | `reports/TrendChart.jsx` | 1·3·6개월 산업군과 시장 수익률 막대 차트. 필요할 때만 내려받음 |
-| `reports/StockTimeline.jsx` | 종목 리포트의 종가 선 차트와 급변일별 공시·이슈 목록. Recharts 없이 SVG로 표시 |
+| `reports/StockTimeline.jsx` | 종목 리포트의 주가 차트 자리와 급변일별 공시·이슈 목록 |
+| `reports/PriceChart.jsx` | 종목 시세의 선·캔들 차트. 기간, 이동평균선 선택과 툴팁. 필요할 때만 내려받음 |
 | `reports/StockProfile.jsx` | 종목 리포트의 업종 내 위치와 재무 비교, 감사의견, 애널리스트 의견 |
 | `reports/SimilarCases.jsx` | 종목 리포트의 비슷한 사례 표. 상세와 따로 조회하고, 실패하면 이 자리에만 [다시 시도] 표시 |
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
@@ -698,7 +710,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_report_chat.py` | 리포트 근거 답변, 숫자 대조, 없는 리포트에서 질문 수가 줄지 않음, 리포트를 열지 않은 질문의 리포트 선택과 검색 전환 |
 | `backend/tests/test_event_filter.py` | 조건 검증, 철회 제외, 리포트와 같은 건수, 0건 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |
-| `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 기본 문장 저장, 하루 LLM 한도, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료. OpenAI SDK만 대체하고 `OpenAIClient` 생성 인자까지 확인 |
+| `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 기본 문장 저장, 하루 LLM 한도, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. OpenAI SDK만 대체하고 `OpenAIClient` 생성 인자까지 확인 |
 
 - 백엔드의 사건 5종 목록(`chat/events.py`)이 `shared/ontology.json`과 같은지는 테스트로 확인하지 않음
 
