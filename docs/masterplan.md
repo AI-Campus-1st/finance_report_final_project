@@ -22,6 +22,7 @@
 | 서버의 수집 실패, 빠진 자료 처리 | [데이터 수집](ops/data_collection.md) 2, 3장 | [문제 해결 기록](ops/troubleshooting.md) |
 | 오류 원인 조사 | [문제 해결 기록](ops/troubleshooting.md) | [기술 명세서](spec/technical_spec.md) 14장 |
 | 테스트, 평가 | [기술 명세서](spec/technical_spec.md) 13장 | `eval/`의 해당 문서 |
+| 온톨로지, 챗봇, 데이터 정제의 시도별 지표 변화 확인 | `log/`의 해당 프로젝트 폴더 | - |
 
 로컬 실행 방법은 저장소 루트의 `README.md`
 
@@ -48,6 +49,15 @@ docs/
     web_comparison.md       웹 검색 비교 기록지
     user_eval.md            사용자 평가
     test_cases.md           테스트 상황
+  log/                      시도별 지표 기록 (포트폴리오용)
+    finance_report/         이 저장소의 기록
+      ontology.md           온톨로지와 분석 문장
+      chatbot.md            리포트 챗봇
+      data_eda.md           데이터 탐색과 정제
+    stock_nyange/           스톡냥이 저장소의 기록
+      chatbot.md            검색 기반 챗봇
+      data_eda.md           데이터 탐색과 정제
+      community_filter.md   커뮤니티 게시물 판별
 ```
 
 ## 3. 명세서별 내용
@@ -85,6 +95,17 @@ docs/
 | [웹 검색 비교 기록지](eval/web_comparison.md) | 비교할 리포트를 만드는 방법, 정확도 판정 기준, 이름 배정 | 이름 배정표. **평가 참여자에게 보여 주지 않음** |
 | [사용자 평가](eval/user_eval.md) | 진행 순서, 안내와 동의, 질문지, 앱 과제, 기록지 | 진행자가 읽는 문장, 참여자 기록 |
 | [테스트 상황](eval/test_cases.md) | 정상·오류·예외 상황, 매매 판단 거절, 자동 테스트 실행 결과 | 직접 실행해 확인한 결과와 날짜 |
+
+### 3-5. 시도별 기록 (`log/`)
+
+평가 지표와 시도마다의 지표 변화, 변경사항, 개선점, 한계를 정리한 포트폴리오용 기록. 명세서가 아니므로 현재 동작의 기준으로 사용하지 않음
+
+| 폴더 | 문서 | 내용 |
+|---|---|---|
+| `log/finance_report/` | [온톨로지](log/finance_report/ontology.md), [챗봇](log/finance_report/chatbot.md), [데이터](log/finance_report/data_eda.md) | 이 저장소의 시도 |
+| `log/stock_nyange/` | [챗봇](log/stock_nyange/chatbot.md), [데이터](log/stock_nyange/data_eda.md), [게시물 판별](log/stock_nyange/community_filter.md) | 스톡냥이 저장소의 시도 |
+
+- 두 프로젝트의 기록은 서로 이어서 쓰거나 비교하지 않음
 
 ## 4. 명세서 사이의 관계
 
@@ -127,5 +148,5 @@ flowchart TD
 - 문서를 추가하거나 이름, 위치를 바꾸면 이 문서의 1 ~ 4장을 함께 수정
 - 파일 이름은 영어 소문자와 밑줄(`_`) 사용
 - "(제안)"은 팀 확정 전이라는 표시. 확정되면 삭제
-- 변경 이력은 문서에 적지 않음. git 기록으로 확인
+- 변경 이력은 문서에 적지 않음. git 기록으로 확인. `log/`는 시도별 지표를 남기는 폴더라 예외이며, `eval/`의 수치를 요약해 적을 수 있음
 - `eval/web_comparison.md` 3장의 이름 배정표는 `tests/test_web_report.py`가 읽으므로 형식 유지
