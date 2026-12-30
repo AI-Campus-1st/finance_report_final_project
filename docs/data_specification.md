@@ -568,7 +568,12 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | DAT-07 사건 뒤 주가 변화 | `event_returns` | `rcept_no`, `days`(1, 5, 20, 60), `stock_return`, `sector_return`, `control_return` | `events`, `raw_prices`, `stock_sectors` |
 | RPT-07 관계 보기 | 없음 | - | `shared/ontology.json`, `report_claims.values`, `report_claims.evidence` |
 
-- 표본 수와 중앙값은 `event_returns`를 조회할 때 계산하고 따로 저장하지 않음
+- 수익률 단위는 %. 장 마감(15:30) 이전·시각 미상 공시와 휴일 공시는 직전 KRX 종가, 15:30 이후 거래일 공시는 당일 KRX 종가가 기준. 기준일과 종료일을 함께 저장
+- 시세 공백·거래정지·알려진 분할·병합·권리락이 들어간 기간은 제외. 알려진 조정일 외에는 산업군 리포트의 일별 수익률 보정·제한폭 판정을 재사용하므로 아직 식별되지 않은 권리락은 남을 수 있음
+- 비교 종목은 같은 날짜 구간의 KOSPI·KOSDAQ 유효 시세 중 해당 종목을 제외한 중앙값. 산업군은 기준일 당시 KRICS 스냅샷과 시작일 시총으로 가중 평균. 스냅샷 또는 유효 종목이 부족하면 산업군 수익률 없음
+- 표본 수와 중앙값은 `GET /api/reports/event-returns?event_type=유상증자&as_of=YYYY-MM-DD`에서 조회할 때 계산. 비교값이 있고 종료일이 기준일 이하인 사건만 집계
+- 종목 리포트 화면은 `GET /api/reports/{report_id}/similar-cases`로 조회. 종목의 최근 사건을 종류별로 선택하고 선택한 공시 자체를 비교 표본에서 제외. 종료일과 공시 기준은 해당 리포트의 시세 기준일까지 제한
+- 신규 DB 전체 이력은 `python pipeline/process/event_returns.py --backfill`로 최초 적재. 이후 `daily`의 `calculate_event_returns`가 최근 기준 거래일 구간 갱신
 - `raw_news`는 웹 검색 이슈가 없는 과거 날짜의 이슈 집계에만 사용 (제안). 주제, 언론사, 건수만 쓰고 제목과 본문은 표시하지 않음
 - `pykrx` 수정주가는 2026-12-04까지만 있고 2026-12-25 이후 수집 가능 여부를 확인하지 않아 사용하지 않음
 

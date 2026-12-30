@@ -46,6 +46,7 @@ import dart_full_collect  # noqa: E402
 import disclosure_body  # noqa: E402
 import disclosure_events  # noqa: E402
 import event_links  # noqa: E402
+import event_returns  # noqa: E402
 import ecos_rates  # noqa: E402
 import fsc_corp_info  # noqa: E402
 import fsc_index  # noqa: E402
@@ -80,6 +81,7 @@ STEPS = {
         ('load_disclosures', partial(load_raw.run, ['disclosures'])),
         ('extract_disclosure_body', disclosure_body.run),
         ('extract_events', disclosure_events.run),  # 공시 본문 추출 뒤. 사건 5종을 events에 저장
+        ('calculate_event_returns', event_returns.run),
         ('label_disclosures', load_realdata_inputs.label_new_disclosures),  # 챗봇 검색 자료(embed_documents)에서 사용
         ('collect_analyst', mirae_analyst.run),  # 심화 F-54. 첫 실행은 최근 1개월치
         ('load_analyst', partial(load_raw.run, ['analyst'])),
