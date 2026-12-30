@@ -2,6 +2,7 @@
 // - 값은 저장된 body를 그대로 표시. 감사의견은 감사 위험 분석 문장의 값 사용
 // - filing_date, new_events, audit_unknown이 없는 이전 리포트는 시세 기준일로 표시하고 새 사건 목록과 확인 불가 회사 수를 숨김
 import { Suspense, lazy } from 'react'
+import { Link } from 'react-router-dom'
 import { Issues, OpinionList } from './MarketSections.jsx'
 import { PERIODS, SourceLink, TrendTable, auditReasons, dartUrl, shortDate, signed } from './common.jsx'
 
@@ -42,6 +43,10 @@ function Flow({ trend }) {
   )
 }
 
+function StockLink({ code, children }) {
+  return code ? <Link to={`/reports/stocks/${encodeURIComponent(code)}`}>{children}</Link> : children
+}
+
 function NewEvents({ events }) {
   return (
     <div>
@@ -54,7 +59,7 @@ function NewEvents({ events }) {
             <li key={e.rcept_no} className="source-row">
               <SourceLink url={dartUrl(e.rcept_no)}>{e.title}</SourceLink>
               <span className="meta">
-                <strong>{e.stock_name}</strong>
+                <strong><StockLink code={e.stock_code}>{e.stock_name}</StockLink></strong>
                 <span>{EVENT_LABELS[e.event_type] ?? e.event_type}</span>
                 <span>{e.event_date} 접수</span>
               </span>
@@ -112,7 +117,7 @@ function Leaders({ leaders, year }) {
           <tbody>
             {leaders.map((s) => (
               <tr key={s.stock_code}>
-                <th scope="row">{s.stock_name}</th>
+                <th scope="row"><StockLink code={s.stock_code}>{s.stock_name}</StockLink></th>
                 <td>{signed(s.revenue_growth, '%')}</td>
                 <td>{ratio(s.op_margin)}</td>
                 <td>{ratio(s.debt_ratio)}</td>

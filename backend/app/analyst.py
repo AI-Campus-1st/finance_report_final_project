@@ -122,7 +122,7 @@ def sector_opinions(db: Session, today: date) -> SectorOpinionList:
         if summary else None)
 
 
-def stock_opinions(db: Session, stock_code: str, today: date) -> StockOpinionList:
+def stock_opinions(db: Session, stock_code: str, today: date, *, all_brokers: bool = False) -> StockOpinionList:
     rows = list(db.scalars(select(RawAnalystOpinion)
                            .where(RawAnalystOpinion.target_type == 'stock', RawAnalystOpinion.stock_code == stock_code,
                                   RawAnalystOpinion.published_at <= today)
@@ -130,10 +130,11 @@ def stock_opinions(db: Session, stock_code: str, today: date) -> StockOpinionLis
     start = today - timedelta(days=STOCK_DISPLAY_DAYS)
     latest: dict[str, RawAnalystOpinion] = {}
     for row in rows:
-        if row.published_at >= start:
+        if (all_brokers or row.published_at >= start) and row.opinion_raw.lower() in STOCK_LEVELS:
             latest.setdefault(row.broker, row)
-    latest_only = not latest and bool(rows)
-    picked = rows[:1] if latest_only else list(latest.values())
+    fallback = next((row for row in rows if row.opinion_raw.lower() in STOCK_LEVELS), None)
+    latest_only = not latest and fallback is not None
+    picked = [fallback] if latest_only else list(latest.values())
     opinions = [StockLevelOpinion(broker=r.broker, level=STOCK_LEVELS[r.opinion_raw.lower()], published_at=r.published_at)
                 for r in picked]
     counts = {level: sum(o.level == level for o in opinions) for level in LEVELS}
