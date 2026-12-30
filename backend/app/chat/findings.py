@@ -135,14 +135,14 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter) -> Even
             lines.append('구분: ' + ', '.join(f'{label} {n}곳' for label, n in counts.most_common()) + overlap)
 
     limit = DETAIL_LIMIT_BURDEN if 'financial_burden' in asked else DETAIL_LIMIT
-    cited: dict[str, str] = {}
+    cited: dict[str, tuple[str, str]] = {}  # 접수번호: (회사 이름, 제목이 없을 때 쓸 이름)
     for rows in matched[:limit]:
         first = next(iter(rows.values()))
         place = [first.sector_name] if sector is None else []
         lines.append('- ' + ' · '.join([first.stock_name, *place, *(d for rule in asked for d in details(rule, rows[rule].values))]))
         for rule in asked:
             for receipt, title in receipts(rows[rule]):
-                cited.setdefault(receipt, title)
+                cited.setdefault(receipt, (first.stock_name, title))
     rest = [next(iter(rows.values())) for rows in matched[limit:]]
     if rest and (sector is not None or len(matched) <= NAME_LIMIT):
         lines.append(f'그 밖의 {len(rest)}곳: ' + ', '.join(row.stock_name for row in rest))
@@ -154,6 +154,6 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter) -> Even
         lines.append('조건에 해당하는지만 확인한 결과이고, 매매 판단은 아니에요.')
 
     titles = {row.rcept_no: row.report_nm for row in db.execute(TITLES, {'keys': list(cited)})} if cited else {}
-    sources = [disclosure_source(n, key, (titles.get(key) or title).strip(), f'{key[:4]}-{key[4:6]}-{key[6:8]}')
-               for n, (key, title) in enumerate(cited.items(), start=1)]
+    sources = [disclosure_source(n, key, f'{name} · {(titles.get(key) or title).strip()}', f'{key[:4]}-{key[4:6]}-{key[6:8]}')
+               for n, (key, (name, title)) in enumerate(cited.items(), start=1)]
     return EventAnswer('\n'.join(lines), sources, list(cited))
