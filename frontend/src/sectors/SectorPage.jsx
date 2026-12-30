@@ -1,6 +1,7 @@
 // 산업군 1개 (/sectors/:name, RPT-04·RPT-05): 최근 1·3·6개월 흐름, 최신 리포트, 지난 리포트
 // - 흐름은 산업군 목록과 같은 응답(GET /api/sectors/overview) 사용. 비로그인 포함 누구나
 // - 리포트(GET /api/reports?sector_name=)는 로그인 사용자만. 비로그인이면 그 자리에 로그인 안내
+// - 최신 리포트 카드의 [챗봇에게 질문하기]는 그 리포트로 챗봇 창 열기
 // - 리포트를 제공하지 않는 산업군은 로그인과 관계없이 준비 중 안내
 import { useEffect } from 'react'
 import { Link, useNavigationType, useParams } from 'react-router-dom'
@@ -9,6 +10,7 @@ import { IconChevron } from '../components/icons.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import useRequest from '../hooks/useRequest.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import AskButton from '../reports/AskButton.jsx'
 import { DetailLink, ReportMeta, Summary, TrendTable, shortDate } from '../reports/common.jsx'
 
 function PastReports({ reports }) {
@@ -51,6 +53,7 @@ function SectorReports({ name }) {
         <Summary lines={latest.summary} />
         <div className="actions">
           <DetailLink report={latest} name="최신 리포트" className="primary block-mobile" />
+          <AskButton report={latest} />
         </div>
       </article>
       <PastReports reports={past} />

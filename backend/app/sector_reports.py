@@ -3,6 +3,7 @@
 - GET /api/sectors/overview: 24개 산업군의 흐름. 최신 시장 리포트에 저장된 값을 그대로 사용하고 다시 계산하지 않음. 로그인 불필요
   - 산업군마다 최신 리포트 번호(report_id) 추가. 리포트가 없는 산업군은 null
 - GET /api/reports?sector_name=&limit=: 산업군 1개의 리포트, 최신순 1~30건. 로그인 필요. 리포트가 없으면 빈 목록
+  - 항목은 홈 카드(ReportCard)와 같음. 최신 리포트 카드의 [챗봇에게 질문하기]에 추천 질문까지 사용
 '''
 
 from datetime import date
@@ -17,7 +18,7 @@ from app.activity import today_kst
 from app.auth import get_current_user_id
 from app.db import get_db
 from app.models import Report
-from app.reports import SectorTrend, latest_report
+from app.reports import ReportCard, SectorTrend, latest_report, report_cards
 
 MAX_REPORTS = 30
 
@@ -33,14 +34,6 @@ class SectorsOverview(BaseModel):
     report_date: date | None
     base_date: date | None
     sectors: list[OverviewSector]
-
-
-class ReportListItem(BaseModel):
-    report_id: int
-    report_date: date
-    base_date: date
-    headline: str
-    summary: list[str]
 
 
 def latest_report_ids(db: Session, today: date) -> dict[str, int]:
@@ -69,9 +62,8 @@ def sectors_overview(db: Session = Depends(get_db)) -> SectorsOverview:
 @router.get('/reports')
 def sector_reports(sector_name: Annotated[str, Query(min_length=1, max_length=100)],
                    limit: Annotated[int, Query(ge=1, le=MAX_REPORTS)] = MAX_REPORTS,
-                   _: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> list[ReportListItem]:
+                   _: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> list[ReportCard]:
     rows = db.scalars(select(Report).where(Report.kind == 'sector', Report.sector_name == sector_name,
                                            Report.report_date <= today_kst())
-                      .order_by(Report.report_date.desc()).limit(limit))
-    return [ReportListItem(report_id=r.report_id, report_date=r.report_date, base_date=r.base_date,
-                           headline=r.headline, summary=r.summary) for r in rows]
+                      .order_by(Report.report_date.desc()).limit(limit)).all()
+    return report_cards(db, rows)
