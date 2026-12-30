@@ -102,7 +102,10 @@ def group_claims(findings, stocks):
         if not found:
             continue
         found.sort(key=lambda f: (-stocks.get(f.get('stock_code'), {}).get('market_cap', 0), -f['values'].get('recent', 0)))
-        items = [{**{k: f[k] for k in ('stock_code', 'stock_name', 'sector_name') if k in f}, **f['values']} for f in found]
+        # 경로 검증에 쓰는 입력값은 rule_findings에만 유지
+        proof_fields = {'debt_inputs', 'rank_fraction', 'funding_months', 'rank_threshold'}
+        items = [{**{k: f[k] for k in ('stock_code', 'stock_name', 'sector_name') if k in f},
+                  **{k: v for k, v in f['values'].items() if k not in proof_fields}} for f in found]
         values = {'rule_name': RULES[rule], 'criteria': CRITERIA[rule], 'count': len(found), 'items': items[:MAX_ITEMS]}
         tone = 'negative' if rule in RISK_RULES else 'neutral'
         if rule in ('sector_move', 'stock_move'):

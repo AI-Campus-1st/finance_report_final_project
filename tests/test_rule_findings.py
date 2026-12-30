@@ -75,3 +75,31 @@ def test_failed_save_keeps_previous_findings_postgres(conn):
 def test_without_filing_date_uses_base_date_postgres(conn):
     sr.save_findings(conn, result(1))
     assert conn.execute('SELECT DISTINCT filing_date FROM rule_findings').fetchall() == [(BASE,)]
+
+
+
+def test_event_loading_uses_publication_and_withdrawal_at_cutoff_postgres(conn):
+    rows = [
+        ('20261227000001', date(2026, 12, 27), date(2026, 12, 29)),
+        ('20261229000002', date(2026, 12, 27), None),
+    ]
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO raw_prices (stock_code, trade_date, source, close) VALUES ('700001', %s, 'krx', 100)",
+                    (BASE,))
+        cur.executemany(
+            'INSERT INTO raw_disclosures (rcept_no, corp_code, corp_name, report_nm, rcept_dt) '
+            "VALUES (%s, '70000001', '표본', '유상증자 결정', %s)",
+            [(receipt, date.fromisoformat(receipt[:8])) for receipt, _, _ in rows],
+        )
+        cur.executemany(
+            'INSERT INTO events (rcept_no, latest_rcept_no, corp_code, stock_code, event_type, rule_version, event_date, withdrawn_on) '
+            "VALUES (%s, %s, '70000001', '700001', '유상증자', 'test', %s, %s)",
+            [(receipt, receipt, event_date, withdrawn) for receipt, event_date, withdrawn in rows],
+        )
+    try:
+        before = sr.load(conn, BASE, BASE)['events']
+        after = sr.load(conn, BASE, FILING)['events']
+        assert before['rcept_no'].tolist() == ['20261227000001']
+        assert after['rcept_no'].tolist() == ['20261229000002']
+    finally:
+        conn.rollback()

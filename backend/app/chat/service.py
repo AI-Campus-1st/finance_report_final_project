@@ -47,6 +47,7 @@ from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_F
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
                                 keyword_anchor, latest_corrections, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
+from app.chat.rights_burden import answer_rights_burden
 from app.activity import today_kst
 from app.config import get_settings
 from app.errors import AppError
@@ -141,6 +142,10 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
             and asks_recent_stock_disclosures(question)):
         result = recent_stock_disclosures(db, report)
         return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+
+    burden = answer_rights_burden(db, report, question)
+    if burden is not None:
+        return ChatResult(burden.text, 'events', burden.sources, cited_keys=burden.keys)
 
     candidates = glossary.definition_candidates(question)
     rows = retriever.find_term(candidates) if candidates else []

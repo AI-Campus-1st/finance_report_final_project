@@ -106,7 +106,7 @@ export default function RelationPage() {
       <section className="section" ref={graph}>
         <h2 className="section-title">연결된 자료</h2>
         <p className="small muted">
-          선은 자료가 서로 연결된다는 뜻이고, 주가가 움직인 원인을 뜻하지 않아요. 문장마다 대표 근거를 최대 5개까지 표시해요.
+          선은 자료가 서로 연결된다는 뜻이고, 주가가 움직인 원인을 뜻하지 않아요. 일반 분석은 대표 근거를 표시하고, 유상증자·재무 부담은 회사별 공시와 재무 근거를 함께 표시해요.
           {hidden > 0 && ` 산업군을 확인할 수 없는 근거 ${hidden}개는 그림에서 제외했어요.`}
         </p>
         <div className="relation-graph">

@@ -133,7 +133,9 @@ def load(conn, base_date=None, filing_date=None):
         'events': frame('''
             SELECT rcept_no, stock_code, event_type, event_date FROM events
             WHERE event_date BETWEEN %s::date - INTERVAL '13 months' AND %s
-              AND (withdrawn_on IS NULL OR withdrawn_on > %s)''', filing_date, filing_date, filing_date),
+              AND left(rcept_no, 8) <= %s
+              AND (withdrawn_on IS NULL OR withdrawn_on > %s)''',
+            filing_date, filing_date, f'{filing_date:%Y%m%d}', filing_date),
         'disclosures': frame('''
             SELECT rcept_no, stock_code, report_nm FROM raw_disclosures
             WHERE rcept_dt <= %s AND rcept_dt >= (
@@ -145,7 +147,7 @@ def load(conn, base_date=None, filing_date=None):
             ORDER BY published_at, post_id''', filing_date, filing_date),
         'financials': frame('''
             SELECT c.stock_code, f.fs_div, f.sj_div, f.row_no, f.account_id, f.account_nm, f.rcept_no,
-                   f.thstrm_amount::float8 AS amount, f.frmtrm_amount::float8 AS previous
+                   f.thstrm_amount AS amount, f.frmtrm_amount AS previous, f.currency
             FROM raw_financials f JOIN raw_corp_codes c USING (corp_code)
             WHERE c.stock_code IS NOT NULL AND f.reprt_code = '11011' AND f.bsns_year = %s
               AND (f.account_id = ANY(%s) OR f.account_nm = ANY(%s)) AND left(f.rcept_no, 8) <= %s''',
@@ -202,12 +204,17 @@ def pick_accounts(financials):
     has_cfs = set(financials.loc[financials['fs_div'] == 'CFS', 'stock_code'])
     rows = financials[(financials['fs_div'] == 'CFS') | ~financials['stock_code'].isin(has_cfs)]
     rows = rows[rows['amount'].notna()].sort_values(['stock_code', 'sj_div', 'row_no'])
-    rows = rows.astype({'amount': float, 'previous': float})  # 자료가 없을 때도 숫자 열로 유지
+    rows = rows.assign(source_amount=rows['amount'].map(str)).astype({'amount': float, 'previous': float})  # 자료가 없을 때도 숫자 열로 유지
     out = pd.DataFrame(index=sorted(set(rows['stock_code'])))
     for key, (ids, names, statements) in ACCOUNTS.items():
         found = rows[(rows['account_id'].isin(ids) | rows['account_nm'].isin(names)) & rows['sj_div'].isin(statements)]
         first = found.drop_duplicates('stock_code').set_index('stock_code')
         out[key], out[f'{key}_previous'] = first['amount'], first['previous']
+        if key in ('liabilities', 'equity'):
+            out[f'{key}_rcept_no'] = first['rcept_no']
+            out[f'{key}_source_amount'] = first['source_amount']
+            out[f'{key}_currency'] = first.get('currency')
+            out[f'{key}_fs_div'] = first['fs_div']
     out['rcept_no'] = rows.groupby('stock_code')['rcept_no'].max()
     # 자본이 0 이하(자본잠식)면 부채비율을 계산할 수 없어 가장 높은 값으로 처리
     out['debt_ratio'] = (out['liabilities'] / out['equity'] * 100).mask((out['equity'] <= 0) & out['liabilities'].notna(), np.inf)
@@ -219,6 +226,10 @@ def pick_accounts(financials):
 def number(value, digits=2):
     '''JSON에 넣을 숫자. 값이 없거나 무한대면 None'''
     return None if value is None or not np.isfinite(value) else round(float(value), digits)
+
+
+def optional_value(value):
+    return value if pd.notna(value) else None
 
 
 def disclosure(rcept_no, title=None):
@@ -304,11 +315,22 @@ def compute(data):
     for code in stocks.index:
         sector = sector_of[code]
         if sector not in NO_DEBT_RULE and debt_rank.get(code, 0) > BURDEN_QUANTILE and code in funding.groups:
+            inputs = {
+                name: {'amount': accounts.at[code, f'{name}_source_amount'],
+                       'rcept_no': optional_value(accounts.at[code, f'{name}_rcept_no']),
+                       'currency': optional_value(accounts.at[code, f'{name}_currency']),
+                       'fs_div': optional_value(accounts.at[code, f'{name}_fs_div'])}
+                for name in ('liabilities', 'equity')
+            }
             add('financial_burden', sector,
                 {'fiscal_year': year, 'debt_ratio': number(debt[code]), 'capital_impaired': bool(np.isinf(debt[code])),
-                 'sector_cutoff': number(cutoff[sector])},
-                [disclosure(accounts.at[code, 'rcept_no']),
-                 *({**disclosure(r.rcept_no), 'event_type': r.event_type} for r in funding.get_group(code).itertuples())], code)
+                 'sector_cutoff': number(cutoff[sector]), 'debt_inputs': inputs,
+                 'rank_fraction': float(debt_rank[code]), 'funding_months': BURDEN_MONTHS,
+                 'rank_threshold': BURDEN_QUANTILE},
+                [*({**disclosure(receipt), 'role': 'financial', 'stock_code': code} for receipt in dict.fromkeys(
+                    accounts.loc[code, ['liabilities_rcept_no', 'equity_rcept_no']]) if pd.notna(receipt)),
+                 *({**disclosure(r.rcept_no), 'role': 'funding', 'stock_code': code, 'event_type': r.event_type,
+                    'event_date': r.event_date.strftime('%Y-%m-%d')} for r in funding.get_group(code).itertuples())], code)
         if code in risky.groups:
             rows = risky.get_group(code)
             bad = sorted(set(rows['opinion_group']) & BAD_AUDITS)

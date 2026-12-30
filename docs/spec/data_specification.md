@@ -376,6 +376,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 - 모든 화면이 저장 값 `opinion`을 그대로 표시. 원문 표현은 `opinion_raw`에 보관
 - 증권사 업종명 11개만 산업군과 대응. 대응표에 없는 업종명은 산업군 리포트에 표시되지 않으므로 새 이름이 나오면 `ANALYST_SECTOR_MAP`에 추가
 
+- `rule_findings`의 재무 부담 판단에 실제 부채·자본 입력값과 통화, 연결·별도 구분, 재무 공시 번호 보관. 산업군 상세 API의 `rights_burden`은 기준일이 일치하고 경로·부채비율 검사를 통과한 판단만 조회
+
 ### 7-2. `reports`
 
 | 열 | 형식 | 내용 |
