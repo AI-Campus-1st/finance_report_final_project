@@ -1,4 +1,4 @@
-'''오류 응답 형식: {"error": {"code": ..., "message": ...}} (tech_spec 8-3)
+'''오류 응답 형식: {"error": {"code": ..., "message": ...}} (COM-04, docs/spec/technical_spec.md 7장)
 
 - AppError: 서비스가 직접 낸 오류 (code·message를 그대로 응답)
 - 요청 형식 검사(Pydantic) 실패: 422 VALIDATION_ERROR + 잘못된 필드 이름 목록(fields)

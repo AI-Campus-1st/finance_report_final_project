@@ -1,7 +1,7 @@
 '''KIND 투자유의사항 관리종목 현재 목록 수집 (일 스냅샷)
 
 - 용도: 종목 분석에서 관리종목 확인
-- 출처: KIND 투자유의사항 > 관리종목 (`docs/data_spec.md` 4-5 "KIND 관리종목")
+- 출처: KIND 투자유의사항 > 관리종목 (`docs/spec/data_specification.md` 3-2)
   - 화면 목록(`forward=adminissue_sub`)에는 종목코드가 없어 엑셀 다운로드 응답(`forward=adminissue_down`)을 사용
   - 엑셀 응답은 EUC-KR HTML 표 (종목명, 종목코드, 지정일, 지정사유)이며 시장 열이 없어 시장별(1 유가, 2 코스닥)로 따로 요청
   - 현재 지정 종목만 제공. 과거 지정·해제 이력은 이 메뉴로 재구성할 수 없으므로 매일 스냅샷을 쌓아 이력으로 사용
@@ -9,7 +9,7 @@
 - 결과: `data/raw/kind/market_actions/managed_<스냅샷일>.csv` (git 미포함)
   - 열: `stock_code`, `corp_name`, `market`, `action_type`(managed), `designated_on`, `reason_raw`, `snapshot_on`
   - `raw_market_actions` 테이블 열과 같은 이름. 같은 날 다시 실행하면 파일을 덮어씀
-- 수집 원문(지정 사유)은 서비스 화면에 그대로 재게시하지 않음 (`docs/data_spec.md` KIND 이용 조건)
+- 수집 원문(지정 사유)은 서비스 화면에 그대로 재게시하지 않음 (`docs/spec/data_specification.md` 3-4)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/kind_market_actions.py`
 '''
 import html

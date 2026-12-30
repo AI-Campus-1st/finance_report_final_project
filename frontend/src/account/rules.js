@@ -1,4 +1,4 @@
-// 계정 입력 규칙과 오류 문구 (screen_spec 14절 POP-01·POP-08·POP-11)
+// 계정 입력 규칙과 오류 문구 (ACC-01·ACC-02, docs/spec/functions.md 4-5)
 // - 화면에서 먼저 검사해 바로 안내하고, 서버도 같은 규칙으로 다시 검사 (화면 검사는 편의용)
 
 // 닉네임: 한글(완성형)·영문·숫자·밑줄(_) 2~20자. 밑줄만으로는 불가, 공백·다른 특수문자 불가
@@ -26,7 +26,7 @@ export function isValidPassword(password) {
   return password.length >= PASSWORD_MIN && password.length <= PASSWORD_MAX
 }
 
-// 새 비밀번호 + 확인 검사 (가입·POP-08·POP-11 공통). 문제가 없으면 null
+// 새 비밀번호 + 확인 검사 (가입·새 비밀번호 설정·비밀번호 변경 공통). 문제가 없으면 null
 // - previous: 바꾸기 전 비밀번호(임시 또는 현재). 같은 값이면 previousMsg 반환
 export function checkNewPassword(password, confirm, previous, previousMsg) {
   if (!isValidPassword(password)) return MSG.passwordRule

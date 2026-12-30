@@ -1,4 +1,4 @@
-'''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴와 세션 인증 테스트 (F-03)'''
+'''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴와 세션 인증 테스트 (ACC-01·ACC-02)'''
 
 from dataclasses import replace
 from datetime import timedelta

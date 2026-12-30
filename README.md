@@ -150,6 +150,6 @@ npm --prefix frontend run build
 
 ## 참고
 
-- 코드 주석의 `F-`, `SCR-`, `POP-`, `CMP-` 번호와 `docs/tech_spec.md`, `docs/data_spec.md`, `screen_spec` 표기는 스톡냥이 저장소 문서 기준
+- 코드 주석의 기능 번호(`HOM-01` 등)는 기능 명세서 2장 기준 ([명세서 안내](docs/masterplan.md))
 - API 키는 `.env`에만 저장. 수집 데이터는 커밋 금지
 - 미래에셋증권 리서치 게시판, 시세, 뉴스 등 외부 자료는 공개 배포 전 이용 조건 확인 필요

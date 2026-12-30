@@ -1,4 +1,4 @@
-'''업종 대장주 비교 API (F-33, SCR-06, docs/tech_spec.md 6-5)
+'''업종 대장주 비교 API (WAT-01, docs/spec/technical_spec.md 10장)
 
 - 기준일: 종목→업종 대응표(stock_sectors)의 최신 기준일 (sector_trend 단계가 대장주 마트와 같은 날 적재)
 - 업종: 같은 (시장, 업종명)의 종목을 기준일 시가총액 순으로 정렬해 순위(rank)와 업종 종목 수(sector_size) 계산
@@ -12,7 +12,7 @@
 - 차트: 기간 시작일을 0%로 둔 누적 수익률. 시세 없는 날은 null
 - 로그인 사용자만
 - 관심 종목 업종 요약(GET /api/me/watchlist/sector-trends): 관심 종목 목록에 업종 트렌드(mart_sector_trend, 시장 대비)와
-  위 규칙의 내 종목 vs 대장주 비교를 붙여 응답 (관심 종목 화면, SCR-06)
+  위 규칙의 내 종목 vs 대장주 비교를 붙여 응답 (관심 종목 화면, WAT-01)
 - 오류: 6자리 숫자가 아니거나 시세·고유번호 어디에도 없는 종목 404 STOCK_NOT_FOUND, 업종 대응표에 없는 종목 404 SECTOR_NOT_FOUND
 '''
 

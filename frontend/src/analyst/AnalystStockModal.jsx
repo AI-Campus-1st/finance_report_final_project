@@ -1,7 +1,7 @@
-// POP-10 애널리스트 의견 (심화: F-54, screen_spec 20절)
+// 애널리스트 의견 (WAT-02, docs/spec/functions.md 4-4)
 // - 관심 종목 화면 [애널리스트 의견]을 누르면 열림. GET /api/analyst/stocks/{code} 응답을 그대로 표시
-// - E01 머리(종목명·기준일), E02 의견 분포 막대그래프(바이·홀드·셀 고정 순서, 0이어도 칸 표시),
-//   E03 증권사별 최신 의견, E04 안내·출처, E05 닫기
+// - 머리(종목명·기준일), 의견 분포 막대그래프(바이·홀드·셀 고정 순서, 0이어도 칸 표시),
+//   증권사별 최신 의견, 안내·출처, 닫기
 // - 최근 1주일 의견이 없으면 서버가 가장 최신 의견 1건만 보내고 latest_only = true → 안내 문구 표시
 // - 목표주가는 표시하지 않음 (응답에도 없음)
 import { useEffect, useState } from 'react'
@@ -84,7 +84,7 @@ export default function AnalystStockModal({ stock, onClose }) {
           </>
         ))}
 
-      {/* E04 안내·출처: 의견이 없어도 유지 */}
+      {/* 안내·출처: 의견이 없어도 유지 */}
       <p className="notice warn small">증권사 의견이며 투자 권유가 아니에요. 출처: 미래에셋증권 리서치 리포트</p>
     </Modal>
   )

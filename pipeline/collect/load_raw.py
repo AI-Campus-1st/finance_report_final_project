@@ -17,7 +17,7 @@
     - 분할·병합으로 과거 수정주가가 바뀌므로 증분 없이 전체 파일 upsert
   - `raw_indicators`: `data/raw/pykrx/index/kospi_fundamental.csv` (KOSPI 투자지표 `KOSPI_PER`·`KOSPI_PBR`·`KOSPI_DY`, source `pykrx`)
   - `raw_indicators`: `data/raw/fsc/index/*.csv` (금융위 KOSPI·KOSDAQ 지수 `KS11`·`KQ11`, source `fsc`, 대상 `market_index`)
-  - `raw_analyst_opinions`: `data/raw/mirae/report_list.jsonl` (미래에셋증권 리서치 게시판 목록, 심화 F-54)
+  - `raw_analyst_opinions`: `data/raw/mirae/report_list.jsonl` (미래에셋증권 리서치 게시판 목록, WAT-02·DAT-05)
     - 제목에서 의견을 꺼내 매핑된 글만 적재 (`mirae_analyst.parse_opinion`). 매핑이 바뀌면 다시 적재
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속

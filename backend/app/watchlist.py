@@ -1,4 +1,4 @@
-'''종목 검색과 관심 종목 API (F-02, SCR-06, docs/tech_spec.md 6-4)
+'''종목 검색과 관심 종목 API (WAT-01, docs/spec/functions.md 4-4)
 
 종목 범위
 - 종목→업종 대응표(stock_sectors) 최신 기준일의 종목 (KRICS 업종표에 있는 보통주)

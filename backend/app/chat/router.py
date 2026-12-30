@@ -1,4 +1,4 @@
-'''RAG 챗봇 API (로그인 사용자 전용, F-13~F-19, F-25)'''
+'''RAG 챗봇 API (로그인 사용자 전용, CHT-01~CHT-05, docs/spec/technical_spec.md 8장)'''
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session

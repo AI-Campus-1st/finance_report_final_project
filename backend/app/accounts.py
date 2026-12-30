@@ -1,17 +1,17 @@
-'''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴 (F-03, docs/tech_spec.md 6-4)
+'''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴 (ACC-01·ACC-02, docs/spec/functions.md 4-5)
 
 - POST /api/auth/signup: 닉네임·비밀번호 규칙 확인 → 대소문자 무시 중복 확인 → Argon2id 해시 저장 → 바로 로그인
 - POST /api/auth/login: 시도 제한 확인 → 비밀번호 확인 → 정지·임시 비밀번호 만료 확인 → 새 세션
-  - 응답의 must_change_password가 true면 임시 비밀번호 로그인 (화면이 POP-08 새 비밀번호 설정을 띄움)
+  - 응답의 must_change_password가 true면 임시 비밀번호 로그인 (화면이 새 비밀번호 설정 팝업을 띄움)
   - 새 비밀번호를 정하기 전에는 다른 API가 403 PASSWORD_CHANGE_REQUIRED (app/auth.py)
 - POST /api/auth/logout: 세션 삭제, 쿠키 삭제 (로그인하지 않았어도 204)
 - GET /api/me/account: 로그인 여부, 닉네임, 가입일, 새 비밀번호 설정 필요 여부, 업종 선택 필요 여부 (비로그인도 호출 가능)
-  - sector_required: 관심 업종(user_sector_prefs)을 아직 고르지 않은 회원이면 true (화면이 POP-12 업종 선택을 띄움, F-58)
-- PUT /api/me/password: 현재 비밀번호 확인 → 새 비밀번호 저장 (계정 화면 POP-11, 임시 비밀번호 로그인 후 POP-08)
+  - sector_required: 관심 업종(user_sector_prefs)을 아직 고르지 않은 회원이면 true (화면이 업종 선택 팝업을 띄움, ACC-03)
+- PUT /api/me/password: 현재 비밀번호 확인 → 새 비밀번호 저장 (계정 화면의 비밀번호 변경, 임시 비밀번호 로그인 후 새 비밀번호 설정)
   - 새 비밀번호는 가입 규칙과 같고 현재 비밀번호와 같으면 422. 현재 비밀번호가 틀리면 400 WRONG_PASSWORD
   - 현재 비밀번호 실패도 로그인 시도 제한과 같이 셈 (같은 login_attempts, 같은 기준)
   - 성공하면 임시 비밀번호 표시를 지우고, 현재 세션은 유지하고 같은 회원의 다른 세션은 삭제 (다른 기기 로그아웃)
-- DELETE /api/me: 회원탈퇴 (POP-03). users 행을 지우면 회원 테이블 행은 외래 키 ON DELETE CASCADE로 함께 삭제
+- DELETE /api/me: 회원탈퇴 (ACC-02). users 행을 지우면 회원 테이블 행은 외래 키 ON DELETE CASCADE로 함께 삭제
   - 성공하면 세션 쿠키도 지움
 
 로그인 시도 제한 (login_attempts)
@@ -68,8 +68,8 @@ class Account(BaseModel):
     logged_in: bool
     nickname: str | None
     joined_on: date | None  # 가입일 (한국 시간 기준)
-    must_change_password: bool  # 임시 비밀번호로 로그인해 새 비밀번호를 정해야 하면 true (POP-08)
-    sector_required: bool = False  # 관심 업종을 아직 고르지 않은 회원이면 true (POP-12)
+    must_change_password: bool  # 임시 비밀번호로 로그인해 새 비밀번호를 정해야 하면 true
+    sector_required: bool = False  # 관심 업종을 아직 고르지 않은 회원이면 true (ACC-03)
 
 
 class PasswordChange(BaseModel):

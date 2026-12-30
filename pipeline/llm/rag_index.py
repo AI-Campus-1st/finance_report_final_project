@@ -8,7 +8,7 @@
   - 시험 적재: --limit 50 (이때는 자료에서 빠진 문서 삭제를 하지 않음)
 - 바뀐 문서만 다시 임베딩: 문서 내용·임베딩 모델의 해시를 metadata.content_hash에 저장하고, 같으면 건너뜀
 - 자료에서 빠진 문서는 public_docs에서도 삭제 (예: 기간이 지난 공시)
-- 대상 범위 (tech_spec 6-2)
+- 대상 범위 (docs/spec/data_specification.md 8-1)
   - 공시: 본문이 추출된 최근 N년 (--disclosure-years, 기본 3)
   - 보도자료: 본문이 있는 최근 N년 (--press-years, 기본 5). 수집 스크립트는 별도 작업
 '''

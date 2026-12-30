@@ -1,4 +1,4 @@
-'''활동일 기록 (F-53, docs/tech_spec.md 6-4)
+'''활동일 기록 (docs/spec/data_specification.md 9장)
 
 - 로그인 상태의 API 요청마다 user_activity_days에 (회원, 한국 시간 날짜)를 upsert
   - 그날 첫 요청: 행 추가 (first_seen_at = last_seen_at = 요청 시각)

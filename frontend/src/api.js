@@ -43,14 +43,14 @@ export const api = {
     }),
   withdraw: () => request('/api/me', { method: 'DELETE' }),
 
-  // 관심 종목 (SCR-06, F-02)
+  // 관심 종목 (WAT-01)
   searchStocks: (q) => request(`/api/stocks/search?${new URLSearchParams({ q })}`),
   watchlist: () => request('/api/me/watchlist'),
   addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
   removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
   watchlistSectorTrends: () => request('/api/me/watchlist/sector-trends'),
 
-  // 챗봇 (CMP-01, F-13~F-19, F-25)
+  // 챗봇 (CHT-01~CHT-05)
   // webSearch: 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청
   // reportId: 질문 기준 리포트. 없으면 null
   chatAsk: (question, { webSearch = false, reportId = null } = {}) =>
@@ -66,7 +66,7 @@ export const api = {
   // 산업군 화면 (RPT-04·RPT-05)
   sectorsOverview: () => request('/api/sectors/overview'),
   sectorReports: (sectorName) => request(`/api/reports?${new URLSearchParams({ sector_name: sectorName })}`),
-  // 관심 업종 (F-58): 업종 목록, 선택한 업종 조회·변경 (POP-12)
+  // 관심 업종 (ACC-03): 업종 목록, 선택한 업종 조회·변경
   sectors: () => request('/api/sectors'),
   mySector: () => request('/api/me/sector'),
   setMySector: (sectorName) =>

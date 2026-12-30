@@ -1,4 +1,4 @@
-'''오늘의 뉴스 카드·업종 선택·업종 신호 테스트 (F-57, F-58)'''
+'''오늘의 뉴스 카드·업종 선택·업종 신호 테스트 (HOM-02·ACC-03, docs/spec/technical_spec.md 10장)'''
 
 from datetime import date, datetime, timedelta, timezone
 

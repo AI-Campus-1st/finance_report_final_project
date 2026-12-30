@@ -1,7 +1,7 @@
-'''미래에셋증권 리서치 리포트 게시판 목록 수집 (애널리스트 의견, 심화 F-54)
+'''미래에셋증권 리서치 리포트 게시판 목록 수집 (애널리스트 의견, WAT-02·DAT-05)
 
 - 게시판: `https://securities.miraeasset.com/bbs/board/message/list.do?categoryId=1521` (로그인 불필요, EUC-KR)
-- 목록의 작성일·게시글 번호·제목(부제목 앞 첫 줄)만 저장하고 PDF는 받지 않음 (`docs/data_spec.md` 3-6)
+- 목록의 작성일·게시글 번호·제목(부제목 앞 첫 줄)만 저장하고 PDF는 받지 않음 (`docs/spec/data_specification.md` 3-4)
 - 수집 범위
   - 첫 실행: 최근 1개월(31일)에 닿을 때까지 목록을 거슬러 올라감. 끝까지 받으면 `backfill_done.json` 기록
     - 업계 분석 표시 기간(1개월)을 첫 실행에서 모두 채움
@@ -48,7 +48,7 @@ STOCK_PATTERN = re.compile(r'\((?P<code>[0-9A-Z]{6})/(?P<opinion>[^/)]+)(?:/[^)]
 # 업종: 업종명 (의견/유지 또는 신규). 업종명에 '/'가 들어갈 수 있음 (자동차/모빌리티)
 SECTOR_PATTERN = re.compile(r'^(?P<sector>[^()]+?)\s*\((?P<opinion>[^/()]+)/[^()]*\)\s*$')
 
-# 원문 표현 → 표시 단계 (docs/data_spec.md 3-6 의견 매핑). 비교는 소문자로
+# 원문 표현 → 표시 단계 (docs/spec/data_specification.md 7-1). 비교는 소문자로
 STOCK_OPINIONS = {
     **dict.fromkeys(['buy', '매수', 'strong buy', 'trading buy', 'outperform'], '바이'),
     **dict.fromkeys(['hold', '보유', '중립', 'marketperform'], '홀드'),

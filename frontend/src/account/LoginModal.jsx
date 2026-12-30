@@ -1,8 +1,8 @@
-// POP-01 로그인·가입
+// 로그인·가입 (ACC-01)
 // - [로그인] [가입] 탭 전환. 가입 탭에서만 비밀번호 확인 표시
 // - 가입은 닉네임·비밀번호 규칙을 화면에서 먼저 검사, 로그인은 빈칸만 검사 (규칙 위반도 "맞지 않아요"로 안내)
 // - 서버 오류 문구(로그인 실패, 닉네임 중복, 시도 횟수 초과, 정지 계정 등)는 서버가 보낸 message를 그대로 표시
-// - 성공하면 onDone(결과) 호출. 결과의 must_change_password가 true면 임시 비밀번호 로그인 (POP-08로 이어짐)
+// - 성공하면 onDone(결과) 호출. 결과의 must_change_password가 true면 임시 비밀번호 로그인 (NewPasswordModal로 이어짐)
 import { useState } from 'react'
 import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'

@@ -1,5 +1,5 @@
 // 로그인 사용자 전용 화면 보호
-// - 비로그인이면 화면 대신 UI-LOCKED 안내와 [로그인하기] 표시 (계정 화면에서 POP-01을 바로 열기)
+// - 비로그인이면 화면 대신 잠금 안내(Locked)와 [로그인하기] 표시 (계정 화면에서 LoginModal을 바로 열기)
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
 import { Locked } from '../components/StatusView.jsx'

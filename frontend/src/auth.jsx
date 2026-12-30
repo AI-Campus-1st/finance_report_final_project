@@ -2,8 +2,8 @@
 // - 앱을 열 때와 AUTH_EVENT(로그인 풀림, 새 비밀번호 설정 필요)가 올 때 계정 정보(GET /api/me/account)로 확인
 // - 첫 확인이 끝나기 전에는 화면을 그리지 않음 (비로그인 화면이 잠깐 보였다 바뀌지 않도록)
 // - 계정 정보를 불러오지 못하면(백엔드 꺼짐 등) 비로그인으로 표시
-// - mustChangePassword: 임시 비밀번호로 로그인해 새 비밀번호(POP-08)를 정해야 하는 상태
-// - sectorRequired: 관심 업종을 아직 고르지 않은 회원 (가입 직후 등). 고를 때까지 POP-12를 닫을 수 없게 표시
+// - mustChangePassword: 임시 비밀번호로 로그인해 새 비밀번호를 정해야 하는 상태
+// - sectorRequired: 관심 업종을 아직 고르지 않은 회원 (가입 직후 등). 고를 때까지 SectorPickModal을 닫을 수 없게 표시
 // - user.joinedOn: 가입일 ('YYYY-MM-DD', 한국 시간 기준). 로그인·가입 직후에는 계정 정보를 다시 받아 채움
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { AUTH_EVENT, api } from './api.js'
@@ -66,11 +66,11 @@ export function AuthProvider({ children }) {
           })
           .catch(() => {})
       },
-      // 새 비밀번호(POP-08) 저장 후 호출
+      // 새 비밀번호 저장 후 호출
       passwordChanged() {
         setAccount((a) => (a ? { ...a, mustChangePassword: false } : a))
       },
-      // 관심 업종(POP-12)을 고른 뒤 호출
+      // 관심 업종을 고른 뒤 호출
       sectorChosen() {
         setAccount((a) => (a ? { ...a, sectorRequired: false } : a))
       },

@@ -1,5 +1,5 @@
 // 개발 서버: /api 요청을 FastAPI(8000)로 전달
-// PWA(F-45): Web App Manifest와 서비스 워커를 vite-plugin-pwa로 생성
+// PWA(COM-01): Web App Manifest와 서비스 워커를 vite-plugin-pwa로 생성
 // - 서비스 워커는 앱 틀·정적 파일(빌드 결과)만 미리 캐시
 // - /api 응답은 캐시하지 않음 (항상 서버 기준)
 // - 새 버전 배포 시 서비스 워커 자동 갱신(autoUpdate)

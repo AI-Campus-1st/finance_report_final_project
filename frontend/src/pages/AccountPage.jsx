@@ -1,9 +1,9 @@
-// SCR-09 계정
-// - 비로그인: 안내, [로그인] [가입] → POP-01
-// - 로그인: 닉네임, [비밀번호 변경](POP-11) [관심 업종 변경](POP-12) [로그아웃] [회원탈퇴](POP-03)
-// - 로그인 성공 후: 임시 비밀번호면 POP-08 → 홈 탭
-// - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (로그인 안내 바, 챗봇 잠금 안내 등)
-// - 새 비밀번호 설정이 필요한 상태로 들어오면(새로고침 등) POP-08을 임시 비밀번호 입력란과 함께 열기
+// 계정 화면 (ACC-01~ACC-03, docs/spec/functions.md 4-5)
+// - 비로그인: 안내, [로그인] [가입] → LoginModal
+// - 로그인: 닉네임, [비밀번호 변경](ChangePasswordModal) [관심 업종 변경](SectorPickModal) [로그아웃] [회원탈퇴](WithdrawModal)
+// - 로그인 성공 후: 임시 비밀번호면 NewPasswordModal → 홈 탭
+// - 주소에 ?auth=login 또는 ?auth=signup이 있으면 LoginModal을 바로 열기 (로그인 안내 바, 챗봇 잠금 안내 등)
+// - 새 비밀번호 설정이 필요한 상태로 들어오면(새로고침 등) NewPasswordModal을 임시 비밀번호 입력란과 함께 열기
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ChangePasswordModal from '../account/ChangePasswordModal.jsx'
@@ -26,7 +26,7 @@ export default function AccountPage() {
   const [modal, setModal] = useState(null)
   const [busy, setBusy] = useState(false)
 
-  // 주소에 ?auth=가 있고 비로그인이면 POP-01 열기
+  // 주소에 ?auth=가 있고 비로그인이면 LoginModal 열기
   // - 계정 화면에 있는 상태에서 로그인 안내 바를 눌러도 열리도록 처음 한 번이 아니라 주소가 바뀔 때마다 확인
   // - 연 뒤에는 ?auth=를 지워 새로고침·뒤로 가기 때 다시 열리지 않게 함
   useEffect(() => {
@@ -36,7 +36,7 @@ export default function AccountPage() {
     setSearchParams({}, { replace: true })
   }, [searchParams, setSearchParams, isLoggedIn])
 
-  // 로그인 직후가 아닌데 새 비밀번호 설정이 필요하면 POP-08 (임시 비밀번호는 모르므로 입력받음)
+  // 로그인 직후가 아닌데 새 비밀번호 설정이 필요하면 NewPasswordModal (임시 비밀번호는 모르므로 입력받음)
   useEffect(() => {
     if (mustChangePassword) setModal((m) => (m?.type === 'newPassword' ? m : { type: 'newPassword' }))
   }, [mustChangePassword])
@@ -49,7 +49,7 @@ export default function AccountPage() {
     else navigate('/home')
   }
 
-  // 지금 선택한 업종을 표시한 채 POP-12 열기
+  // 지금 선택한 업종을 표시한 채 SectorPickModal 열기
   async function openSector() {
     try {
       const { sector_name: current } = await api.mySector()
@@ -91,7 +91,7 @@ export default function AccountPage() {
             <p>
               <strong>{user.nickname}</strong> 님
             </p>
-            {/* SCR-09-E02 가입일 (한국 시간 기준) */}
+            {/* 가입일 (한국 시간 기준) */}
             {user.joinedOn && <p className="small muted">가입일 {user.joinedOn}</p>}
           </div>
         </div>

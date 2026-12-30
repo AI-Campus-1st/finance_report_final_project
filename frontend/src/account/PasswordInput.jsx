@@ -1,4 +1,4 @@
-// 비밀번호 입력: 가린 입력 + 눈 아이콘 버튼 (POP-01·POP-08·POP-11 공통)
+// 비밀번호 입력: 가린 입력 + 눈 아이콘 버튼 (LoginModal·NewPasswordModal·ChangePasswordModal 공통)
 // - type을 'password'와 'text' 사이에서 바꿔 글자를 가리거나 보여 줌. 눈: 가려진 상태, 빗금 친 눈: 보이는 상태
 // - 브라우저가 넣는 눈 아이콘(Edge)은 styles.css의 ::-ms-reveal에서 숨김
 import { useId, useState } from 'react'

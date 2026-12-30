@@ -3,7 +3,6 @@
 - 작성일: 2026-12-30
 - 근거: [기능 명세서](functions.md), [기획안](../plan/proposal.md), 이 저장소 develop `f196d8f`, [스톡냥이](https://github.com/AI-Campus-1st/stock_nyange) develop `d0c3e57`
 - "(제안)" 표시 항목은 팀 확정 전
-- 코드 주석의 `docs/tech_spec.md`는 스톡냥이 저장소의 기술 명세서. 이 문서와 장 번호가 다름
 
 ## 1. 설계 방향
 

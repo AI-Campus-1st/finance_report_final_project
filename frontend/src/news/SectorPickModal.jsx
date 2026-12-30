@@ -1,4 +1,4 @@
-// POP-12 관심 업종 선택 (F-58). screen_spec 21절
+// 관심 업종 선택 (ACC-03, docs/spec/functions.md 4-5)
 // - 업종 목록(GET /api/sectors)을 칩으로 보여 주고 1개 선택, [선택 완료]로 저장(PUT /api/me/sector)
 // - onClose가 없으면 닫기 버튼 없이 표시: 가입 직후와 업종을 고르지 않은 회원 (고를 때까지 다른 화면 이용 불가)
 // - 계정 화면 [관심 업종 변경]으로 열면 onClose가 있어 [닫기] 표시, 닫으면 기존 업종 유지

@@ -1,8 +1,8 @@
-'''근거 검색 (F-13): public_docs 벡터 검색, 재정렬, 출처 카드
+'''근거 검색 (CHT-02): public_docs 벡터 검색, 재정렬, 출처 카드
 
 - PgVectorRetriever: PostgreSQL + pgvector 전용 (코사인 거리 연산자 <=>)
 - 재정렬·출처 카드 생성은 DB 없이 계산하는 순수 함수라 테스트에서 바로 확인
-- 검색 결과는 챗봇 답변으로 다시 저장하지 않음 (6-3 9번)
+- 검색 결과는 챗봇 답변으로 다시 저장하지 않음 (docs/spec/data_specification.md 8-1)
 '''
 
 import re
@@ -118,7 +118,7 @@ def merge_glossary(glossary: list[Chunk], chunks: list[Chunk], top_k: int = TOP_
 
 
 def is_official(c: Chunk) -> bool:
-    '''사실 질문 근거로 인정하는 문서 (F-15): 공시·보도자료'''
+    '''사실 질문 근거로 인정하는 문서 (CHT-02): 공시·보도자료'''
     return c.source_type in OFFICIAL_TYPES
 
 
@@ -332,7 +332,7 @@ def recency(published_at: date, today: date) -> float:
 def rerank(chunks: list[Chunk], min_score: float, top_k: int = TOP_K,
            fact: bool = False, dates: frozenset[date] = frozenset(), max_disclosures: int | None = None,
            today: date | None = None, keyword_ids: frozenset[int] = frozenset()) -> list[Chunk]:
-    '''유사도 기준 미만 제거(F-16) 후 가중치를 더해 상위 top_k개 선택
+    '''유사도 기준 미만 제거 후 가중치를 더해 상위 top_k개 선택
     - 사실 질문이면 공시·보도자료(우리 DB 원문): +OFFICIAL_BOOST
     - 사실 질문이면 공시·보도자료의 최신 가중치(recency) 추가: 내용이 비슷하면 개정·시행 같은 최근 자료 우선
     - 발표일이 질문에 적힌 날짜(dates)와 같은 문서: +DATE_BOOST
@@ -385,7 +385,7 @@ def valid_citations(raw, chunk_count: int) -> list[int]:
 
 
 def source_cards(chunks: list[Chunk], citations: list[int]) -> list[dict]:
-    '''인용한 근거의 출처 카드 (F-14). 원문 주소가 같으면 카드 1장으로 합침
+    '''인용한 근거의 출처 카드 (CHT-02). 원문 주소가 같으면 카드 1장으로 합침
     - source_key로 비교하면 같은 공시의 본문(접수번호)과 항목 표(접수번호:table)가 카드 2장이 됨'''
     cards, seen = [], set()
     for n in citations:

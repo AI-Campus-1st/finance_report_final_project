@@ -210,7 +210,7 @@ CREATE TABLE raw_news (
 );
 CREATE INDEX idx_raw_news_date ON raw_news (news_date);
 
--- 애널리스트 의견 (F-54): 미래에셋증권 리서치 게시판 목록 제목에서 꺼낸 의견. 게시글 1건 = 1행
+-- 애널리스트 의견 (WAT-02·DAT-05): 미래에셋증권 리서치 게시판 목록 제목에서 꺼낸 의견. 게시글 1건 = 1행
 -- - 의견이 매핑된 글만 적재 (Not Rated·매핑에 없는 표현·해외 종목 제외). 목표주가 미저장
 -- - 6개월 밖 의견도 지우지 않음. 표시 기간은 API에서 계산
 CREATE TABLE raw_analyst_opinions (
@@ -249,7 +249,7 @@ CREATE TABLE corp_master (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 업종 대장주 비교 (F-33): sector_trend 단계가 매일 적재.
+-- 업종 대장주 비교 (DAT-02): sector_trend 단계가 매일 적재.
 -- - 관심 종목 비교 화면의 대장주는 이 표가 아니라 stock_sectors의 시가총액으로 조회할 때 계산 (내 종목 제외)
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
@@ -263,7 +263,7 @@ CREATE TABLE mart_sector_leaders (
     PRIMARY KEY (base_date, market, sector_name, rank)
 );
 
--- 종목 -> 업종 대응표 (F-33): 한국거래소 KRICS 중분류 기준. 관심 종목(F-02)의 업종을 찾을 때 사용
+-- 종목 -> 업종 대응표 (DAT-02): 한국거래소 KRICS 중분류 기준. 관심 종목(WAT-01)의 업종을 찾을 때 사용
 CREATE TABLE stock_sectors (
     base_date       DATE         NOT NULL,
     stock_code      VARCHAR(12)  NOT NULL,
@@ -274,7 +274,7 @@ CREATE TABLE stock_sectors (
     PRIMARY KEY (base_date, stock_code)
 );
 
--- 업종 트렌드 지표 (F-33): 대장주 3개 시가총액 합의 변화율과 같은 시장 전체 시가총액 변화율 비교
+-- 업종 트렌드 지표 (DAT-02): 대장주 3개 시가총액 합의 변화율과 같은 시장 전체 시가총액 변화율 비교
 -- - 지난 기간 흐름 요약이며 예측이 아님. 계산: pipeline/process/sector_trend.py
 CREATE TABLE mart_sector_trend (
     base_date       DATE         NOT NULL,
@@ -296,7 +296,7 @@ CREATE TABLE mart_sector_trend (
     PRIMARY KEY (base_date, market, sector_name)
 );
 
--- 공시 위험 유형 분류·요약 (F-06)
+-- 공시 위험 유형 분류·요약 (docs/spec/data_specification.md 4-2)
 CREATE TABLE mart_disclosure_labels (
     rcept_no        CHAR(14)     PRIMARY KEY REFERENCES raw_disclosures (rcept_no),
     risk_type       VARCHAR(20)  NOT NULL,            -- 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음
@@ -329,7 +329,7 @@ CREATE TABLE mart_price_adjust_events (
     PRIMARY KEY (stock_code, event_date)
 );
 
--- 주가 급변일과 원인 후보 공시 (F-36)
+-- 주가 급변일과 원인 후보 공시 (docs/spec/data_specification.md 4-2)
 -- - 급변일: 일 수익률 절댓값이 120거래일 일 변동성의 3배 이상. 시장 전체 급변일·분할·병합일 제외
 CREATE TABLE mart_price_jumps (
     stock_code      VARCHAR(12)  NOT NULL,
@@ -343,7 +343,7 @@ CREATE TABLE mart_price_jumps (
     PRIMARY KEY (stock_code, jump_date, rule_version)
 );
 
--- 애널리스트 업계 분석 LLM 요약본 (F-54). 매일 배치로 하루 1행, 모든 사용자에게 같은 저장본 표시
+-- 애널리스트 업계 분석 LLM 요약본 (DAT-05). 매일 배치로 하루 1행, 모든 사용자에게 같은 저장본 표시
 CREATE TABLE mart_analyst_summaries (
     summary_date    DATE         PRIMARY KEY,          -- 요약일 (KST)
     summary         TEXT         NOT NULL,
@@ -355,7 +355,7 @@ CREATE TABLE mart_analyst_summaries (
     generated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 오늘의 뉴스 카드 (F-57, F-58). 매일 배치가 LLM 웹 검색으로 생성, 같은 카드는 모든 사용자에게 같은 저장본 표시
+-- 오늘의 뉴스 카드 (docs/spec/data_specification.md 4-2). 매일 배치가 LLM 웹 검색으로 생성, 같은 카드는 모든 사용자에게 같은 저장본 표시
 -- - kind = 'market': 일반 시황 카드 (하루 1행, sector_name NULL)
 -- - kind = 'sector': 업종별 카드 (그날 사용자의 선택 업종·개인화 업종인 KRICS 업종만)
 -- - 헤드라인·요약·심화 내용은 LLM이 새로 쓴 문장
@@ -375,7 +375,7 @@ CREATE TABLE news_briefs (
     CONSTRAINT uq_news_briefs_day UNIQUE NULLS NOT DISTINCT (brief_date, kind, sector_name)
 );
 
--- 용어 사전 (F-27): 화면 툴팁과 챗봇 답변에 사용
+-- 용어 사전 (CHT-02): 화면 툴팁과 챗봇 답변에 사용
 -- - 원본: shared/glossary_terms.csv (적재: pipeline/collect/load_raw.py glossary)
 -- - 같은 용어가 여러 분류에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
 -- - 외부 사전(재정경제부 시사경제용어사전, 한국은행 경제금융용어 800선)에서 가져온 용어도 함께 관리
@@ -409,7 +409,7 @@ CREATE TABLE users (
 -- 영문 대소문자를 구분하지 않는 닉네임 중복 방지 (Cat과 cat은 같은 닉네임)
 CREATE UNIQUE INDEX uq_users_nickname_lower ON users (lower(nickname));
 
--- 로그인 실패 기록 (F-03): 실패 1건당 1행
+-- 로그인 실패 기록 (ACC-01): 실패 1건당 1행
 -- - 최근 15분 실패가 닉네임 기준 5회 또는 IP 기준 20회면 15분 동안 로그인 차단
 -- - nickname_key는 입력한 닉네임의 소문자 (없는 닉네임도 기록). 로그인 성공 시 그 닉네임의 기록 삭제
 CREATE TABLE login_attempts (
@@ -441,7 +441,7 @@ CREATE TABLE llm_usage (
     PRIMARY KEY (usage_key, usage_date)
 );
 
--- 관심 종목 (F-02): 수량·금액은 받지 않음. 업종 대장주 비교(F-33)와 애널리스트 의견(F-54) 대상
+-- 관심 종목 (WAT-01): 수량·금액은 받지 않음. 업종 대장주 비교(WAT-01)와 애널리스트 의견(WAT-02) 대상
 CREATE TABLE user_watchlist (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     stock_code      VARCHAR(12)  NOT NULL,
@@ -449,7 +449,7 @@ CREATE TABLE user_watchlist (
     PRIMARY KEY (user_id, stock_code)
 );
 
--- 업종 관심 시작 선택 (F-58): 가입 직후 1개 선택, 계정 화면에서 변경. 행이 없으면 선택 전
+-- 업종 관심 시작 선택 (ACC-03): 가입 직후 1개 선택, 계정 화면에서 변경. 행이 없으면 선택 전
 CREATE TABLE user_sector_prefs (
     user_id         BIGINT       PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE,
     sector_name     TEXT         NOT NULL,            -- KRICS 중분류 (stock_sectors.sector_name)
@@ -457,7 +457,7 @@ CREATE TABLE user_sector_prefs (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 업종 관심 신호 (F-58): 개인화 카드 업종 = 최근 30일 신호가 가장 많은 업종 (없으면 user_sector_prefs)
+-- 업종 관심 신호 (HOM-02): 개인화 카드 업종 = 최근 30일 신호가 가장 많은 업종 (없으면 user_sector_prefs)
 -- - chat: 챗봇 답변 출처 문서(public_docs.corp_code → 종목 → 업종). 답변 1개에서 같은 업종은 1건
 CREATE TABLE user_sector_signals (
     signal_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -485,7 +485,7 @@ CREATE INDEX idx_user_activity_days_date ON user_activity_days (activity_date);
 -- 4. 벡터 (pgvector, 임베딩 1536차원)
 -- =========================================================
 
--- 용어 사전·공시·보도자료 청크 (F-13)
+-- 용어 사전·공시·보도자료 청크 (DAT-04)
 CREATE TABLE public_docs (
     doc_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     source_type     VARCHAR(20)  NOT NULL CHECK (source_type IN ('glossary', 'disclosure', 'press')),

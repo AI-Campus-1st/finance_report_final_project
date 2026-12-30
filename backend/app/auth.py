@@ -1,4 +1,4 @@
-'''현재 사용자 식별과 로그인 세션 (F-03, docs/tech_spec.md 6-4)
+'''현재 사용자 식별과 로그인 세션 (ACC-01, docs/spec/technical_spec.md 12장)
 
 세션 로그인
 - 로그인·가입하면 무작위 토큰을 HttpOnly 쿠키(sn_session)로 보내고, sessions 테이블에는 토큰의 SHA-256 해시만 저장

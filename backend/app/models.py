@@ -111,7 +111,7 @@ class PipelineRun(Base):
 
 
 class RawAnalystOpinion(Base):
-    '''애널리스트 의견 (파이프라인 적재, 백엔드는 업계 분석 조회만. 심화 F-54)'''
+    '''애널리스트 의견 (파이프라인 적재, 백엔드는 조회만. WAT-02)'''
 
     __tablename__ = 'raw_analyst_opinions'
 
@@ -128,7 +128,7 @@ class RawAnalystOpinion(Base):
 
 
 class MartAnalystSummary(Base):
-    '''애널리스트 업계 분석 LLM 요약본 (파이프라인 생성, 백엔드는 조회만. 심화 F-54)'''
+    '''애널리스트 업계 분석 LLM 요약본 (파이프라인 생성, 백엔드는 조회만. DAT-05)'''
 
     __tablename__ = 'mart_analyst_summaries'
 

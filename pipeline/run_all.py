@@ -83,10 +83,10 @@ STEPS = {
         ('extract_events', disclosure_events.run),  # 공시 본문 추출 뒤. 사건 5종을 events에 저장
         ('calculate_event_returns', event_returns.run),
         ('label_disclosures', load_realdata_inputs.label_new_disclosures),  # 챗봇 검색 자료(embed_documents)에서 사용
-        ('collect_analyst', mirae_analyst.run),  # 심화 F-54. 첫 실행은 최근 1개월치
+        ('collect_analyst', mirae_analyst.run),  # WAT-02·DAT-05. 첫 실행은 최근 1개월치
         ('load_analyst', partial(load_raw.run, ['analyst'])),
-        ('summarize_analyst', analyst_summary.run),  # 심화 F-54. 업계 분석 LLM 요약본 (하루 1회)
-        ('embed_documents', rag_index.run),  # 6-1의 11단계. 공시 본문·보도자료 적재 뒤, 바뀐 문서만 임베딩
+        ('summarize_analyst', analyst_summary.run),  # DAT-05. 업계 분석 LLM 요약본 (하루 1회)
+        ('embed_documents', rag_index.run),  # DAT-04. 공시 본문·보도자료 적재 뒤, 바뀐 문서만 임베딩
     ],
     'weekly': [
         ('collect_corp_codes', dart_corp_codes.run),

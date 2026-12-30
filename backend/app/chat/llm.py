@@ -1,7 +1,7 @@
 '''LLM 호출 (OpenAI): JSON 응답 생성, 임베딩, 웹 검색 답변
 
 - 챗봇 서비스는 LLMClient 형식에만 의존하고, 테스트에서는 가짜 구현으로 교체 (get_llm 의존성)
-- 전송 데이터는 tech_spec 8-2 계약을 따름: 질문·대화 내용·근거 청크만 보내고 닉네임·user_id·세션 ID는 보내지 않음
+- 전송 데이터는 docs/spec/technical_spec.md 12장을 따름: 질문·대화 내용·근거 청크만 보내고 닉네임·user_id·세션 ID는 보내지 않음
 - 실패(키 없음, 시간 초과, API 오류, JSON 아님)는 모두 LLMUnavailable로 바꿔 503 LLM_UNAVAILABLE로 응답
 '''
 

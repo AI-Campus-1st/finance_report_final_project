@@ -8,7 +8,7 @@
   | 보도자료 | press | <출처>:<게시물 키> | 본문 길이에 따라 여러 개 |
 - 긴 본문 청킹: 줄 단위로 모아 CHUNK_CHARS 이하로 자르고, 앞 청크의 끝 OVERLAP_CHARS를 다음 청크 앞에 겹쳐 붙임.
   모든 청크 맨 앞에 제목 줄을 붙여, 청크만 따로 검색돼도 어느 문서인지 알 수 있게 함
-- 청킹 기준값은 1차 값이며 품질 비교(experiments.md) 후 확정
+- 청킹 기준값은 1차 값이며 품질 비교(docs/eval/chatbot_eval.md) 후 확정
 '''
 
 import hashlib

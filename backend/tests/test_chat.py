@@ -174,7 +174,7 @@ def test_grounded_answer_with_source_cards(client, use):
 
 
 def test_fact_question_needs_official_source(client, use):
-    '''사실 질문은 용어 사전만 인용하면 근거 부족으로 거절 (F-15)'''
+    '''사실 질문은 용어 사전만 인용하면 근거 부족으로 거절 (CHT-02)'''
     use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}), FakeRetriever([chunk(1)], corp='00000001'))
     body = ask(client, '가나전자가 최근 낸 공시 알려줘').json()
     assert body['answer_type'] == 'no_evidence' and body['answer'] == prompts.NO_EVIDENCE_MESSAGE
@@ -201,7 +201,7 @@ def test_fact_without_evidence_is_refused(client, use):
 
 
 def test_advice_detected_by_rule_even_if_llm_misses(client, use):
-    '''LLM이 advice=false라고 해도 "사도 돼"는 매매 권유로 처리 (F-18)'''
+    '''LLM이 advice=false라고 해도 "사도 돼"는 매매 권유로 처리 (CHT-03)'''
     route = {**ROUTE_FACT, 'advice': False}
     llm, _ = use(FakeLLM(route, answer={'answer': '참고 내용 [1]', 'citations': [1]}), FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     body = ask(client, '가나전자 지금 사도 돼?').json()
@@ -256,7 +256,7 @@ def test_history_is_kept_and_sent_as_context(client, use):
     assert [t['question'] for t in history] == ['유상증자가 뭐야?', '그럼 무상증자는?']
     second_router_messages = [m for s, m in llm.calls if s == prompts.ROUTER_SYSTEM][1]
     assert second_router_messages[0] == {'role': 'user', 'content': '유상증자가 뭐야?'}  # 이전 질문이 맥락으로 전달
-    assert all('tester' not in str(m) for _, m in llm.calls)  # 닉네임은 LLM에 보내지 않음 (8-2)
+    assert all('tester' not in str(m) for _, m in llm.calls)  # 닉네임은 LLM에 보내지 않음 (docs/spec/technical_spec.md 12장)
 
 
 @pytest.mark.parametrize('question, code', [
@@ -323,7 +323,7 @@ def test_missing_openai_settings_returns_503(client, monkeypatch):
 
 
 def test_definition_question_is_answered_from_glossary(client, use):
-    '''뜻만 묻는 질문은 LLM 없이 사전 뜻풀이로 답하고 하루 한도는 차감 (#219)'''
+    '''뜻만 묻는 질문은 LLM 없이 사전 뜻풀이로 답하고 하루 한도는 차감 (CHT-02)'''
     rows = [term_row('환율', '금융·경제', '다른 나라 돈과 바꿀 때의 교환 비율', subcategory='환율·국제수지')]
     llm, _ = use(FakeLLM(ROUTE_CONCEPT), FakeRetriever([], terms={'환율': rows}))
     body = ask(client, '환율이 뭐야?').json()
@@ -411,7 +411,7 @@ WEB_REPLY = ('일반 주식의 **상한가는 +30%**예요. 코넥스는 15%예�
 
 
 def test_web_search_after_no_evidence(client, use):
-    '''근거 없음 답변 뒤 버튼 요청: 웹 검색 답변, 안내 문구, 웹 출처 카드, 하루 한도 1회 차감 (#257)'''
+    '''근거 없음 답변 뒤 버튼 요청: 웹 검색 답변, 안내 문구, 웹 출처 카드, 하루 한도 1회 차감 (CHT-02)'''
     llm, _ = use(FakeLLM(ROUTE_FACT, web=WEB_REPLY), FakeRetriever([], corp='00000001'))
     first = ask(client, '상한가 기준이 몇 퍼센트야?').json()
     assert first['answer_type'] == 'no_evidence' and first['answer'].endswith('찾아볼까요?')

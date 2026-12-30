@@ -1,4 +1,4 @@
-'''업종 관심도 API (F-55)
+'''업종 관심도 API (화면에서 호출하지 않음, docs/spec/technical_spec.md 10장)
 
 - 업종: 종목→업종 대응표(stock_sectors) 최신 기준일의 KRICS 중분류 24개 (시장 구분 없이 업종명 단위로 합침)
 - 지표 3개

@@ -1,4 +1,4 @@
-'''오늘의 뉴스 카드 (F-57, F-58)
+'''오늘의 뉴스 카드 (화면에서 호출하지 않음, docs/spec/technical_spec.md 10장)
 
 카드 (GET /api/news/today)
 - 일반 시황 카드: 카드 날짜(brief_date)가 오늘(한국 시간) 이하인 가장 최근 카드. 비로그인 포함 전체

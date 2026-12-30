@@ -1,4 +1,4 @@
-'''업종 관심도 API 테스트 (F-55)'''
+'''업종 관심도 API 테스트 (docs/spec/technical_spec.md 10장)'''
 
 from datetime import date
 

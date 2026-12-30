@@ -1,4 +1,4 @@
-'''데이터 기준 시점 API (SCR-00-E05, F-22·F-23)
+'''데이터 기준 시점 API (COM-03, docs/spec/functions.md 4-6)
 
 - 기준일: KRX 일별 시세(raw_prices, source krx)의 마지막 거래일
 - 갱신 지연: 시세 수집 단계(collect_prices)의 마지막 성공이 STALE_HOURS보다 오래됐거나 기록이 없으면 지연

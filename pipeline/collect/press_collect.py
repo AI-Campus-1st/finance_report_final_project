@@ -1,13 +1,13 @@
 '''보도자료 크롤링: 금융위원회·정책브리핑·금융감독원 소비자경보·한국거래소 → raw_press_releases
 
-- 대상 (data_spec 1-2, 4-1~4-5. API로 받는 자료(금감원 보도자료 등)는 별도 수집 담당)
+- 대상 (docs/spec/data_specification.md 3-1. API로 받는 자료(금감원 보도자료 등)는 별도 수집 담당)
   | source | 출처 | source_key | 본문 |
   | fsc | 금융위원회 홈페이지 보도자료 (www.fsc.go.kr/no010101) | 게시물 번호 | 상세 HTML + 첨부 |
   | korea_kr | 정책브리핑 보도자료 (재정경제부 A00041, 공정거래위원회 C00001) | newsId | 상세에 본문 텍스트가 없어 첨부(PDF·HWPX)에서 추출 |
-  | fss_alert | 금융감독원 소비자경보 (B0000175) | nttId | 상세 HTML + 첨부. 전체를 받고, 주식·투자상품 관련 선별은 분류 단계(tech_spec 6-2) |
+  | fss_alert | 금융감독원 소비자경보 (B0000175) | nttId | 상세 HTML + 첨부. 전체를 받고, 주식·투자상품 관련 후보는 로그에만 표시 |
   | krx | 한국거래소 보도자료 (open.krx.co.kr) | noti_no | 일회용 코드(OTP)를 받은 뒤 목록 JSON 조회. 본문(contn)은 대부분 "첨부 참조"라 첨부(HWP·PDF)에서 추출 |
 - 한국거래소는 법적고지상 사전 동의 없는 복제·배포 금지라
-  내부 분석·RAG 검색용으로만 쓰고 서비스 화면에는 짧은 인용과 원문 링크만 표시 (data_spec 4-5)
+  내부 분석·RAG 검색용으로만 쓰고 서비스 화면에는 짧은 인용과 원문 링크만 표시 (docs/spec/data_specification.md 3-4)
 - 단계: 기간별 목록 → 상세(제목·등록일·담당부서·본문·첨부 목록) → 첨부 내려받기 → 첨부 텍스트 추출 → DB 저장
   - 첨부 파일: data/raw/press/<source>/<연도>/<source_key>/<순번>_<파일명> (git 미포함)
   - 첨부 텍스트: 같은 문서의 여러 형식 중 HWPX > HWP > PDF 하나만 추출 (press_text.py). 표·이미지 파일은 내려받기만 함
@@ -195,7 +195,7 @@ class KoreaKr(ListSite):
     needs_attachments = True              # 본문이 없어 첨부가 없으면 다시 수집
     body_fallback = True                  # 첨부가 없어도 본문이 있으면 수집 완료로 봄
     base = 'https://www.korea.kr'
-    ministries = 'A00041,C00001'         # 재정경제부, 공정거래위원회 (data_spec 4-2)
+    ministries = 'A00041,C00001'         # 재정경제부, 공정거래위원회
 
     def list_url(self, start, end, page):
         return (f'{self.base}/briefing/pressReleaseList.do?repCode={self.ministries}'
@@ -257,7 +257,7 @@ class KrxListError(Exception):
 
 
 class Krx:
-    '''한국거래소 보도자료 (data_spec 4-5): 일회용 코드 발급 → 목록 JSON POST
+    '''한국거래소 보도자료 (docs/spec/data_specification.md 3-1): 일회용 코드 발급 → 목록 JSON POST
 
     - 첨부 내려받기 (2026-12-03 브라우저 개발자 도구로 확인)
       1. GET GenerateOTP.jspx?name=fileDown&filetype=att&url=OPN/05/05000000/opn05000000t1_03&seq=<noti_no>&file_seq=<n>

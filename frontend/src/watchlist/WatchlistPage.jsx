@@ -1,8 +1,8 @@
-// SCR-06 관심 종목 관리 (screen_spec 10절, F-02)
+// 관심 종목 관리 (WAT-01, docs/spec/functions.md 4-4)
 // - 주요 메뉴 [관심 종목]. 로그인 사용자만
-// - E01 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
-// - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), 휴지통 아이콘(삭제), "N / 30종목"
-// - E04 개인정보 안내
+// - 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
+// - 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](WAT-02), 휴지통 아이콘(삭제), "N / 30종목"
+// - 개인정보 안내
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
@@ -17,7 +17,7 @@ const WATCHLIST_LIMIT = 30 // 서버(backend/app/watchlist.py)와 같은 값
 const SEARCH_DELAY_MS = 300
 const NO_MATCH = '일치하는 종목이 없어요. 종목명이나 6자리 코드를 확인해 주세요'
 
-/* ---------- E01 종목 검색 ---------- */
+/* ---------- 종목 검색 ---------- */
 
 function StockSearch({ inputRef, registered, full, onPick }) {
   const [query, setQuery] = useState('')
@@ -84,7 +84,7 @@ function StockSearch({ inputRef, registered, full, onPick }) {
   )
 }
 
-/* ---------- E02 종목 목록 ---------- */
+/* ---------- 종목 목록 ---------- */
 
 function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
   const lacking = stock.data_status === 'insufficient'
@@ -156,7 +156,7 @@ function WatchlistBody() {
     }
   }, [count])
 
-  // 등록 종목이 없으면 검색창에 포커스 (screen_spec 10절 "등록 종목 없음")
+  // 등록 종목이 없으면 검색창에 포커스
   useEffect(() => {
     if (items && count === 0) inputRef.current?.focus()
   }, [items, count])
