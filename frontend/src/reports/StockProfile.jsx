@@ -89,7 +89,7 @@ export default function StockProfile({ profile }) {
             {opinions.map((item) => (
               <li key={item.broker} className="opinion-row">
                 <strong>{item.broker}</strong>
-                <span>{item.level}</span>
+                <span>{item.opinion}</span>
                 <time dateTime={item.published_at} className="muted">{item.published_at}</time>
               </li>
             ))}

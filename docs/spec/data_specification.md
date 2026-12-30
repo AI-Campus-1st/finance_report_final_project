@@ -346,7 +346,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 업계 | `비중확대`, `중립`, `비중축소` | `비중확대` | `비중축소` |
 
 - Not Rated와 대응표에 없는 표현은 저장하지 않음
-- 관심 종목 화면(WAT-02)의 5단계는 원문 표현 `opinion_raw`를 기존 대응표로 바꿔 계산
+- 모든 화면이 저장 값 `opinion`을 그대로 표시. 원문 표현은 `opinion_raw`에 보관
 - 증권사 업종명 11개만 산업군과 대응. 대응표에 없는 업종명은 산업군 리포트에 표시되지 않으므로 새 이름이 나오면 `ANALYST_SECTOR_MAP`에 추가
 
 ### 7-2. `reports`
@@ -423,7 +423,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `financial` | 객체, `null` | `year`, `rcept_no`(사업보고서), `metrics`. `metrics`는 `revenue_growth`, `op_margin`, `debt_ratio`마다 `value`(%), `peer_median`(%), `sample_count`, `gap`(%p) |
 | `financial_excluded` | 참, 거짓 | 금융 업종이라 재무 비교를 뺐는지 여부 |
 | `audit` | 객체, `null` | `year`, `rcept_no`, `opinions`. `opinions`는 `auditor`, `opinion`, `emphasis` 목록. 의견이 비어 있으면 "확인 불가" |
-| `opinions` | 목록 | 증권사별 최신 의견의 `broker`, `level`(5단계), `published_at`. 최신순 |
+| `opinions` | 목록 | 증권사별 최신 의견의 `broker`, `opinion`(`바이`, `홀드`, `셀`), `published_at`. 최신순. 5단계 `level`로 저장한 이전 리포트는 조회할 때 `opinion`으로 바꿈 |
 
 - `profile`이 없는 이전 리포트는 저장된 행을 바꾸지 않고 조회할 때 계산. 등락률도 규칙 버전이 `stock-price-v2`가 아니거나 `price_basis_complete`가 거짓이면 같은 방법으로 다시 계산
 - 종목 리포트의 차트와 비슷한 사례는 저장하지 않고 `event_links`, `event_returns`에서 조회 (12장)

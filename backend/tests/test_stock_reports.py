@@ -261,7 +261,19 @@ def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, 
     assert data['financial']['metrics']['op_margin']['gap'] == 10
     assert data['audit']['opinions'][0]['opinion'] == '적정'
     assert [row['broker'] for row in data['opinions']] == ['표본증권', '예시증권']
-    assert data['opinions'][0]['published_at'] == '2026-11-30'
+    assert data['opinions'][0] == {'broker': '표본증권', 'opinion': '바이', 'published_at': '2026-11-30'}
+
+    # 5단계로 저장한 이전 리포트도 같은 표기로 응답하고 저장된 행은 유지
+    old = [{'broker': str(i), 'level': level, 'published_at': '2026-11-30'}
+           for i, level in enumerate(['매우긍정', '긍정', '중립', '부정', '매우부정'])]
+    with db_session.begin() as db:
+        report = db.get(Report, report_id)
+        report.body = {**report.body, 'profile': {**report.body['profile'], 'opinions': old}}
+    data = client.get(f'/api/reports/{report_id}').json()['body']['profile']
+    assert [row['opinion'] for row in data['opinions']] == ['바이', '바이', '홀드', '셀', '셀']
+    assert all('level' not in row for row in data['opinions'])
+    with db_session() as db:
+        assert db.get(Report, report_id).body['profile']['opinions'] == old
 
 
 def test_stock_profile_ranks_by_market_cap_on_price_date(client, db_session, monkeypatch):

@@ -13,7 +13,7 @@ from app.db import get_db
 from app.errors import AppError
 from app.models import Report, ReportClaim
 from app.stock_timeline import stock_timeline
-from app.stock_profile import stock_profile
+from app.stock_profile import stock_profile, with_current_opinions
 from app.stock_prices import corrected_stock_view
 
 router = APIRouter(prefix='/api/reports')
@@ -97,8 +97,9 @@ def report_detail(report_id: int, db: Session = Depends(get_db),
                   user_id: int | None = Depends(get_member_or_guest)) -> ReportDetail:
     report, claims = load_report(db, report_id, user_id)
     body = {k: v for k, v in report.body.items() if k != 'facts'}
-    if report.kind == 'stock' and 'profile' not in body:
-        body['profile'] = stock_profile(db, report.stock_code, report.base_date)
+    if report.kind == 'stock':
+        body['profile'] = (with_current_opinions(body['profile']) if 'profile' in body
+                           else stock_profile(db, report.stock_code, report.base_date))
     return ReportDetail(
         report_id=report.report_id, kind=report.kind, sector_name=report.sector_name,
         report_date=report.report_date, base_date=report.base_date, headline=report.headline,

@@ -1,6 +1,6 @@
 // POP-10 애널리스트 의견 (심화: F-54, screen_spec 20절)
 // - 관심 종목 화면 [애널리스트 의견]을 누르면 열림. GET /api/analyst/stocks/{code} 응답을 그대로 표시
-// - E01 머리(종목명·기준일), E02 의견 분포 막대그래프(5단계 고정 순서, 0인 단계도 칸 표시),
+// - E01 머리(종목명·기준일), E02 의견 분포 막대그래프(바이·홀드·셀 고정 순서, 0이어도 칸 표시),
 //   E03 증권사별 최신 의견, E04 안내·출처, E05 닫기
 // - 최근 1주일 의견이 없으면 서버가 가장 최신 의견 1건만 보내고 latest_only = true → 안내 문구 표시
 // - 목표주가는 표시하지 않음 (응답에도 없음)
@@ -10,24 +10,24 @@ import Modal from '../components/Modal.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 
 // 막대 순서는 항상 이 순서 (응답 counts의 키 순서에 기대지 않음)
-const LEVELS = ['매우부정', '부정', '중립', '긍정', '매우긍정']
+const OPINIONS = ['바이', '홀드', '셀']
 
 function OpinionBars({ counts }) {
   // 가장 큰 값을 100% 높이로 삼아 나머지를 비율로 그림. 모두 0이면 0으로 나누지 않도록 최소 1
-  const max = Math.max(1, ...LEVELS.map((l) => counts[l] ?? 0))
+  const max = Math.max(1, ...OPINIONS.map((o) => counts[o] ?? 0))
 
   return (
-    <ul className="opinion-bars" aria-label="의견 분포 (단계별 증권사 수)">
-      {LEVELS.map((level) => {
-        const n = counts[level] ?? 0
+    <ul className="opinion-bars" aria-label="의견 분포 (의견별 증권사 수)">
+      {OPINIONS.map((opinion) => {
+        const n = counts[opinion] ?? 0
         return (
-          <li key={level} className="bar-item">
+          <li key={opinion} className="bar-item">
             <span className="bar-value">{n}</span>
             <span className="bar-track" aria-hidden="true">
               {/* style의 height: 막대 높이를 비율(%)로 지정 */}
               <span className="bar-fill" style={{ height: `${(n / max) * 100}%` }} />
             </span>
-            <span className="bar-label">{level}</span>
+            <span className="bar-label">{opinion}</span>
           </li>
         )
       })}
@@ -75,7 +75,7 @@ export default function AnalystStockModal({ stock, onClose }) {
                 <li key={o.broker} className="opinion-row">
                   <span>{o.broker}</span>
                   <span className="meta">
-                    <strong>{o.level}</strong>
+                    <strong>{o.opinion}</strong>
                     <span>{o.published_at}</span>
                   </span>
                 </li>

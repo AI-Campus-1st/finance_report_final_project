@@ -14,7 +14,7 @@
 
 관심 종목 의견 (POP-10)
 - 최근 1주일(7일, 경계일 포함) 안의 증권사별 최신 의견. 없으면 기간과 관계없이 그 종목의 가장 최신 의견 1건(latest_only)
-- 의견 원문을 5단계(매우부정~매우긍정)로 바꿔 응답하고 단계별 증권사 수 계산 (docs/data_spec.md 3-6)
+- 의견은 수집기가 통일해 저장한 바이·홀드·셀 그대로 응답하고 의견별 증권사 수 계산. 시장·산업군 리포트와 같은 표기
 - 관심 종목만 (아니면 404)
 '''
 
@@ -35,15 +35,7 @@ SECTOR_OPINIONS = ['비중확대', '중립', '비중축소']
 KST = timezone(timedelta(hours=9))  # 조회일은 한국 날짜 기준 (서버 시간대와 무관)
 DISPLAY_MONTHS = 1  # 관심 산업이 빨리 바뀌어 최근 1개월만
 STOCK_DISPLAY_DAYS = 7
-LEVELS = ['매우부정', '부정', '중립', '긍정', '매우긍정']
-# 종목 의견 원문(소문자) → 5단계. 수집기 STOCK_OPINIONS의 원문 표현과 같은 목록 (테스트로 확인)
-STOCK_LEVELS = {
-    'strong buy': '매우긍정',
-    **dict.fromkeys(['buy', '매수', 'trading buy', 'outperform'], '긍정'),
-    **dict.fromkeys(['hold', '보유', '중립', 'marketperform'], '중립'),
-    **dict.fromkeys(['underperform', 'reduce'], '부정'),
-    **dict.fromkeys(['sell', '매도'], '매우부정'),
-}
+STOCK_OPINIONS = ['바이', '홀드', '셀']  # 수집기 STOCK_OPINIONS의 저장 값과 같은 목록 (테스트로 확인)
 
 router = APIRouter(prefix='/api')
 
@@ -72,17 +64,11 @@ class SectorOpinionList(BaseModel):
     sectors: list[SectorOpinions]
 
 
-class StockLevelOpinion(BaseModel):
-    broker: str
-    level: str  # 매우부정 / 부정 / 중립 / 긍정 / 매우긍정
-    published_at: date
-
-
 class StockOpinionList(BaseModel):
     as_of: date
     stock_code: str
-    opinions: list[StockLevelOpinion]  # 증권사별 최신 의견, 발표일 최신순
-    counts: dict[str, int]  # 5단계별 증권사 수 (막대그래프)
+    opinions: list[BrokerOpinion]  # 증권사별 최신 의견, 발표일 최신순
+    counts: dict[str, int]  # 바이·홀드·셀별 증권사 수 (막대그래프)
     latest_only: bool  # 1주일 안의 의견이 없어 가장 최신 의견 1건만 보냈는지
 
 
@@ -125,19 +111,17 @@ def sector_opinions(db: Session, today: date) -> SectorOpinionList:
 def stock_opinions(db: Session, stock_code: str, today: date, *, all_brokers: bool = False) -> StockOpinionList:
     rows = list(db.scalars(select(RawAnalystOpinion)
                            .where(RawAnalystOpinion.target_type == 'stock', RawAnalystOpinion.stock_code == stock_code,
-                                  RawAnalystOpinion.published_at <= today)
+                                  RawAnalystOpinion.opinion.in_(STOCK_OPINIONS), RawAnalystOpinion.published_at <= today)
                            .order_by(RawAnalystOpinion.published_at.desc(), RawAnalystOpinion.post_id.desc())))
     start = today - timedelta(days=STOCK_DISPLAY_DAYS)
     latest: dict[str, RawAnalystOpinion] = {}
     for row in rows:
-        if (all_brokers or row.published_at >= start) and row.opinion_raw.lower() in STOCK_LEVELS:
+        if all_brokers or row.published_at >= start:
             latest.setdefault(row.broker, row)
-    fallback = next((row for row in rows if row.opinion_raw.lower() in STOCK_LEVELS), None)
-    latest_only = not latest and fallback is not None
-    picked = [fallback] if latest_only else list(latest.values())
-    opinions = [StockLevelOpinion(broker=r.broker, level=STOCK_LEVELS[r.opinion_raw.lower()], published_at=r.published_at)
-                for r in picked]
-    counts = {level: sum(o.level == level for o in opinions) for level in LEVELS}
+    latest_only = not latest and bool(rows)
+    picked = rows[:1] if latest_only else list(latest.values())
+    opinions = [BrokerOpinion(broker=r.broker, opinion=r.opinion, published_at=r.published_at) for r in picked]
+    counts = {name: sum(o.opinion == name for o in opinions) for name in STOCK_OPINIONS}
     return StockOpinionList(as_of=today, stock_code=stock_code, opinions=opinions, counts=counts, latest_only=latest_only)
 
 

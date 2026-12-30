@@ -378,7 +378,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .opinion-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); padding: 10px 0; font-size: 0.9375rem; }
 .opinion-row .meta { flex: none; }
 .opinion-row .meta strong { color: var(--ink); }
-.opinion-bars { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-xs); margin: var(--space-md) 0; padding: 0; border-bottom: 1px solid var(--line); list-style: none; }
+.opinion-bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-xs); margin: var(--space-md) 0; padding: 0; border-bottom: 1px solid var(--line); list-style: none; }
 .bar-item { display: grid; justify-items: center; gap: var(--space-xxs); }
 .bar-value { font-weight: 700; font-variant-numeric: tabular-nums; }
 .bar-track { display: flex; align-items: flex-end; width: 28px; height: 96px; }
