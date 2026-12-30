@@ -1,12 +1,13 @@
 // SCR-06 관심 종목 관리 (screen_spec 10절, F-02)
 // - 주요 메뉴 [관심 종목]. 로그인 사용자만
 // - E01 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
-// - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), [삭제], "N / 30종목"
+// - E02 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](POP-10), 휴지통 아이콘(삭제), "N / 30종목"
 // - E04 개인정보 안내
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { api } from '../api.js'
+import { IconTrash } from '../components/icons.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
 import useDebounced from '../hooks/useDebounced.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
@@ -102,14 +103,21 @@ function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
         {lacking && !trend && <p className="small muted">데이터가 쌓이면 최근 1개월 비교를 볼 수 있어요</p>}
       </div>
       <div className="watch-actions">
-        <Link className="small-button" to={'/reports/stocks/' + encodeURIComponent(stock.code)}>
+        <Link className="button primary small-button" to={'/reports/stocks/' + encodeURIComponent(stock.code)}>
           종목 리포트
         </Link>
         <button type="button" className="small-button" onClick={() => onOpinion(stock)}>
           애널리스트 의견
         </button>
-        <button type="button" className="link small-button" disabled={busy} onClick={() => onRemove(stock)}>
-          삭제
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`${stock.name} 삭제`}
+          title="삭제"
+          disabled={busy}
+          onClick={() => onRemove(stock)}
+        >
+          <IconTrash />
         </button>
       </div>
     </li>
