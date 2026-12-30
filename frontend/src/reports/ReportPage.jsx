@@ -14,6 +14,7 @@ import EvidenceList from './EvidenceList.jsx'
 import MarketSections from './MarketSections.jsx'
 import SectorSections, { WatchPoints } from './SectorSections.jsx'
 import StockTimeline from './StockTimeline.jsx'
+import StockProfile from './StockProfile.jsx'
 import SimilarCases from './SimilarCases.jsx'
 import { ReportMeta, Summary } from './common.jsx'
 
@@ -94,6 +95,7 @@ export default function ReportPage() {
       {report.kind === 'sector' && <SectorSections report={report} />}
       {report.kind === 'stock' && <>
         <StockTimeline timeline={report.timeline} />
+        <StockProfile profile={report.body.profile} />
         <SimilarCases key={report.report_id} reportId={report.report_id} />
       </>}
       <ClaimList claims={report.claims} isMarket={isMarket} />

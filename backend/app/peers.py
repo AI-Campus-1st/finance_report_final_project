@@ -158,6 +158,13 @@ def financial_ratios(db: Session, code: str) -> dict:
                       .where(RawFinancial.corp_code.in_(corp), RawFinancial.reprt_code == ANNUAL_REPORT,
                              RawFinancial.bsns_year == year)
                       .order_by(RawFinancial.sj_div, RawFinancial.row_no)).all()
+    ratios = ratios_from_rows(rows, year)
+    ratios.pop('rcept_no')
+    return ratios
+
+
+def ratios_from_rows(rows, year):
+    '''같은 사업연도 계정에서 기존 재무비율과 원문 번호 계산'''
     fs_div = 'CFS' if any(r.fs_div == 'CFS' for r in rows) else 'OFS'
     rows = [r for r in rows if r.fs_div == fs_div]
 
@@ -174,6 +181,7 @@ def financial_ratios(db: Session, code: str) -> dict:
 
     return {
         'financial_year': year,
+        'rcept_no': max((r.rcept_no for r in rows), default=None),
         'debt_ratio': ratio(liabilities and liabilities.thstrm_amount, equity and equity.thstrm_amount),
         'op_margin': ratio(operating and operating.thstrm_amount, revenue and revenue.thstrm_amount),
         'revenue_growth': (None if revenue is None or not revenue.frmtrm_amount
