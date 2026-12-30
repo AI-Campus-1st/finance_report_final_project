@@ -125,6 +125,23 @@ def test_chat_answers_conditions_without_second_generation(client, use, db_sessi
     assert len(llm.calls) == 1 and search.searched == []
 
 
+@pytest.mark.parametrize(('types', 'expected'), [(['전환사채'], 'events'), (None, 'report')])
+def test_named_filing_type_is_looked_up_before_report(client, use, db_session, tables, types, expected):
+    '''리포트에는 회사가 일부만 있어, 종류를 지정한 질문은 리포트로 답할 수 있어도 공시 목록 전체로 답함'''
+    rid = with_facts(db_session, kind='sector', facts=('전환사채 공시: 회사000001',))
+    with db_session() as db:
+        for n in (1, 2):
+            db.add(sector_row(f'00000{n}'))
+            filing(db, f'00000{n}', f'2026122900000{n}', '2026-12-29')
+        db.commit()
+    llm = ReportLLM({'answer': '회사000001이에요', 'citations': [1]})
+    llm.route = {**llm.route, 'stock': None, 'event_filter': {'event_types': types, 'months': 1}}
+    use(llm, FakeRetriever([]))
+    data = ask_report(client, rid, '이 업종에서 전환사채 공시를 낸 회사는 어디야?').json()
+    assert data['answer_type'] == expected
+    assert ('총 2건, 2개 회사' in data['answer']) == (expected == 'events')
+
+
 @pytest.mark.parametrize(('question', 'filter_kwargs', 'expected'), [
     ('이 업종 전환사채 공시가 몇 건이야?', {'sector': '미등록 산업군'}, 'answer'),
     ('이 업종 전환사채 공시가 몇 건이야?', {'months': False}, 'answer'),
