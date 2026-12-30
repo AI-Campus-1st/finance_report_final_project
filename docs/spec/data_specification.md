@@ -329,7 +329,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 - 보정 뒤에도 가격제한폭을 넘은 날이 있는 종목은 기간 수익률에서 제외. 가격제한폭 안의 권리락은 하락으로 계산됨
 - 6개월 수익률에는 시세 121거래일이 필요
 - 종목 리포트의 등락률은 최근 21거래일의 `close`, `reference_price`, `source_change_pct`로 계산하고 거래량이 0인 날은 제외 (12장). 차트는 `base_date`까지 60일의 종가(`source = 'krx'`)이며 분할·병합을 보정하지 않음
-- 시가총액 순위는 `raw_prices.market_cap` 사용. `stock_sectors.market_cap`은 KRICS 파일을 받은 날의 값이라 시장·산업군 리포트에서는 사용하지 않음. 종목 리포트의 업종 안 순위는 이 값을 사용 (기술 명세서 14장)
+- 시가총액 순위는 `raw_prices.market_cap` 사용. 종목 리포트의 업종 안 순위도 `base_date`의 `source = 'krx'` 값으로 계산. `stock_sectors.market_cap`은 KRICS 파일을 받은 날의 값이라 리포트에서 사용하지 않음
 
 재무와 감사의견
 
@@ -419,7 +419,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 
 | 항목 | 형식 | 내용 |
 |---|---|---|
-| `position` | 객체, `null` | `sector`, `market`, `date`(업종 분류의 기준일), `rank`(시가총액 순위 또는 `null`), `ranked_count`. 업종 분류가 없는 종목은 `null` |
+| `position` | 객체, `null` | `sector`, `market`, `date`(순위에 쓴 시가총액의 날짜. 리포트의 `base_date`와 같음), `rank`(시가총액 순위. 그날 시가총액이 없으면 `null`), `ranked_count`(그날 시가총액이 있는 종목 수). 업종 분류가 없는 종목은 `null` |
 | `financial` | 객체, `null` | `year`, `rcept_no`(사업보고서), `metrics`. `metrics`는 `revenue_growth`, `op_margin`, `debt_ratio`마다 `value`(%), `peer_median`(%), `sample_count`, `gap`(%p) |
 | `financial_excluded` | 참, 거짓 | 금융 업종이라 재무 비교를 뺐는지 여부 |
 | `audit` | 객체, `null` | `year`, `rcept_no`, `opinions`. `opinions`는 `auditor`, `opinion`, `emphasis` 목록. 의견이 비어 있으면 "확인 불가" |
