@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app import stock_reports
@@ -18,7 +18,7 @@ from app.chat.llm import LLMUnavailable
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.models import RawPrice, Report
+from app.models import RawAnalystOpinion, RawPrice, Report
 
 URL = '/api/reports/stocks/005930'
 
@@ -218,7 +218,7 @@ def test_stock_can_generate_without_market_cap(client, db_session, monkeypatch):
 
 
 def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, db_session, monkeypatch):
-    from app.models import RawAnalystOpinion, RawAuditOpinion, RawCorpCode, RawFinancial, StockSector
+    from app.models import RawAuditOpinion, RawCorpCode, RawFinancial, StockSector
 
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
     monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
@@ -268,12 +268,54 @@ def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, 
            for i, level in enumerate(['매우긍정', '긍정', '중립', '부정', '매우부정'])]
     with db_session.begin() as db:
         report = db.get(Report, report_id)
+        db.execute(delete(RawAnalystOpinion).where(RawAnalystOpinion.stock_code == '005930'))
         report.body = {**report.body, 'profile': {**report.body['profile'], 'opinions': old}}
     data = client.get(f'/api/reports/{report_id}').json()['body']['profile']
     assert [row['opinion'] for row in data['opinions']] == ['바이', '바이', '홀드', '셀', '셀']
     assert all('level' not in row for row in data['opinions'])
     with db_session() as db:
         assert db.get(Report, report_id).body['profile']['opinions'] == old
+
+
+def test_existing_stock_report_shows_late_loaded_opinions_without_regeneration(client, db_session, monkeypatch):
+    day = date(2026, 12, 28)
+    seed(db_session, day, 100)
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    model_calls = []
+
+    def summarize(facts):
+        model_calls.append(facts)
+        return facts, 'test-model'
+
+    monkeypatch.setattr(stock_reports, 'summarize', summarize)
+    report_id = client.post(URL).json()['report_id']
+    path = f'/api/reports/{report_id}'
+    original = client.get(path).json()
+    assert original['body']['profile']['opinions'] == []
+
+    with db_session.begin() as db:
+        rows = [
+            ('1', '예시증권', '005930', date(2026, 12, 1)),
+            ('2', '예시증권', '005930', day),
+            ('3', '미래날짜증권', '005930', date(2026, 12, 29)),
+            ('4', '다른종목증권', '000660', day),
+            ('5', '표본증권', '005930', date(2026, 12, 22)),
+        ]
+        db.add_all(RawAnalystOpinion(broker=broker, post_id=post_id, title='표본 의견',
+                                     target_type='stock', stock_code=code, published_at=published,
+                                     opinion='바이', opinion_raw='buy')
+                   for post_id, broker, code, published in rows)
+
+    assert client.post(URL).json()['report_id'] == report_id
+    current = client.get(path).json()
+    assert [(row['broker'], row['published_at']) for row in current['body']['profile']['opinions']] == [
+        ('예시증권', '2026-12-28'), ('표본증권', '2026-12-22'),
+    ]
+    current['body']['profile']['opinions'] = []
+    assert current == original
+    assert len(model_calls) == 1
+    with db_session() as db:
+        assert db.get(Report, report_id).body['profile']['opinions'] == []
 
 
 def test_stock_profile_ranks_by_market_cap_on_price_date(client, db_session, monkeypatch):

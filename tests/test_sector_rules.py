@@ -142,7 +142,11 @@ def test_audit_risk():
 def test_audit_unknown_counts_companies_without_confirmed_opinion():
     audits = [('A1', '의견거절', None, 'n1'), ('A2', '확인 불가', None, 'n2'), ('A3', '확인 불가', None, 'n3'), ('A3', '적정', None, 'n3')]
     sectors = sr.compute(data(audits=audits))['sectors']
-    assert (sectors[CHIP]['audit_unknown'], sectors[BANK]['audit_unknown']) == (2, 4)  # A2는 확인 불가, A4는 자료 없음
+    assert (sectors[CHIP]['audit_unknown'], sectors[BANK]['audit_unknown']) == (2, 4)
+    assert sectors[CHIP]['audit_unknown_companies'] == [
+        {'stock_code': 'A2', 'stock_name': 'A2회사'},
+        {'stock_code': 'A4', 'stock_name': 'A4회사'},
+    ]
 
 
 def test_opinion_gap_uses_latest_opinion():

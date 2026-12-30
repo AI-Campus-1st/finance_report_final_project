@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.db import get_db
 from app.errors import register_error_handlers
-from app.models import Report, ReportClaim
+from app.models import RawAuditOpinion, RawCorpCode, Report, ReportClaim, StockSector
 from app.report_detail import load_report, router
 
 FIXTURES = Path(__file__).resolve().parents[2] / 'tests' / 'fixtures'
@@ -104,3 +104,36 @@ def test_data_only_without_claims(api, db_session):
     assert detail['claims'] == []
     assert detail['body']['sectors']
     assert all('종목' not in q for q in detail['suggested_questions'])
+
+
+def test_existing_sector_report_lists_matching_unknown_audit_companies(api, db_session):
+    rid, _ = seed(db_session, 'sector')
+    with db_session.begin() as db:
+        report = db.get(Report, rid)
+        report.body = {**report.body, 'audit_unknown': 2}
+        db.add_all(StockSector(base_date=report.base_date, stock_code=code, stock_name=name,
+                               market='KOSPI', sector_name=report.sector_name)
+                   for code, name in [('000001', '확인불가회사'), ('000002', '늦게 공시한 회사'),
+                                      ('000003', '감사의견 확인 회사')])
+        db.add(StockSector(base_date=date(2026, 12, 29), stock_code='000004', stock_name='미래 분류',
+                           market='KOSPI', sector_name=report.sector_name))
+        db.add_all(RawCorpCode(corp_code=f'{n:08d}', corp_name=f'회사{n}', stock_code=f'{n:06d}')
+                   for n in range(1, 4))
+        db.add_all(RawAuditOpinion(corp_code=f'{n:08d}', bsns_year=2025, reprt_code='11011', row_no=1,
+                                  term='당기', opinion_group=opinion, rcept_no=receipt)
+                   for n, opinion, receipt in [(1, '확인 불가', '20260330000001'),
+                                                (2, '적정', '20261229000002'),
+                                                (3, '적정', '20260330000003')])
+
+    response = api.get(f'/api/reports/{rid}', headers={'X-Dev-User': 'tester'})
+    assert response.status_code == 200
+    assert response.json()['body']['audit_unknown_companies'] == [
+        {'stock_code': '000001', 'stock_name': '확인불가회사'},
+        {'stock_code': '000002', 'stock_name': '늦게 공시한 회사'},
+    ]
+    with db_session.begin() as db:
+        report = db.get(Report, rid)
+        assert 'audit_unknown_companies' not in report.body
+        report.body = {**report.body, 'audit_unknown': 3}
+    body = api.get(f'/api/reports/{rid}', headers={'X-Dev-User': 'tester'}).json()['body']
+    assert body['audit_unknown'] == 3 and 'audit_unknown_companies' not in body

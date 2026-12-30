@@ -38,7 +38,8 @@ def sample(kind):
 def test_sector_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
     draft, expected = report_sector.build(None, {**RESULT, 'filing_date': BASE}, CHIP), sample('sector')
-    assert draft['body'].keys() == expected['body'].keys()
+    assert draft['body'].keys() == expected['body'].keys() | {'audit_unknown_companies'}
+    assert [row['stock_code'] for row in draft['body']['audit_unknown_companies']] == ['A1', 'A2', 'A4']
     assert draft['body']['trend'].keys() >= expected['body']['trend'].keys()
     assert draft['body']['leaders'][0].keys() == expected['body']['leaders'][0].keys()
     assert [c['rule'] for c in draft['claims']] == ['sector_move', 'financial_burden', 'earnings_turn', 'audit_risk']

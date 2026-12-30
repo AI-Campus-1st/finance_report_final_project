@@ -394,6 +394,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `fiscal_year` | 숫자 | 재무와 감사의견의 사업연도 |
 | `leaders` | 목록 최대 5개 | `stock_code`, `stock_name`, `market_cap`(원), `revenue_growth`, `op_margin`, `debt_ratio`(%) |
 | `audit_unknown` | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
+| `audit_unknown_companies` | 객체 목록 | 기준일에 감사의견을 확인할 수 없는 회사의 `stock_code`, `stock_name` |
 | `watch` | 문자열 목록 최대 3개 | 확인할 점. `shared/ontology.json`의 `watch` 문구 |
 
 공통
@@ -423,7 +424,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `financial` | 객체, `null` | `year`, `rcept_no`(사업보고서), `metrics`. `metrics`는 `revenue_growth`, `op_margin`, `debt_ratio`마다 `value`(%), `peer_median`(%), `sample_count`, `gap`(%p) |
 | `financial_excluded` | 참, 거짓 | 금융 업종이라 재무 비교를 뺐는지 여부 |
 | `audit` | 객체, `null` | `year`, `rcept_no`, `opinions`. `opinions`는 `auditor`, `opinion`, `emphasis` 목록. 의견이 비어 있으면 "확인 불가" |
-| `opinions` | 목록 | 증권사별 최신 의견의 `broker`, `opinion`(`바이`, `홀드`, `셀`), `published_at`. 최신순. 5단계 `level`로 저장한 이전 리포트는 조회할 때 `opinion`으로 바꿈 |
+| `opinions` | 목록 | 증권사별 최신 의견의 `broker`, `opinion`(`바이`, `홀드`, `셀`), `published_at`. 상세 조회 시 기준일 이전 의견을 최신순으로 조회. 조회한 의견이 없으면 저장된 의견을 표시하고 5단계 `level`은 `opinion`으로 변환 |
 
 - `profile`이 없는 이전 리포트는 저장된 행을 바꾸지 않고 조회할 때 계산. 등락률도 규칙 버전이 `stock-price-v2`가 아니거나 `price_basis_complete`가 거짓이면 같은 방법으로 다시 계산
 - 종목 리포트의 차트와 비슷한 사례는 저장하지 않고 `event_links`, `event_returns`에서 조회 (12장)

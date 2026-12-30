@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 PIPELINE = Path(__file__).resolve().parents[1] / 'pipeline'
@@ -71,7 +72,8 @@ def test_one_failed_report_does_not_stop_others(monkeypatch):
     conn = SimpleNamespace(execute=lambda *args: [], rollback=lambda: rolled_back.append(1))
     monkeypatch.setattr(report, 'connect', lambda: nullcontext(conn))
     monkeypatch.setattr(report, 'check_events', lambda conn: None)
-    monkeypatch.setattr(report.sector_rules, 'load', lambda *args: {'base_date': date(2026, 12, 28), 'sectors': {'stock_name': []}})
+    source = pd.DataFrame({'sector_name': ['자본재', '은행'], 'stock_name': ['가나중공업', '가나은행']})
+    monkeypatch.setattr(report.sector_rules, 'load', lambda *args: {'base_date': date(2026, 12, 28), 'sectors': source})
     monkeypatch.setattr(report.sector_rules, 'compute', lambda data: {'sectors': {}})
     monkeypatch.setattr(report.report_market, 'filing_date', lambda *args: None)
     monkeypatch.setattr(report.report_market, 'build', lambda *args: 1 / 0)
@@ -79,4 +81,4 @@ def test_one_failed_report_does_not_stop_others(monkeypatch):
     monkeypatch.setattr(report, 'save', lambda conn, draft, written, **kwargs: saved.append(draft['sector']))
     with pytest.raises(RuntimeError, match='시장'):
         report.run(data_only=True)
-    assert saved == list(report.report_sector.REPORT_SECTORS) and rolled_back == [1]
+    assert saved == ['은행', '자본재'] and rolled_back == [1]

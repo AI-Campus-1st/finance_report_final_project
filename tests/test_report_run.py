@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from datetime import date, datetime
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from test_report_common import FakeClient, make_draft, reply
@@ -13,6 +14,9 @@ from test_report_issues import Client, report
 TODAY = date(2026, 12, 30)
 BASE = date(2026, 12, 28)
 FILING = date(2026, 12, 29)
+PILOT_SECTORS = ('반도체 및 디스플레이', '배터리 및 전기 장비', '제약 및 바이오', '자본재')
+SECTORS = tuple(sorted((*PILOT_SECTORS, *(f'표본 산업군 {n}' for n in range(20)))))
+TARGETS = (None, *SECTORS)
 
 
 @pytest.fixture
@@ -34,7 +38,10 @@ def batch(monkeypatch):
     def load(conn, cutoff, filing_date):
         assert filing_date == FILING
         args.append(cutoff)
-        return {'base_date': BASE, 'sectors': {'stock_name': []}}
+        return {'base_date': BASE, 'sectors': pd.DataFrame({
+            'sector_name': [*reversed(SECTORS), SECTORS[0]],
+            'stock_name': ['표본 회사'] * 25,
+        })}
 
     def filing(conn, day):
         assert day <= TODAY
@@ -67,17 +74,25 @@ def test_latest_trading_day_and_targets(batch):
     report.run(data_only=True)
     assert batch.args == [FILING]
     assert [(day, target) for day, target, _, _ in batch.saved] == [
-        (TODAY, sector) for sector in (None, *report.report_sector.REPORT_SECTORS)]
+        (TODAY, sector) for sector in TARGETS]
     assert batch.queries[0][1] == (BASE, TODAY, 'generated')
 
 
+def test_existing_market_and_pilot_sectors_only_fill_missing_sectors(batch):
+    batch.existing.extend((sector,) for sector in (None, *PILOT_SECTORS))
+    report.run(data_only=True)
+    missing = tuple(sector for sector in SECTORS if sector not in PILOT_SECTORS)
+    assert len(missing) == 20
+    assert tuple(row[1] for row in batch.saved) == missing
+
+
 def test_already_generated_skips_and_force_retries(batch, monkeypatch):
-    batch.existing.extend((sector,) for sector in (None, *report.report_sector.REPORT_SECTORS))
+    batch.existing.extend((sector,) for sector in TARGETS)
     monkeypatch.setattr(report, 'make_client', lambda: pytest.fail('이미 생성한 리포트에서 LLM 호출'))
     report.run()
     assert batch.saved == []
     report.run(data_only=True, force=True)
-    assert len(batch.saved) == 5
+    assert len(batch.saved) == len(TARGETS)
 
 
 @pytest.mark.parametrize('loaded, extracted, stale', [
@@ -103,14 +118,14 @@ def test_stale_events_stop_before_saving_but_not_when_already_generated(batch, m
     monkeypatch.setattr(report, 'check_events', stale)
     with pytest.raises(RuntimeError, match='사건 추출'):
         report.run(data_only=True)
-    batch.existing.extend((sector,) for sector in (None, *report.report_sector.REPORT_SECTORS))
+    batch.existing.extend((sector,) for sector in TARGETS)
     report.run(data_only=True)
     assert batch.saved == []
 
 
 def test_past_report_keeps_its_date_and_omits_web(batch):
     earlier = date(2026, 12, 29)
-    llm = FakeClient(*(reply() for _ in range(5)))
+    llm = FakeClient(*(reply() for _ in range(len(TARGETS))))
     report.run(base_date=BASE, report_date=earlier, client=llm)
     assert batch.args == [BASE] and batch.queries[0][1] == (BASE, earlier, 'generated')
     assert {row[0] for row in batch.saved} == {earlier}
@@ -131,12 +146,13 @@ def test_conflicting_dates_stop_before_db(batch, kwargs):
 
 
 def test_issue_failure_and_write_fallback_keep_remaining_reports(batch):
-    web = Client(RuntimeError('timeout'), RuntimeError('timeout'), [], [], [], [])
-    llm = FakeClient(reply(headline='회사가 99999곳'), reply(headline='회사가 99999곳'), *(reply() for _ in range(4)))
+    web = Client(RuntimeError('timeout'), RuntimeError('timeout'), *([] for _ in SECTORS))
+    llm = FakeClient(reply(headline='회사가 99999곳'), reply(headline='회사가 99999곳'),
+                     *(reply() for _ in SECTORS))
     llm.responses = web
     with pytest.raises(RuntimeError, match='시장'):
         report.run(client=llm)
-    assert web.calls == 6 and len(llm.calls) == 6
-    assert len(batch.saved) == 5 and batch.rolled_back == []
+    assert web.calls == len(TARGETS) + 1 and len(llm.calls) == len(TARGETS) + 1
+    assert len(batch.saved) == len(TARGETS) and batch.rolled_back == []
     assert batch.saved[0][2]['status'] == 'data_only' and batch.saved[0][3] == []
-    assert [row[2]['status'] for row in batch.saved[1:]] == ['generated'] * 4
+    assert [row[2]['status'] for row in batch.saved[1:]] == ['generated'] * len(SECTORS)
