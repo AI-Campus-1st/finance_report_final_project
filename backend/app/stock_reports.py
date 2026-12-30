@@ -47,7 +47,7 @@ def summarize(facts):
     '''검증된 사실 목록의 순서와 선택만 LLM에 맡김'''
     settings = get_settings()
     try:
-        client = OpenAIClient(settings.openai_api_key, settings.llm_chat_model,
+        client = OpenAIClient(settings.openai_api_key, settings.llm_chat_model, settings.embed_model,
                               min(settings.llm_timeout_seconds, 25), max_retries=0)
         answer = client.complete_json(SYSTEM, [{
             'role': 'user', 'content': json.dumps(dict(enumerate(facts, 1)), ensure_ascii=False),

@@ -1,9 +1,12 @@
 '''종목 리포트 공유, 실패 시 기본 문장 저장 및 동시 생성 검증'''
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import stock_reports
 from app.chat.llm import LLMUnavailable
+from app.config import get_settings
 from app.db import get_db
 from app.main import app
 from app.models import RawPrice, Report
@@ -81,6 +85,38 @@ def test_stock_report_caches_data_when_model_unavailable(client, db_session, mon
     assert client.post(URL).json()['report_id'] == report_id
     assert client.get(f'/api/reports/{report_id}').json()['status'] == 'data_only'
     assert len(calls) == 1
+
+
+def use_settings(monkeypatch, **values):
+    settings = replace(get_settings(), llm_chat_model='chat-model', embed_model='embed-model', **values)
+    monkeypatch.setattr(stock_reports, 'get_settings', lambda: settings)
+
+
+def test_summary_without_api_key_uses_default_sentences(monkeypatch):
+    '''OpenAIClient를 바꾸지 않고 실제 생성자까지 실행'''
+    use_settings(monkeypatch, openai_api_key='')
+    assert stock_reports.summarize(['가', '나', '다', '라']) == (['가', '나', '다'], None)
+
+
+@pytest.mark.parametrize('configured,expected', [(60.0, 25), (10.0, 10.0)])
+def test_summary_calls_model_with_time_limit(monkeypatch, configured, expected):
+    '''실제 OpenAIClient를 거치고 외부로 요청하는 SDK만 대체'''
+    use_settings(monkeypatch, openai_api_key='test-key', llm_timeout_seconds=configured)
+    options, requests = [], []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        message = SimpleNamespace(content=json.dumps({'fact_ids': [2, 1]}))
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    def sdk(**kwargs):
+        options.append(kwargs)
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+    monkeypatch.setattr('openai.OpenAI', sdk)
+    assert stock_reports.summarize(['가', '나']) == (['나', '가'], 'chat-model')
+    assert options == [{'api_key': 'test-key', 'timeout': expected, 'max_retries': 0}]
+    assert requests[0]['model'] == 'chat-model'
 
 
 def test_postgres_concurrent_users_share_stock_report(monkeypatch):
