@@ -305,3 +305,44 @@ def test_two_sectors_are_not_counted_as_all(client, use, db_session, monkeypatch
     use_default(use, {'sectors': names, 'event_filter': {'sector': None, 'event_types': ['유상증자'], 'months': 1}},
                 answer='', citations=())
     assert ask_default(client, '두 산업군에서 유상증자한 회사는?')['answer_type'] == 'no_evidence'
+
+
+
+def test_rights_burden_reuses_sector_report_evidence(client, use, db_session):
+    rid = with_facts(db_session, kind='sector')
+    with db_session.begin() as db:
+        report = db.get(Report, rid)
+        report.body = {**report.body, 'rights_burden': {
+            'eligible': True, 'filing_date': '2026-12-29', 'months': 6, 'top_pct': 25,
+            'debt_sample_count': 15, 'incomplete_count': 0, 'matches': [{
+                'stock_code': '005930', 'stock_name': '표본회사', 'fiscal_year': 2025,
+                'debt_ratio': 185.25, 'capital_impaired': False, 'evidence': [
+                    {'type': 'disclosure', 'role': 'funding', 'rcept_no': '20261229000001', 'title': '유상증자 결정'},
+                    {'type': 'disclosure', 'role': 'financial', 'rcept_no': '20260329000002', 'title': '사업보고서'},
+                ],
+            }],
+        }}
+
+    llm, retriever = use(ReportLLM({}), FakeRetriever([]))
+    question = '이 산업군에서 최근 6개월 유상증자 공시를 냈고 부채비율 상위 25%인 회사는?'
+    response = ask_report(client, rid, question)
+    assert response.status_code == 200
+    answer = response.json()
+    assert answer['answer_type'] == 'events'
+    assert '1곳' in answer['answer'] and '부채비율 185.25%' in answer['answer']
+    snapshot = client.get(f'/api/reports/{rid}').json()['body']['rights_burden']
+    assert [s['url'].split('=')[-1] for s in answer['sources']] == [
+        e['rcept_no'] for e in snapshot['matches'][0]['evidence']]
+    assert [s['title'] for s in answer['sources']] == ['유상증자 결정', '사업보고서']
+    unsupported = ask_report(client, rid, question.replace('6개월', '3개월')).json()
+    assert not unsupported['sources'] and '최근 6개월' in unsupported['answer']
+    after = ask_report(client, rid, '유상증자 후 부채비율이 높은 회사는 어디야?').json()
+    assert not after['sources'] and '전후의 부채비율 변화' in after['answer']
+    assert llm.calls == [] and retriever.searched == []
+
+
+def test_rights_burden_legacy_snapshot_reports_missing_data(client, use, db_session):
+    rid = with_facts(db_session, kind='sector')
+    llm, _ = use(ReportLLM({}), FakeRetriever([]))
+    data = ask_report(client, rid, '이 업종의 유상증자 공시와 재무 부담에 해당되는 회사는 어디야?').json()
+    assert '근거가 없어요' in data['answer'] and data['sources'] == [] and llm.calls == []

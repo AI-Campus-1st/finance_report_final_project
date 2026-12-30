@@ -5,7 +5,7 @@
 - `issues`는 `report.py`가 `report_issues.collect`로 채움
 '''
 from report_common import fill_titles, group_claims, stock_table
-from sector_rules import ANALYST_SECTOR_MAP, ONTOLOGY
+from sector_rules import ANALYST_SECTOR_MAP, BURDEN_MONTHS, BURDEN_QUANTILE, NO_DEBT_RULE, ONTOLOGY, RULE_VERSION
 
 TREND = ('median_1d', *(f'{name}_{label}' for label in ('1m', '3m', '6m') for name in ('return', 'median', 'excess')))
 LEADER = ('stock_code', 'stock_name', 'market_cap', 'revenue_growth', 'op_margin', 'debt_ratio')
@@ -38,12 +38,37 @@ def new_events(conn, base_date, until, sector, stocks):
              'title': title.strip(), 'event_date': f'{day}'} for code, kind, rcept_no, title, day in rows]
 
 
+def rights_burden(values, sector, stocks, until):
+    '''재무 부담 판정에서 유상증자와 실제 부채비율 입력 공시를 같은 회사로 연결'''
+    matches, incomplete = [], 0
+    for finding in values['findings']:
+        if finding['rule'] != 'financial_burden':
+            continue
+        rights = [e for e in finding['evidence'] if e.get('event_type') == '유상증자']
+        if not rights:
+            continue
+        financial = [e for e in finding['evidence'] if e.get('role') == 'financial']
+        inputs = finding['debt_inputs']
+        if any(not item['rcept_no'] for item in inputs.values()):
+            incomplete += 1
+            continue
+        # 동일 회사의 여러 공시 중 기준일에 가장 가까운 대표 유상증자 1건 사용
+        funding = max(rights, key=lambda e: (e['event_date'], e['rcept_no']))
+        matches.append({'stock_code': finding['stock_code'], 'stock_name': finding['stock_name'],
+                        **finding['values'], 'debt_inputs': inputs, 'evidence': [funding, *financial]})
+    matches.sort(key=lambda m: (-stocks[m['stock_code']]['market_cap'], m['stock_code']))
+    return {'rule_version': RULE_VERSION, 'filing_date': str(until), 'months': BURDEN_MONTHS,
+            'top_pct': round(100 * (1 - BURDEN_QUANTILE)), 'eligible': sector not in NO_DEBT_RULE,
+            'debt_sample_count': values['debt_sample_count'], 'incomplete_count': incomplete, 'matches': matches}
+
+
 def build(conn, result, sector):
     '''산업군 리포트 초안. result는 `sector_rules.compute()` 결과'''
     base_date, until = result['base_date'], result['filing_date']
     values, stocks = result['sectors'][sector], stock_table(conn, base_date)
     claims = group_claims([{**f, 'sector_name': sector} for f in values['findings']], stocks)
-    fill_titles(conn, claims)
+    burden = rights_burden(values, sector, stocks, until or base_date)
+    fill_titles(conn, [*claims, {'evidence': [e for m in burden['matches'] for e in m['evidence']]}])
     rules = {c['rule'] for c in claims}
     return {
         'kind': 'sector', 'sector_name': sector, 'base_date': base_date, 'claims': claims,
@@ -51,7 +76,7 @@ def build(conn, result, sector):
         'body': {'filing_date': until.isoformat() if until else None, 'trend': {k: values[k] for k in TREND},
                  'events': values['events'], 'new_events': new_events(conn, base_date, until, sector, stocks) if until else [],
                  'fiscal_year': values['fiscal_year'], 'audit_unknown': values['audit_unknown'],
-                 'audit_unknown_companies': values['audit_unknown_companies'],
+                 'audit_unknown_companies': values['audit_unknown_companies'], 'rights_burden': burden,
                  'leaders': [{k: leader[k] for k in LEADER} for leader in values['leaders']], 'issues': [],
                  'analyst': analyst_opinions(conn, until or base_date, sector, stocks),
                  'watch': [text for rule, text in WATCH.items() if rule in rules][:3]},

@@ -200,6 +200,8 @@ def pick_accounts(financials):
         found = rows[(rows['account_id'].isin(ids) | rows['account_nm'].isin(names)) & rows['sj_div'].isin(statements)]
         first = found.drop_duplicates('stock_code').set_index('stock_code')
         out[key], out[f'{key}_previous'] = first['amount'], first['previous']
+        if key in ('liabilities', 'equity'):
+            out[f'{key}_rcept_no'] = first['rcept_no']
     out['rcept_no'] = rows.groupby('stock_code')['rcept_no'].max()
     # 자본이 0 이하(자본잠식)면 부채비율을 계산할 수 없어 가장 높은 값으로 처리
     out['debt_ratio'] = (out['liabilities'] / out['equity'] * 100).mask((out['equity'] <= 0) & out['liabilities'].notna(), np.inf)
@@ -299,8 +301,15 @@ def compute(data):
             add('financial_burden', sector,
                 {'fiscal_year': year, 'debt_ratio': number(debt[code]), 'capital_impaired': bool(np.isinf(debt[code])),
                  'sector_cutoff': number(cutoff[sector])},
-                [disclosure(accounts.at[code, 'rcept_no']),
-                 *({**disclosure(r.rcept_no), 'event_type': r.event_type} for r in funding.get_group(code).itertuples())], code)
+                [*({**disclosure(receipt), 'role': 'financial'} for receipt in dict.fromkeys(
+                    accounts.loc[code, ['liabilities_rcept_no', 'equity_rcept_no']]) if pd.notna(receipt)),
+                 *({**disclosure(r.rcept_no), 'role': 'funding', 'event_type': r.event_type,
+                    'event_date': r.event_date.strftime('%Y-%m-%d')} for r in funding.get_group(code).itertuples())], code)
+            findings[sector][-1]['debt_inputs'] = {
+                name: {'amount': number(accounts.at[code, name], 0),
+                       'rcept_no': (str(receipt) if pd.notna(receipt := accounts.at[code, f'{name}_rcept_no']) else None)}
+                for name in ('liabilities', 'equity')
+            }
         if code in risky.groups:
             rows = risky.get_group(code)
             bad = sorted(set(rows['opinion_group']) & BAD_AUDITS)
@@ -360,7 +369,7 @@ def compute(data):
                              for code in sorted(set(group.index) - confirmed)]
         result[sector] = {**values, 'events': counts.get(sector, {}), 'fiscal_year': year, 'leaders': leaders,
                           'audit_unknown': len(unknown_companies), 'audit_unknown_companies': unknown_companies,
-                          'findings': findings[sector]}
+                          'debt_sample_count': int(debt_rank.reindex(group.index).count()), 'findings': findings[sector]}
     return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result}
 
 

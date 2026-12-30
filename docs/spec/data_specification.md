@@ -394,6 +394,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `leaders` | 목록 최대 5개 | `stock_code`, `stock_name`, `market_cap`(원), `revenue_growth`, `op_margin`, `debt_ratio`(%) |
 | `audit_unknown` | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
 | `audit_unknown_companies` | 객체 목록 | 기준일에 감사의견을 확인할 수 없는 회사의 `stock_code`, `stock_name` |
+| `rights_burden` | 객체 | 공시 기준일, 기간, 상위 비율, 부채비율 표본 수, 근거 미확인 수와 조건을 충족한 회사별 근거. 각 회사의 대표 유상증자 공시 1건, 부채·자본 입력값과 재무 공시 접수번호 보관 |
 | `watch` | 문자열 목록 최대 3개 | 확인할 점. `shared/ontology.json`의 `watch` 문구 |
 
 공통

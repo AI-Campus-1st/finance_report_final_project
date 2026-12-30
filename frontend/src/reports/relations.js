@@ -81,6 +81,21 @@ export function buildRelations(report) {
       child(parent, source.key, { kind: 'source', ...source }, seq)
     }
   }
+  const burden = report.body?.rights_burden
+  const seq = report.claims.find((claim) => claim.rule === 'financial_burden')?.seq
+  for (const match of burden?.matches ?? []) {
+    const sector = child(root, report.sector_name, { kind: 'sector', label: report.sector_name, sub: '산업군' }, seq)
+    const company = child(sector, match.stock_code, { kind: 'company', label: match.stock_name, sub: match.stock_code }, seq)
+    const debt = match.capital_impaired ? '자본잠식' : `부채비율 ${match.debt_ratio.toFixed(2)}%`
+    const step = child(company, 'step/rights-burden', {
+      kind: 'step', label: '유상증자·재무 부담', sub: `${match.fiscal_year}년 ${debt}`,
+    }, seq)
+    for (const e of match.evidence) {
+      const source = sourceOf(e)
+      const label = e.role === 'funding' ? '유상증자 공시' : '재무제표 근거'
+      child(step, source.key, { kind: 'source', ...source, label: e.title ?? label, sub: `${label} · ${source.sub}` }, seq)
+    }
+  }
   return { sectors: root.children, hidden }
 }
 

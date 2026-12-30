@@ -38,7 +38,7 @@ def sample(kind):
 def test_sector_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
     draft, expected = report_sector.build(None, {**RESULT, 'filing_date': BASE}, CHIP), sample('sector')
-    assert draft['body'].keys() == expected['body'].keys() | {'audit_unknown_companies'}
+    assert draft['body'].keys() == expected['body'].keys() | {'audit_unknown_companies', 'rights_burden'}
     assert [row['stock_code'] for row in draft['body']['audit_unknown_companies']] == ['A1', 'A2', 'A4']
     assert draft['body']['trend'].keys() >= expected['body']['trend'].keys()
     assert draft['body']['leaders'][0].keys() == expected['body']['leaders'][0].keys()
@@ -75,3 +75,23 @@ def test_market_draft_matches_sample_format(monkeypatch):
     assert {c['rule'] for c in draft['claims']} == {'sector_move', 'stock_move'}
     assert {i['sector_name'] for c in draft['claims'] for i in c['values']['items']} == {CHIP, BANK}
     report_common.check(draft, report_common.default_written(draft))
+
+
+
+def test_rights_burden_joins_only_equity_funding_with_actual_debt_inputs(monkeypatch):
+    replace_queries(monkeypatch)
+    source = data(financials=statements('A1', 300, 100, (5, -5)) + statements('A2', 50, 100),
+                  events=[('20261202000001', 'A1', '유상증자', BASE),
+                          ('20261202000002', 'A1', '전환사채', BASE),
+                          ('20261202000003', 'A2', '유상증자', BASE)])
+    result = sector_rules.compute(source)
+    draft = report_sector.build(None, {**result, 'filing_date': BASE}, CHIP)
+    snapshot = draft['body']['rights_burden']
+    [match] = snapshot['matches']
+    assert snapshot['debt_sample_count'] == 2
+    assert match['stock_code'] == 'A1' and match['debt_ratio'] == 300
+    assert match['debt_inputs']['equity']['amount'] == 100
+    assert match['debt_inputs']['liabilities']['amount'] == 300
+    funding, financial = match['evidence']
+    assert funding['rcept_no'] == '20261202000001'
+    assert financial['rcept_no'] == match['debt_inputs']['liabilities']['rcept_no']

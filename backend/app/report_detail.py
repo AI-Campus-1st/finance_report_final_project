@@ -81,6 +81,8 @@ def suggested_questions(report: Report, rules: set[str]) -> list[str]:
     else:
         events = body.get('events', {})
         choices = [
+            (bool(body.get('rights_burden', {}).get('matches')),
+             '이 산업군에서 최근 6개월 유상증자 공시를 냈고 부채비율이 상위 25%인 회사는 어디야?'),
             (any(events.get(k, {}).get('recent', 0) > 0 for k in ('유상증자', '전환사채')),
              '이 산업에서 자금 조달 공시를 낸 회사는 어디야?'),
             ('earnings_turn' in rules, '영업이익이 흑자나 적자로 바뀐 회사는 몇 개야?'),
