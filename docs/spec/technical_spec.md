@@ -554,6 +554,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `/account` | 계정 | `pages/AccountPage.jsx` |
 
 - 그 밖의 주소는 홈으로 이동
+- `/reports/`로 시작하는 주소와 `/sectors/:name`은 `layout/BackLayout.jsx`가 본문 위에 [뒤로가기] 표시. 앱 안의 이전 화면으로 이동하고, 이전 화면이 없으면 아래 주소로 이동
+  - `/reports/:id` → `/home`, `/reports/:id/relations` → `/reports/:id`, `/reports/stocks/:code` → `/watchlist`, `/sectors/:name` → `/sectors`
 
 ### 9-2. 구성 요소
 
