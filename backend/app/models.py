@@ -336,6 +336,25 @@ class ReportClaim(Base):
     evidence: Mapped[list] = mapped_column(JsonData, nullable=False)
 
 
+class RuleFinding(Base):
+    '''분석 규칙의 판단 1건. 파이프라인이 저장하고 챗봇이 조회'''
+
+    __tablename__ = 'rule_findings'
+
+    base_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    filing_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rule: Mapped[str] = mapped_column(String(30), nullable=False)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))  # 대상이 산업군이면 NULL
+    stock_name: Mapped[str | None] = mapped_column(Text)
+    values: Mapped[dict] = mapped_column(JsonData, nullable=False)
+    evidence: Mapped[list] = mapped_column(JsonData, nullable=False)
+    criteria: Mapped[str] = mapped_column(Text, nullable=False)  # 판단할 때의 기준 문장
+    rule_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class UserSectorPref(Base):
     '''가입 직후 고른 관심 업종 1개 (계정 화면에서 변경)'''
 

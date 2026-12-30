@@ -46,7 +46,7 @@ def asks_recent_stock_disclosures(question: str) -> bool:
     return _RECENT_FILINGS_QUESTION.fullmatch(''.join(question.split())) is not None
 
 
-def _disclosure_source(number: int, receipt: str, title: str, filed: str) -> dict:
+def disclosure_source(number: int, receipt: str, title: str, filed: str) -> dict:
     return {
         'n': number, 'source_type': 'disclosure', 'label': '공시', 'title': title,
         'publisher': 'DART', 'published_at': filed,
@@ -75,7 +75,7 @@ def recent_stock_disclosures(db: Session, report: Report) -> EventAnswer:
     for n, row in enumerate(rows, start=1):
         receipt, title, filed = row['rcept_no'], row['report_nm'], str(row['rcept_dt'])
         lines.append(f'- {filed} · {title}')
-        sources.append(_disclosure_source(n, receipt, title, filed))
+        sources.append(disclosure_source(n, receipt, title, filed))
         keys.append(receipt)
     return EventAnswer('\n'.join(lines), sources, keys)
 
@@ -167,7 +167,7 @@ def answer_stock_events(db: Session, report: Report, name: str, filters: EventFi
     total = int(rows[0]['event_count'])
     lines = [f'{scope} 총 {total}건이에요.' + (f' 최근 순서로 {len(rows)}건만 표시했어요.' if total > len(rows) else '')]
     lines += [f'- {EVENT_LABELS.get(row["event_type"], row["event_type"])} · {row["event_date"]}' for row in rows]
-    sources = [_disclosure_source(n, row['rcept_no'], row['report_nm'], str(row['event_date']))
+    sources = [disclosure_source(n, row['rcept_no'], row['report_nm'], str(row['event_date']))
                for n, row in enumerate(rows, start=1)]
     return EventAnswer('\n'.join(lines), sources, [row['rcept_no'] for row in rows])
 
@@ -213,5 +213,5 @@ def answer_events(db: Session, report: Report, filters: EventFilter) -> EventAns
         label = EVENT_LABELS.get(row['event_type'], row['event_type'])
         lines.append(f'- {row["stock_name"]} · {label} · {filed}')
         keys.append(receipt)
-        sources.append(_disclosure_source(n, receipt, row['report_nm'], filed))
+        sources.append(disclosure_source(n, receipt, row['report_nm'], filed))
     return EventAnswer('\n'.join(lines), sources, keys)
