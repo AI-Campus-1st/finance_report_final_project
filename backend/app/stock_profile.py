@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analyst import stock_opinions
-from app.models import RawAuditOpinion, RawCorpCode, RawFinancial, StockSector
-from app.peers import ANNUAL_REPORT, FINANCIAL_SECTOR, ordered_sector, ratios_from_rows
+from app.models import RawAuditOpinion, RawCorpCode, RawFinancial, RawPrice, StockSector
+from app.peers import ANNUAL_REPORT, FINANCIAL_SECTOR, PRICE_SOURCE, ordered_sector, ratios_from_rows
 
 METRICS = ('revenue_growth', 'op_margin', 'debt_ratio')
 
@@ -68,8 +68,12 @@ def stock_profile(db: Session, code, base_date):
     position, peers = None, []
     if item:
         group = ordered_sector(db, snapshot, [item.sector_name])[(item.market, item.sector_name)]
-        ranked = [r.stock_code for r in group if r.market_cap is not None and r.market_cap > 0]
-        position = {'sector': item.sector_name, 'market': item.market, 'date': snapshot.isoformat(),
+        # stock_sectors.market_cap은 KRICS 파일을 받은 날의 값이라 기준일 시세로 순위 계산
+        ranked = db.scalars(select(RawPrice.stock_code).where(
+            RawPrice.source == PRICE_SOURCE, RawPrice.trade_date == base_date, RawPrice.market_cap > 0,
+            RawPrice.stock_code.in_([r.stock_code for r in group]),
+        ).order_by(RawPrice.market_cap.desc(), RawPrice.stock_code)).all()
+        position = {'sector': item.sector_name, 'market': item.market, 'date': base_date.isoformat(),
                     'rank': ranked.index(code) + 1 if code in ranked else None, 'ranked_count': len(ranked)}
         peers = [r.stock_code for r in group if r.stock_code != code]
 

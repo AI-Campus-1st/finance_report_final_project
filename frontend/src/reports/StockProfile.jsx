@@ -55,7 +55,7 @@ export default function StockProfile({ profile }) {
             {position.market} · {position.sector} · {position.rank == null
               ? '시가총액 순위 자료 없음'
               : <>시가총액 <strong>{position.rank}위 / {position.ranked_count}개</strong></>}
-            <span className="meta">업종·시가총액 기준 {position.date}</span>
+            <span className="meta">시가총액 기준 {position.date}</span>
           </p>
         ) : <p className="muted">기준일에 확인할 수 있는 업종 자료가 없어요.</p>}
         {financial && <FinancialComparison data={financial} />}

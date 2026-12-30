@@ -224,6 +224,8 @@ def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, 
     monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
     day = date(2026, 12, 2)
     seed(db_session, day, 100)
+    seed(db_session, day, 100, code='000660', cap=2000)
+    seed(db_session, day, 100, code='035420', cap=3000)
     with db_session.begin() as db:
         for i, (code, sales, last_sales, profit, debt) in enumerate([
             ('005930', 120, 100, 24, 40), ('000660', 110, 100, 11, 60), ('035420', 130, 100, 13, 80),
@@ -260,6 +262,34 @@ def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, 
     assert data['audit']['opinions'][0]['opinion'] == '적정'
     assert [row['broker'] for row in data['opinions']] == ['표본증권', '예시증권']
     assert data['opinions'][0]['published_at'] == '2026-11-30'
+
+
+def test_stock_profile_ranks_by_market_cap_on_price_date(client, db_session, monkeypatch):
+    '''업종 분류일의 시가총액과 순서가 달라도 시세 기준일의 KRX 시가총액으로 순위 계산'''
+    from app.models import StockSector
+    from app.stock_profile import stock_profile
+
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
+    sector_day, day = date(2026, 12, 1), date(2026, 12, 2)
+    with db_session.begin() as db:
+        for code, cap in [('005930', 100), ('000660', 200), ('035420', 300), ('035720', 400)]:
+            db.add(StockSector(stock_code=code, base_date=sector_day, stock_name=code, market='KOSPI',
+                               sector_name='반도체 및 디스플레이', market_cap=cap))
+    seed(db_session, day, 100, cap=2000)
+    seed(db_session, day, 100, code='000660', cap=3000)
+    seed(db_session, day, 100, code='035420', cap=1000)
+    # 기준일의 KRX 시세가 없는 종목은 순위와 종목 수에서 제외
+    seed(db_session, sector_day, 100, code='035720', cap=9000)
+    seed(db_session, day, 100, source='pykrx', code='035720', cap=9000)
+
+    report_id = client.post(URL).json()['report_id']
+    position = client.get(f'/api/reports/{report_id}').json()['body']['profile']['position']
+    assert position == {'sector': '반도체 및 디스플레이', 'market': 'KOSPI', 'date': '2026-12-02',
+                        'rank': 2, 'ranked_count': 3}
+    with db_session() as db:
+        missing = stock_profile(db, '035720', day)['position']
+    assert (missing['rank'], missing['ranked_count']) == (None, 3)
 
 
 @pytest.mark.parametrize('code, before, after, reference, official', [
