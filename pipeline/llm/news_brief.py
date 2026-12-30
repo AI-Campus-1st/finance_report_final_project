@@ -1,6 +1,6 @@
 '''오늘의 뉴스 카드 생성 (F-57, 배치 `build_news_briefs`)
 
-- 실행 시각: 매일 08:00 KST (`run_all.py --schedule news`). 카드 날짜(`brief_date`)는 실행일(KST)
+- 실행 시각: `run_all.py`에 등록하지 않음. 카드 날짜(`brief_date`)는 실행일(KST)
 - 카드: 일반 시황 1개(`kind = 'market'`) + 생성 대상 업종마다 1개(`kind = 'sector'`)
   - 생성 대상 업종 = 사용자가 고른 업종(`user_sector_prefs`)과 개인화 업종의 합집합. 아무도 고르지 않은 업종은 만들지 않음
   - 개인화 업종: 최근 30일(KST, 오늘 포함) 신호 수가 가장 많은 업종, 같으면 마지막 신호가 최근인 업종 (`PERSONAL_SECTOR_SQL`)

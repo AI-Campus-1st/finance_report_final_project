@@ -17,7 +17,7 @@
 | DB 표, 마이그레이션 | 없음 | develop에 있는 `events`, `reports`, `report_claims`. 추가 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
 | 외부 패키지 | 없음 | `openai`, `pandas`, `recharts`, `react-router-dom` |
 | 환경 변수 | 없음 | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
-| 실행 주기 | 없음 | 08:00 `news` 주기의 단계만 교체 |
+| 실행 주기 | 없음 | `news` 주기의 단계를 교체하고 `daily`에 이어서 실행 |
 
 ### 1-2. 구현 상태
 
@@ -109,7 +109,7 @@
 | `base_date` | 시세 기준일 | `raw_prices`(출처 `krx`)의 마지막 거래일 | `reports.base_date` |
 | `filing_date` | 공시 기준일 | `raw_disclosures`에서 `report_date`보다 앞선 마지막 접수일 | `reports.body.filing_date` |
 
-휴장일이 없는 주의 08:00 실행 결과
+휴장일이 없는 주의 실행 결과
 
 | 실행 | `base_date` | `filing_date` | 처리 |
 |---|---|---|---|
@@ -128,7 +128,6 @@
 | 새 공시, 새 사건, 새 업계 의견 | `base_date` 다음 날 ~ `filing_date`. 휴장일이 없으면 직전 거래일 하루 |
 
 - 최근 1개월: `filing_date`의 1개월 전 날짜보다 뒤이고 `filing_date`까지. 1개월 전 같은 날짜가 없으면 그 달의 마지막 날
-- 현재 코드는 모든 자료에 `base_date`를 사용하므로 5-2, 5-3의 수정 필요
 
 ## 5. 파이프라인
 
@@ -137,7 +136,7 @@
 | 주기 | 시각 | 단계 | 바꿀 점 |
 |---|---|---|---|
 | `daily` | 06:00 | 시세 → 업종 → 보도자료 → 금리 → 공시 → 사건 → 의견 → 업계 의견 요약 → 임베딩 | 시작 시각을 06:00으로 변경 |
-| `news` | 08:00 | `build_reports` | `build_news_briefs`를 교체 |
+| `news` | `daily`가 끝난 직후 | `build_reports` | `build_news_briefs`를 교체하고 `daily`와 같은 cron 줄에서 실행 |
 | `weekly` | 일요일 00:30 | 고유번호, 기업 정보, 재무, 감사의견 | 시작 시각을 00:30으로 변경 |
 
 - `run_all.py`의 `STEPS['news']`를 `('build_reports', report.run)`으로 교체
@@ -156,6 +155,7 @@
 종목 리포트는 로그인 후 관심 종목에서 열며, 종목코드와 해당 종목의 최신 KRX 시세 기준일로 공용 저장본 조회. 저장본이 없으면 PostgreSQL 트랜잭션 잠금을 얻은 요청 한 건만 생성. 생성 중 응답은 202이며 화면에서 재조회. 모델 호출 실패 시 시세 기본 문장을 같은 키로 저장해 반복 호출 방지. 데이터 기준일이 바뀌면 첫 조회에서 새 리포트 생성.
 | LLM 오류 또는 검사 2회 실패 | 기본 문장으로 저장(`data_only`)하고 다음 리포트 진행. 단계는 실패로 기록 |
 | 이슈 수집 실패 | 이슈를 빈 목록으로 두고 계속 진행. 로그에 기록 |
+| 마지막 공시 적재 뒤 사건 추출이 끝나지 않음 | 리포트를 생성하지 않고 중단. 단계는 실패로 기록. `extract_events`를 실행한 뒤 다시 생성 |
 
 ### 5-2. 산업군 값과 규칙 보완 (GEN-01, GEN-02)
 
@@ -264,10 +264,10 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `analyst` | O | O | 증권사, 발표일, 대상, 의견 | 있음 |
 | `watch` | - | O | 확인할 점 최대 3개 | 있음 |
 | `issues` | O | O | 5-4의 형식. 현재는 빈 목록 | 채우기 |
-| `filing_date` | O | O | 공시 기준일 | 추가 |
+| `filing_date` | O | O | 공시 기준일 | 있음 |
 | `analyst_headline` | O | - | 업계 의견 한 줄 요약 또는 `null` | 추가 |
-| `new_events` | - | O | 회사, 사건 종류, 접수번호, 제목, 날짜 | 추가 |
-| `audit_unknown` | - | O | 감사의견을 확인할 수 없는 회사 수 | 추가 |
+| `new_events` | - | O | 회사, 사건 종류, 접수번호, 제목, 날짜 | 있음 |
+| `audit_unknown` | - | O | 감사의견을 확인할 수 없는 회사 수 | 있음 |
 | `facts` | O | O | 챗봇이 읽는 사실 목록. 조회 API 응답에서는 제외 | 추가 |
 
 - 값이 없으면 항목을 빼지 않고 `null` 또는 빈 목록 저장
@@ -279,14 +279,15 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|
 | `text`, `tone`, `rule`, `seq` | 분석 문장, 긍정·부정·중립, 규칙 키, 순서 |
 | `values` | `{rule_name, criteria, count, items}`. `items`는 시가총액이 큰 순서로 최대 5개. 실적 전환은 `to_profit`과 `to_loss`, 감사 위험은 `reasons` 추가 |
-| `evidence` | 최대 5개. 아래 형식 |
+| `evidence` | 최대 5개. 여러 산업군을 묶은 문장은 저장할 때 문장에 나온 산업군과 사건 종류의 근거만 고름. 아래 형식 |
 
 | `evidence.type` | 항목 |
 |---|---|
-| `disclosure` | `rcept_no`, `title`, `stock_code`, `stock_name` |
-| `price` | `date`, `previous_date`, `stock_code`, `stock_name`, `change` |
-| `analyst_opinion` | `broker`, `post_id`, `published_at` |
+| `disclosure` | `rcept_no`, `title`, `stock_code`, `stock_name`, `sector_name` |
+| `price` | `date`, `previous_date`, `stock_code`, `stock_name`, `sector_name`, `change` |
+| `analyst_opinion` | `broker`, `post_id`, `published_at`, `sector_name`. 종목 의견은 `stock_code`, `stock_name` 추가 |
 
+- `sector_name`은 관계 보기(RPT-07)에서 회사를 산업군에 연결할 때 사용. 이 항목을 추가하기 전에 만든 리포트와 종목 리포트에는 없음
 - `rule_name`과 `criteria`를 생성 시점에 저장하는 이유: 기준값을 바꿔도 지난 리포트에는 당시 기준이 표시되고, 백엔드가 `shared/ontology.json`을 읽지 않아도 됨
 
 ## 7. API
@@ -434,6 +435,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|---|---|
 | `/home` | 홈 | `pages/HomePage.jsx`, `reports/ReportCards.jsx` | 변경 |
 | `/reports/:id` | 리포트 상세 | `reports/ReportPage.jsx` | 추가 |
+| `/reports/:id/relations` | 관계 보기 | `reports/RelationPage.jsx`, `reports/relations.js` | 추가 |
 | `/sectors` | 산업군 목록 | `sectors/SectorsPage.jsx` | 추가 |
 | `/sectors/:name` | 산업군 1개 | `sectors/SectorPage.jsx` | 추가 |
 | `/watchlist`, `/account` | 관심 종목, 계정 | 기존 파일 | 유지 |
@@ -501,7 +503,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 ## 11. 선택 기능
 
-필수 범위가 끝난 뒤 진행. 마이그레이션 필요
+필수 범위가 끝난 뒤 진행. RPT-07을 제외하고 마이그레이션 필요
 
 | 기능 | 재사용할 코드 | 추가 |
 |---|---|---|
@@ -509,7 +511,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | RPT-06 주가 차트 | 스톡냥이 `frontend/src/challenge/MaterialChart.jsx`(날짜 표시가 있는 종가 차트), `backend/app/challenge.py`의 `chart_of` | 표시할 날짜를 여러 개로 확장 |
 | DAT-06 움직임과 공시 연결 | `sector_rules.py`의 `daily_returns`, `price_jumps.py`의 제외 조건 | `event_links` 표 |
 | DAT-07 사건 뒤 주가 변화 | `events`, `daily_returns` | `event_returns` 표 |
-| RPT-07 관계 보기 | `shared/ontology.json`의 관계, `claims`의 근거 | 화면 1개 |
+| RPT-07 관계 보기 | `shared/ontology.json`의 관계, `claims`의 값과 근거 | 화면 1개, 근거의 `sector_name`. DB 표와 API 변경 없음 |
 
 - 분할·병합 제외는 `daily_returns`의 방식(가격제한폭 초과와 주식 수 변화)을 사용. `price_adjust_events.py`는 2026-12-04까지만 있는 pykrx 수정주가가 필요
 
@@ -575,7 +577,7 @@ DB와 API 키 없이 실행하는 기존 방식(SQLite, 가짜 LLM) 유지. CI �
 
 | 항목 | 제안 | 이유 |
 |---|---|---|
-| `daily` 시작 시각 | 06:00으로 설정. EC2 소요 시간을 잰 뒤 확정 ([수집.md](수집.md) 2번) | 08:00까지 `daily`가 끝나지 않으면 새 시세가 없어 그날 리포트를 건너뜀 |
+| `daily` 시작 시각 | 06:00으로 설정. EC2 소요 시간을 잰 뒤 확정 ([수집.md](수집.md) 2번) | 리포트가 `daily` 직후에 생성되므로 `daily`의 소요 시간만큼 리포트가 늦어짐 |
 | 조건 질문의 범위 | 리포트에서 연 경우에만 사용 | 오른쪽 아래 버튼까지 넓히면 기존 분류 지시문이 바뀌어 챗봇 재평가 필요 |
 | 이슈 출처 확인 | 응답의 인용 주소와 비교 | 인용 주소가 항상 오는지 실제 호출로 확인 필요 |
 

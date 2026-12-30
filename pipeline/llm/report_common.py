@@ -9,7 +9,9 @@
   - 이름: 사실에 없는 회사, 다른 회사의 값
   - 기간: 제목에 강세·약세나 수익률을 쓰면 하루인지 1개월인지 함께 표시
   - 조건: 재무 부담 회사는 부채비율과 자금 조달 공시 조건을 모두 만족한 회사이므로 두 조건을 함께 표시
+  - 감사: 회사와 함께 쓴 감사 사유가 그 회사의 저장된 사유와 같아야 함
   - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
+- `save`: 여러 산업군을 묶은 분석 문장은 문장에 나온 산업군과 사건 종류의 근거만 저장 (`match_evidence`)
 - 애널리스트 의견 목록과 이슈는 LLM에 보내지 않고 `body`에 그대로 저장
 '''
 import json
@@ -31,6 +33,7 @@ MAX_TOKENS = 6000
 MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
 BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
 CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
+SECTOR_RULES = ('sector_move', 'event_surge')  # 판단 대상이 회사가 아닌 산업군인 규칙
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
 
 # 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외
@@ -45,6 +48,10 @@ OPPOSITE = re.compile('반대|다른 방향')
 NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(만|억|조)?\s*(개월|개|건|곳|종목|년|월|일|-)?')
 PERCENT = re.compile(r'(?P<sign>[+-]?)(?P<value>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>%p?)(?=(?P<tail>[^\d.,+-]{0,12}))')
 WORD_COUNT = re.compile(r'(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s?(곳|개|건|배|회사|종목|산업군)|절반')
+# 감사 사유. 뒤에 회사 수가 붙으면 회사별 설명이 아니므로 제외. '한정된', '한정돼'는 일반 단어
+AUDIT_WORD = re.compile(r'(한정(?![된될됩되돼됐적하해했할])|부적정|거절|계속기업)(?![^<]*\d\s*(?:개(?!월)|곳))')
+CLAUSE = re.compile(r';|\.\s|(?<!>),|,(?!\s*<)|[고며]\s|지만\s')  # <이름>, <이름>처럼 이름을 나열한 쉼표에서는 나누지 않음
+EXAMPLE = re.compile(r'>\s?등|이나\s|또는')  # 'A 등 7개', '의견거절이나 계속기업 불확실성'은 이름을 쓰지 않은 회사의 사유도 포함
 PERIODS = {'개월', '년', '월', '일'}  # '3개월'의 3을 '3건'과 같은 값으로 보지 않도록 구분
 UNITS = {'만': 1e4, '억': 1e8, '조': 1e12, '': 1}
 
@@ -108,22 +115,60 @@ def group_claims(findings, stocks):
         elif rule == 'audit_risk':
             values['reasons'] = dict(Counter(reason for i in items for reason in audit_reasons(i)))
         claims.append({'rule': rule, 'rule_name': RULES[rule], 'tone': tone, 'values': values, 'evidence': pick_evidence(found)})
+        if rule in SECTOR_RULES:
+            claims[-1]['found'] = found  # 문장을 쓴 뒤 근거를 다시 고를 때 사용. 저장하지 않음
     if len(claims) > MAX_CLAIMS:  # 7종이 모두 있으면 산업 동반 움직임과 겹치는 종목 고유 움직임 제외
         claims = [c for c in claims if c['rule'] != 'stock_move']
     return claims
 
 
 def pick_evidence(found):
-    '''대상마다 번갈아 근거를 골라 최대 MAX_EVIDENCE개. 공시를 시세보다 먼저 사용'''
-    queues = [sorted(({**e, **{k: f[k] for k in ('stock_code', 'stock_name') if k in f}} for e in f['evidence']),
+    '''대상마다 번갈아 근거를 골라 최대 MAX_EVIDENCE개. 공시를 시세보다 먼저 사용. 근거마다 회사와 산업군 이름 추가'''
+    queues = [sorted(({**e, **{k: f[k] for k in ('stock_code', 'stock_name', 'sector_name') if k in f}} for e in f['evidence']),
                      key=lambda e: e['type'] == 'price') for f in found]
     longest = max(map(len, queues))
     return [q[n] for n in range(longest) for q in queues if n < len(q)][:MAX_EVIDENCE]
 
 
+def match_evidence(claim, text, pattern, subject=None):
+    '''문장에 나온 산업군과 사건 종류의 근거만 다시 고름. 문장에서 대상을 찾지 못하면 처음 고른 근거 유지
+
+    - 산업군과 사건 종류는 문장에 나온 순서로 짝지음 ('A 유상증자, B 전환사채'). 종류가 먼저 나오면 뒤에서부터 ('유상증자는 A, 전환사채는 B')
+    - subject: 산업군 리포트의 대상. 문장에 이름이 없어도 나온 것으로 봄
+    '''
+    found = claim.get('found', [])
+    if len(found) < 2:
+        return claim['evidence']
+    sectors = {f['sector_name'] for f in found}
+    kinds = {f['values']['event_type'] for f in found if 'event_type' in f['values']}
+    tokens = []
+    for part in pattern.split(text):  # 회사 이름에 든 산업군 이름을 따로 세지 않도록 이름을 먼저 나눔
+        if part in sectors:
+            tokens.append(part)
+        elif kinds and not pattern.fullmatch(part):
+            tokens += re.findall('|'.join(sorted(kinds)), re.sub(r'\s', '', part))
+    used = [t for t in tokens if t in kinds]
+    if subject:
+        pairs = {(subject, kind) for kind in used}
+    else:
+        pairs, waiting, closed = set(), [], False
+        for token in reversed(tokens) if tokens and tokens[0] in kinds else tokens:
+            if token in kinds:
+                pairs |= {(sector, token) for sector in waiting}
+                closed = True
+            else:
+                waiting, closed = [*([] if closed else waiting), token], False
+        alone = set(tokens) - set(used) - {sector for sector, _ in pairs}  # 종류와 짝짓지 못한 산업군
+        pairs |= {(sector, kind) for sector in alone for kind in used or [*kinds, None]}
+    matched = [f for f in found if (f['sector_name'], f['values'].get('event_type')) in pairs]
+    return pick_evidence(matched) if matched else claim['evidence']
+
+
 def fill_titles(conn, claims):
     '''공시 근거에 제목이 없으면 `raw_disclosures`에서 채움'''
     empty = [e for c in claims for e in c['evidence'] if e['type'] == 'disclosure' and not e.get('title')]
+    if not empty:
+        return
     titles = dict(conn.execute('SELECT rcept_no, report_nm FROM raw_disclosures WHERE rcept_no = ANY(%s)',
                                ([e['rcept_no'] for e in empty],)).fetchall())
     for e in empty:
@@ -290,6 +335,22 @@ def check_burden(text, count=None):
         raise ValueError(f'재무 부담 회사의 조건(부채비율 {BURDEN_TOP}, 자금 조달 공시)이 빠짐: {text}')
 
 
+def check_audit(text, items, pattern, subject):
+    '''회사와 함께 쓴 감사 사유가 저장된 사유와 같은지 구절마다 검사. 이름이 없는 구절은 앞 구절의 회사와 대조'''
+    reasons = {i['stock_name']: ', '.join(audit_reasons(i)) for i in items}
+    marked = pattern.sub(lambda m: f'<{m[0]}>' if m[0] in reasons or (len(m[0]) > 2 and m[0] != subject) else m[0], text)
+    names = []
+    for part in CLAUSE.split(marked):
+        names = re.findall('<(.+?)>', part) or ([] if '회사' in part else names)  # '의견거절을 받은 회사'는 앞 구절과 다른 회사
+        own, words = {n: reasons.get(n, '없음') for n in names}, AUDIT_WORD.findall(part)
+        if not own or not words:
+            continue
+        wrong_name = any(not any(w in r for w in words) for r in own.values())
+        wrong_word = any(not any(w in r for r in own.values()) for w in words)
+        if wrong_name or (wrong_word and not EXAMPLE.search(part)):
+            raise ValueError(f'회사의 감사 사유가 다름 (저장된 사유 {own}): {text}')
+
+
 def check(draft, written):
     '''제목, 요약, 분석 문장 검사. 규칙 위반이면 ValueError'''
     pattern, subject = name_pattern(draft['names']), draft['sector_name']
@@ -315,6 +376,9 @@ def check(draft, written):
             raise ValueError(f'의견 비교 문장에 증권사 의견이 없음: {text}')
         if claim['rule'] == 'financial_burden':
             check_burden(text)
+    for items in (c['values']['items'] for c in claims if c['rule'] == 'audit_risk'):
+        for text in (written['headline'], *written['summary'], *texts):
+            check_audit(text, items, pattern, subject)
 
 
 def read_answer(content, model, count):
@@ -363,9 +427,13 @@ def report_facts(draft):
             ranked = sorted((s for s in body['sectors'] if s[key] is not None), key=lambda s: -s[key])
             facts.extend(f'{label} {n}위 {s["sector_name"]} {signed(s[key], unit)}'
                          for n, s in enumerate(ranked, start=1))
-    elif body['events']:
+    else:
         count = sum(event['recent'] for event in body['events'].values())
-        facts.append(f'최근 1개월 사건 공시 {count}건')
+        facts += [f'최근 1개월 사건 공시 {count}건',
+                  f'시세 기준일({draft["base_date"]}) 뒤부터 공시 기준일({body["filing_date"]})까지 새로 접수된 사건 공시 {len(body["new_events"])}건',
+                  *(f'새로 접수된 사건 공시: {e["stock_name"]} {e["event_type"]}, {e["event_date"]} 접수' for e in body['new_events']),
+                  f'{body["fiscal_year"]}년 사업연도 감사의견을 확인할 수 없는 회사 {body["audit_unknown"]}개',
+                  *(f'확인할 점: {text}' for text in body['watch'])]
     return facts + [line for claim in draft['claims'] for line in claim_lines(claim)]
 
 
@@ -384,11 +452,15 @@ def save(conn, draft, written=None, report_date=None):
         (report_date or datetime.now(KST).date(), draft['base_date'], draft['kind'], draft['sector_name'], written['headline'].strip(),
          Jsonb(written['summary']), Jsonb({**draft['body'], 'facts': report_facts(draft)}), written['status'], RULE_VERSION,
          PROMPT_VERSION if written['llm_model'] else None, written['llm_model'], Jsonb(written['usage']))).fetchone()[0]
+    pattern = name_pattern(draft['names'])
+    claims = [{**c, 'text': text.strip(), 'evidence': match_evidence(c, text, pattern, draft['sector_name'])}
+              for c, text in zip(draft['claims'], written['claims'])]
+    fill_titles(conn, claims)
     conn.execute('DELETE FROM report_claims WHERE report_id = %s', (report_id,))
     with conn.cursor() as cur:
         cur.executemany(
             'INSERT INTO report_claims (report_id, seq, text, tone, rule, values, evidence) VALUES (%s, %s, %s, %s, %s, %s, %s)',
-            [(report_id, n, text.strip(), c['tone'], c['rule'], Jsonb(c['values']), Jsonb(c['evidence']))
-             for n, (c, text) in enumerate(zip(draft['claims'], written['claims']), start=1)])
+            [(report_id, n, c['text'], c['tone'], c['rule'], Jsonb(c['values']), Jsonb(c['evidence']))
+             for n, c in enumerate(claims, start=1)])
     conn.commit()
     return report_id

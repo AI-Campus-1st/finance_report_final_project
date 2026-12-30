@@ -1,7 +1,9 @@
 '''시장·산업군 리포트 내용 선정 테스트 (DB 조회 부분은 대체)'''
 import json
 import sys
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'pipeline' / name) for name in ('collect', 'process', 'llm')]
@@ -22,6 +24,7 @@ def replace_queries(monkeypatch):
         monkeypatch.setattr(module, 'stock_table', lambda conn, base_date: STOCKS)
         monkeypatch.setattr(module, 'fill_titles', lambda conn, claims: None)
     monkeypatch.setattr(report_sector, 'analyst_opinions', lambda *args: [])
+    monkeypatch.setattr(report_sector, 'new_events', lambda *args: [])
     monkeypatch.setattr(report_market, 'major_events', lambda *args: [])
     monkeypatch.setattr(report_market, 'new_opinions', lambda *args: [])
     monkeypatch.setattr(report_market, 'indicators', lambda conn, base_date, codes: {
@@ -34,7 +37,7 @@ def sample(kind):
 
 def test_sector_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
-    draft, expected = report_sector.build(None, RESULT, CHIP), sample('sector')
+    draft, expected = report_sector.build(None, {**RESULT, 'filing_date': BASE}, CHIP), sample('sector')
     assert draft['body'].keys() == expected['body'].keys()
     assert draft['body']['trend'].keys() >= expected['body']['trend'].keys()
     assert draft['body']['leaders'][0].keys() == expected['body']['leaders'][0].keys()
@@ -42,6 +45,21 @@ def test_sector_draft_matches_sample_format(monkeypatch):
     assert all(c['evidence'] and c['values'].keys() >= {'count', 'items'} for c in draft['claims'])
     assert draft['body']['watch'][0].startswith('자금 조달 공시')
     report_common.check(draft, report_common.default_written(draft))
+
+
+def test_new_events_order_and_format():
+    rows = [('A2', '감자', '20261203000001', '주요사항보고서(감자결정) ', date(2026, 12, 3)),
+            ('A1', '유상증자', '20261203000002', '주요사항보고서(유상증자결정)', date(2026, 12, 3))]
+    calls = []
+    conn = SimpleNamespace(execute=lambda sql, params: calls.append(params) or SimpleNamespace(fetchall=lambda: list(rows)))
+    stocks = {code: {**s, 'market_cap': 2 if code == 'A1' else 1} for code, s in STOCKS.items()}
+    until = date(2026, 12, 3)
+    events = report_sector.new_events(conn, BASE, until, CHIP, stocks)
+    assert calls == [(['A1', 'A2', 'A3', 'A4'], BASE, until, until)]
+    assert [e['stock_code'] for e in events] == ['A1', 'A2']
+    assert events[1] | {'stock_name': ''} == {'stock_code': 'A2', 'stock_name': '', 'event_type': '감자', 'rcept_no': '20261203000001',
+                                              'title': '주요사항보고서(감자결정)', 'event_date': '2026-12-03'}
+    assert events[0].keys() == sample('sector')['body']['new_events'][0].keys()
 
 
 def test_market_draft_matches_sample_format(monkeypatch):

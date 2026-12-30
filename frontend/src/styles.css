@@ -217,7 +217,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 @media (max-width: 639px) { .form { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- 7-3. 강조 영역, 카드, 묶음 ---------- */
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-lg) var(--space-2xl); padding: 32px; border-radius: var(--radius-xl); background: var(--wine); color: #ffffff; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-lg) var(--space-2xl); padding: 32px; border-radius: var(--radius-lg); background: var(--wine); color: #ffffff; box-shadow: var(--shadow-card); }
 .hero-text { display: grid; gap: var(--space-xs); max-width: 40rem; }
 .hero-title { font-size: 2.125rem; font-weight: 800; line-height: 1.32; letter-spacing: -0.045em; }
 .hero .muted { color: var(--on-wine-soft); }
@@ -504,4 +504,53 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
   .chat-panel.is-resized { border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
   .chat-resize-x, .chat-resize-xy { display: none; }
   .toast { bottom: calc(88px + env(safe-area-inset-bottom)); } /* 챗봇 버튼 위 */
+}
+
+/* 관계 보기: 목록 1개를 PC에서는 왼쪽에서 오른쪽, 휴대폰에서는 위에서 아래로 연결. 선은 모두 항목의 위에서 30px 위치에 연결 */
+.relation-claims { display: grid; gap: var(--space-xs); }
+.relation-claims button { justify-content: flex-start; font-weight: 500; line-height: 1.45; text-align: left; }
+.relation-claims button[aria-pressed='true'] { border-color: var(--wine); background: var(--wine-tint); color: var(--wine-deep); font-weight: 650; }
+.relation-graph { --gap: 40px; --node: calc((100cqi - 3 * var(--gap)) / 4); --half: calc(var(--gap) / 2); container-type: inline-size; }
+.relation-columns { display: flex; gap: var(--gap); margin-bottom: var(--space-xs); color: var(--gray); font-size: 0.875rem; font-weight: 650; }
+.relation-columns > * { flex: none; width: var(--node); }
+.relation-graph ul { flex: none; margin: 0; padding: 0; list-style: none; }
+.relation-graph li { position: relative; display: flex; align-items: flex-start; padding-bottom: 8px; }
+.relation-graph > ul > li { padding-bottom: var(--space-md); }
+.relation-graph li > ul { margin-left: var(--gap); }
+.relation-graph li li:last-child { padding-bottom: 0; }
+.relation-node { flex: none; display: grid; align-content: center; gap: 1px; width: var(--node); min-height: 60px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--canvas); color: var(--ink); text-decoration: none; }
+.relation-node.is-sector { background: var(--surface-2); }
+.relation-node.is-source { background: var(--surface); }
+.relation-label { font-size: 0.9375rem; font-weight: 650; line-height: 1.35; }
+.relation-sub { color: var(--gray); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+a.relation-node .relation-label { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.relation-graph li li::before, .relation-graph li li:not(:last-child)::after { content: ''; position: absolute; left: calc(var(--half) * -1); border: 0 solid var(--line-strong); }
+.relation-graph li li::before { top: 0; width: var(--half); height: 30px; border-width: 0 0 1px 1px; }
+.relation-graph li li:first-child::before { left: calc(var(--gap) * -1); width: var(--gap); border-left-width: 0; }
+.relation-graph li li:not(:last-child)::after { top: 30px; bottom: 0; border-left-width: 1px; }
+.relation-graph .is-off > .relation-node { border-color: var(--line); background: var(--canvas); color: var(--gray); }
+.relation-graph .is-on > .relation-node { border-color: var(--wine); background: var(--wine-tint); }
+.relation-graph li li.is-on::before, .relation-graph li li.is-on:has(+ .is-on)::after { z-index: 1; border-color: var(--wine); }
+
+@media (hover: hover) {
+  a.relation-node:hover { border-color: var(--wine); }
+}
+@media (min-width: 640px) {
+  /* 회사 없이 산업군에서 바로 이어지는 항목은 회사 칸을 건너뜀 */
+  .relation-graph li.is-skip { margin-left: calc(var(--node) + var(--gap)); }
+  .relation-graph li li.is-skip::before { left: calc((var(--half) + var(--node) + var(--gap)) * -1); width: calc(var(--half) + var(--node) + var(--gap)); }
+  .relation-graph li li.is-skip:first-child::before { left: calc((var(--node) + 2 * var(--gap)) * -1); width: calc(var(--node) + 2 * var(--gap)); }
+  .relation-graph li li.is-skip:not(:last-child)::after { left: calc((var(--half) + var(--node) + var(--gap)) * -1); }
+}
+@media (max-width: 1039px) {
+  .relation-graph { --gap: 24px; }
+  .relation-node { padding: 8px 10px; }
+}
+@media (max-width: 639px) {
+  .relation-graph { --gap: 20px; }
+  .relation-columns { display: none; }
+  .relation-graph li { display: block; }
+  .relation-graph li > ul { margin-left: var(--gap); padding-top: 8px; }
+  .relation-node { width: auto; padding: 8px 14px; }
+  .relation-graph li li:first-child::before { top: -8px; left: calc(var(--half) * -1); width: var(--half); height: 38px; border-left-width: 1px; }
 }

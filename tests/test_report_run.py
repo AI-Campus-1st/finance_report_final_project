@@ -1,5 +1,7 @@
 '''리포트 실행 날짜, 재생성과 부분 실패 처리 검증'''
 
+import sqlite3
+from contextlib import nullcontext
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -29,7 +31,8 @@ def batch(monkeypatch):
         def now(cls, tz):
             return cls(2026, 12, 30, 8, tzinfo=tz)
 
-    def load(conn, cutoff):
+    def load(conn, cutoff, filing_date):
+        assert filing_date == FILING
         args.append(cutoff)
         return {'base_date': BASE, 'sectors': {'stock_name': []}}
 
@@ -47,11 +50,10 @@ def batch(monkeypatch):
         saved.append((report_date, draft['target'], written, draft['body']['issues']))
         return len(saved)
 
-    from contextlib import nullcontext
-
     monkeypatch.setattr(report, 'datetime', Clock)
     monkeypatch.setitem(report.ENV, 'LLM_CHAT_MODEL', 'simulated')
     monkeypatch.setattr(report, 'connect', lambda: nullcontext(conn))
+    monkeypatch.setattr(report, 'check_events', lambda conn: None)
     monkeypatch.setattr(report.sector_rules, 'load', load)
     monkeypatch.setattr(report.sector_rules, 'compute', lambda _: {'sectors': {}})
     monkeypatch.setattr(report.report_market, 'filing_date', filing)
@@ -76,6 +78,34 @@ def test_already_generated_skips_and_force_retries(batch, monkeypatch):
     assert batch.saved == []
     report.run(data_only=True, force=True)
     assert len(batch.saved) == 5
+
+
+@pytest.mark.parametrize('loaded, extracted, stale', [
+    ('2026-12-30 06:20', '2026-12-30 06:30', False),
+    ('2026-12-30 06:20', '2026-12-29 06:30', True),   # 오늘 추출 실패
+    ('2026-12-30 06:20', None, True),                 # 추출한 적 없음
+    (None, None, False),
+])
+def test_events_must_be_extracted_after_loading(loaded, extracted, stale):
+    conn = sqlite3.connect(':memory:')
+    conn.execute('CREATE TABLE raw_disclosures (collected_at TEXT)')
+    conn.execute('CREATE TABLE events (extracted_at TEXT)')
+    conn.execute('INSERT INTO raw_disclosures VALUES (?)', (loaded,))
+    conn.execute('INSERT INTO events VALUES (?)', (extracted,))
+    with pytest.raises(RuntimeError, match='사건 추출') if stale else nullcontext():
+        report.check_events(conn)
+
+
+def test_stale_events_stop_before_saving_but_not_when_already_generated(batch, monkeypatch):
+    def stale(conn):
+        raise RuntimeError('사건 추출')
+
+    monkeypatch.setattr(report, 'check_events', stale)
+    with pytest.raises(RuntimeError, match='사건 추출'):
+        report.run(data_only=True)
+    batch.existing.extend((sector,) for sector in (None, *report.report_sector.REPORT_SECTORS))
+    report.run(data_only=True)
+    assert batch.saved == []
 
 
 def test_past_report_keeps_its_date_and_omits_web(batch):

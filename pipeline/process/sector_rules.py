@@ -3,8 +3,9 @@
 - 리포트에 쓰는 숫자와 판단을 LLM이 아닌 코드로 계산. 24개 산업군(KRICS 중분류) 전체 대상
 - 산업군 값
   - 1·3·6개월(20·60·120거래일) 수익률: 시작일 시가총액으로 가중한 평균, 같은 방식의 시장 전체 수익률과 차이, 종목 중앙값
-  - 사건 수: 종류별 최근 1개월 건수와 이전 12개월 월평균 (철회한 사건 제외)
+  - 사건 수: 종류별 최근 1개월 건수와 이전 12개월 월평균 (철회한 사건 제외). 공시 기준일(filing_date)까지 집계
   - 대표 기업: 시가총액 상위 5개의 매출 성장률, 영업이익률, 부채비율 (사업보고서, 연결 우선)
+  - 감사의견을 확인할 수 없는 회사 수: 해당 사업연도의 의견이 없거나 모두 "확인 불가"
 - 규칙: 이름과 기준값은 `shared/ontology.json`에서 읽고, 계산식은 이 파일에 둠. 판단(finding)마다 규칙, 계산 값(values), 근거 목록(evidence)을 함께 반환
   - 산업 동반 움직임: 산업군 중앙값이 크게 움직이고, 같은 방향으로 시장 중앙값보다 더 움직임
   - 종목 고유 움직임: 시가총액 상위 종목이 크게 움직이고 산업군 중앙값과 차이가 큼
@@ -38,7 +39,7 @@ sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'pro
 from sector_trend import WINDOWS  # noqa: E402
 
 OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
-RULE_VERSION = 'sector-rules-v1'
+RULE_VERSION = 'sector-rules-v2'  # v2: 사건과 의견을 공시 기준일까지 집계
 ONTOLOGY = json.loads((ROOT / 'shared' / 'ontology.json').read_text(encoding='utf-8'))  # 개체, 관계, 규칙의 정의
 RULES = {key: rule['name'] for key, rule in ONTOLOGY['rules'].items()}
 
@@ -54,6 +55,7 @@ SURGE_TIMES, SURGE_MIN = limits('event_surge', 'average_times', 'min_count')
 BURDEN_QUANTILE, BURDEN_MONTHS, FUNDING_TYPES, NO_DEBT_RULE = limits(
     'financial_burden', 'debt_ratio_quantile', 'event_months', 'event_types', 'excluded_sectors')
 BAD_AUDITS = set(*limits('audit_risk', 'opinions'))
+UNKNOWN_AUDIT = '확인 불가'
 OPINION_GAP, = limits('opinion_gap', 'market_gap_pp')
 POSITIVE, NEGATIVE = {'바이', '비중확대'}, {'셀', '비중축소'}
 PRICE_LIMIT = 30.1  # 가격제한폭 30%. 정확히 30%인 날이 소수 오차로 빠지지 않도록 0.1 여유
@@ -89,8 +91,11 @@ def fiscal_year(base_date):
     return base_date.year - (1 if base_date.month >= 4 else 2)
 
 
-def load(conn, base_date=None):
-    '''계산에 필요한 표를 DB에서 읽음 (읽기 전용). base_date가 없으면 시세의 마지막 거래일'''
+def load(conn, base_date=None, filing_date=None):
+    '''계산에 필요한 표를 DB에서 읽음 (읽기 전용). base_date가 없으면 시세의 마지막 거래일
+
+    사건과 의견은 filing_date(공시 기준일)까지, 나머지는 base_date까지 조회. filing_date가 없으면 base_date 사용
+    '''
     def frame(sql, *params):
         cur = conn.execute(sql, params)
         return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
@@ -99,11 +104,13 @@ def load(conn, base_date=None):
                              (base_date or date.today(),)).fetchone()[0]
     if base_date is None:
         raise SystemExit('기준일 이전의 KRX 시세가 없음')
+    filing_date = filing_date or base_date
     year = fiscal_year(base_date)
     ids = [i for a in ACCOUNTS.values() for i in a[0]]
     names = [n for a in ACCOUNTS.values() for n in a[1]]
     return {
         'base_date': base_date,
+        'filing_date': filing_date,
         'sectors': frame('''
             SELECT stock_code, stock_name, market, sector_name FROM stock_sectors WHERE base_date = (
                 SELECT coalesce(max(base_date) FILTER (WHERE base_date <= %s), min(base_date)) FROM stock_sectors)''', base_date),
@@ -117,7 +124,7 @@ def load(conn, base_date=None):
         'events': frame('''
             SELECT rcept_no, stock_code, event_type, event_date FROM events
             WHERE event_date BETWEEN %s::date - INTERVAL '13 months' AND %s
-              AND (withdrawn_on IS NULL OR withdrawn_on > %s)''', base_date, base_date, base_date),
+              AND (withdrawn_on IS NULL OR withdrawn_on > %s)''', filing_date, filing_date, filing_date),
         'disclosures': frame('''
             SELECT rcept_no, stock_code, report_nm FROM raw_disclosures
             WHERE rcept_dt <= %s AND rcept_dt >= (
@@ -126,7 +133,7 @@ def load(conn, base_date=None):
         'opinions': frame('''
             SELECT broker, post_id, published_at, target_type, stock_code, sector, opinion FROM raw_analyst_opinions
             WHERE published_at > %s::date - INTERVAL '1 month' AND published_at <= %s
-            ORDER BY published_at, post_id''', base_date, base_date),
+            ORDER BY published_at, post_id''', filing_date, filing_date),
         'financials': frame('''
             SELECT c.stock_code, f.fs_div, f.sj_div, f.row_no, f.account_id, f.account_nm, f.rcept_no,
                    f.thstrm_amount::float8 AS amount, f.frmtrm_amount::float8 AS previous
@@ -199,6 +206,7 @@ def disclosure(rcept_no, title=None):
 def compute(data):
     '''load() 결과로 산업군별 값과 판단 목록 계산'''
     base = pd.Timestamp(data['base_date'])
+    filing = pd.Timestamp(data.get('filing_date') or data['base_date'])  # 사건 기간의 기준
     stocks = data['sectors'].set_index('stock_code')
     prices = data['prices'][data['prices']['stock_code'].isin(stocks.index)]
     daily, returns = daily_returns(prices)
@@ -245,7 +253,7 @@ def compute(data):
     # 사건
     events = data['events'].assign(sector=data['events']['stock_code'].map(sector_of)).dropna(subset=['sector'])
     events['event_date'] = pd.to_datetime(events['event_date'])
-    month_ago = base - pd.DateOffset(months=1)
+    month_ago = filing - pd.DateOffset(months=1)
     recent = events[events['event_date'] > month_ago]
     before = events[(events['event_date'] <= month_ago) & (events['event_date'] > month_ago - pd.DateOffset(months=12))]
     counts = {}
@@ -265,9 +273,10 @@ def compute(data):
     debt_rank = debt.groupby(sector_of).rank(pct=True)
     cutoff = debt.groupby(sector_of).quantile(BURDEN_QUANTILE, interpolation='lower')
     funding = events[events['event_type'].isin(FUNDING_TYPES)
-                     & (events['event_date'] > base - pd.DateOffset(months=BURDEN_MONTHS))].groupby('stock_code')
+                     & (events['event_date'] > filing - pd.DateOffset(months=BURDEN_MONTHS))].groupby('stock_code')
     audits = data['audits'][data['audits']['stock_code'].isin(stocks.index)]
     going_concern = audits['emphasis'].fillna('').str.replace(r'\s', '', regex=True).str.contains('계속기업')
+    confirmed = set(audits.loc[audits['opinion_group'].notna() & (audits['opinion_group'] != UNKNOWN_AUDIT), 'stock_code'])
     risky = audits[audits['opinion_group'].isin(BAD_AUDITS) | going_concern].groupby('stock_code')
     for code in stocks.index:
         sector = sector_of[code]
@@ -333,7 +342,7 @@ def compute(data):
                     **{k: number(accounts.at[c, k]) if c in accounts.index else None
                        for k in ('revenue_growth', 'op_margin', 'debt_ratio')}} for c in group.index[:LEADER_COUNT]]
         result[sector] = {**values, 'events': counts.get(sector, {}), 'fiscal_year': year, 'leaders': leaders,
-                          'findings': findings[sector]}
+                          'audit_unknown': sum(c not in confirmed for c in group.index), 'findings': findings[sector]}
     return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result}
 
 

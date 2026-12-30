@@ -11,7 +11,7 @@ import fill_server  # noqa: E402
 import run_all  # noqa: E402
 
 UTC = timezone.utc
-CRON = '0 23 * * * x --schedule news\n0 5 * * * x --schedule daily >> log\n0 18 * * 6 x --schedule weekly\n'
+CRON = '0 5 * * * x { --schedule daily >> log; --schedule news >> log; }\n0 18 * * 6 x --schedule weekly\n'
 SINCE = datetime(2026, 12, 29, 5, tzinfo=UTC)
 DAILY = [name for name, _ in run_all.STEPS['daily']]
 
@@ -53,25 +53,6 @@ def test_groups_cover_every_daily_step_except_llm():
     assert len(grouped) == len(set(grouped))
     assert set(grouped) | fill_server.LLM_STEPS == set(DAILY)
     assert names(fill_server.steps_to_run([], include_all=True)) == [n for n in DAILY if n not in fill_server.LLM_STEPS]
-
-
-@pytest.mark.parametrize('gap_days, fails', [(1, False), (7, False), (8, True)])
-def test_krx_press_fails_when_no_recent_post(monkeypatch, gap_days, fails):
-    last = (datetime.now(fill_server.KST) - timedelta(days=gap_days)).date()
-
-    class Conn:
-        def __enter__(self): return self
-        def __exit__(self, *_): return False
-        def execute(self, _): return self
-        def fetchone(self): return (last,)
-
-    monkeypatch.setitem(run_all.STEPS, 'local', [('collect_press_krx', lambda: None)])
-    monkeypatch.setattr(fill_server.load_raw, 'connect', Conn)
-    if fails:
-        with pytest.raises(RuntimeError, match='한국거래소'):
-            fill_server.collect_press_krx()
-    else:
-        fill_server.collect_press_krx()
 
 
 def test_full_does_not_run_without_input(monkeypatch):

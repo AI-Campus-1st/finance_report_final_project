@@ -7,6 +7,7 @@
   - `mart_disclosure_labels`: 보고서명 규칙 판정(`rule:keyword`), 본문 판정(`rule:body`), 사람 검수(`needs_body_review.csv`의 use와 reviewer를 채운 행, reviewed=TRUE)
     - needs_body·unmatched로 남은 공시는 적재하지 않음
     - 이미 있는 LLM 라벨과 검수 완료 라벨은 규칙 라벨로 덮어쓰지 않음
+    - 새 공시는 `label_new_disclosures`가 보고서명 규칙으로 판정해 추가 (`run_all.py`의 daily)
   - `mart_price_jumps`: `price_jumps_candidates.csv` + `price_jumps_dates.csv` (KOSPI 상위 200 대상 급변일, usable은 규칙 기준)
 - 방식: 임시 테이블에 COPY 후 기본 키 기준 upsert. 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 (`load_raw.connect`)
@@ -121,6 +122,22 @@ def load_labels(conn):
     count = upsert(conn, 'mart_disclosure_labels', columns, ['rcept_no'], rule,
                    where="mart_disclosure_labels.llm_model LIKE 'rule:%' AND NOT mart_disclosure_labels.reviewed")
     return count + upsert(conn, 'mart_disclosure_labels', columns, ['rcept_no'], human)
+
+
+def label_new_disclosures():
+    '''판정이 없는 공시만 보고서명 규칙으로 판정해 추가. 기존 판정(본문·검수 포함)은 바꾸지 않음'''
+    import disclosure_rule_labels
+    import load_raw
+    labels = disclosure_rule_labels.label_all(*disclosure_rule_labels.load_inputs())
+    labels = labels[labels['use'].isin(LABEL_USES) & labels['risk_type'].fillna('').ne('')]
+    with load_raw.connect() as conn:
+        known = {r[0] for r in conn.execute('SELECT rcept_no FROM mart_disclosure_labels')}
+        rows = [(r.rcept_no, r.risk_type, r.use, 'rule:keyword', 'v1', False) for r in labels.itertuples(index=False)
+                if r.rcept_no not in known]
+        count = upsert(conn, 'mart_disclosure_labels',
+                       ['rcept_no', 'risk_type', 'use_type', 'llm_model', 'prompt_version', 'reviewed'],
+                       ['rcept_no'], rows, where='FALSE')
+    print(f'공시 유형 판정: 새로 추가 {count:,}건')
 
 
 def jump_rows(processed=PROCESSED):

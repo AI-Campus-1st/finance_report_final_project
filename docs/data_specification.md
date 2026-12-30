@@ -79,10 +79,11 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 애널리스트 의견 | 미래에셋증권 리서치 게시판 목록 | `collect_analyst` / `load_analyst` | `mirae/report_list.jsonl` | `raw_analyst_opinions` | 매일 |
 | 금융감독원 보도자료 | 금융감독원 API | `collect_press_fss` / `load_press` | `fss/press/` | `raw_press_releases` (`fss`) | 매일 |
 | 금융위원회·정책브리핑 보도자료, 소비자경보 | 각 홈페이지 | `collect_press_crawl` | `press/<출처>/` | `raw_press_releases` (`fsc`, `korea_kr`, `fss_alert`) | 매일 |
+| 한국거래소 보도자료 | 한국거래소 홈페이지 | `collect_press_krx` | `press/krx/` | `raw_press_releases` (`krx`) | 매일 |
 | 회사 고유번호 | DART `corpCode.xml` | `collect_corp_codes` / `load_corp_codes` | `dart/corp_codes.csv` | `raw_corp_codes` | 매주 |
 | 재무제표, 감사의견 | DART `fnlttSinglAcntAll`, `accnutAdtorNmNdAdtOpinion` | `collect_financials` / `load_financials` | `dart/full/*.jsonl` | `raw_financials`, `raw_audit_opinions` | 매주 |
 
-- 시세와 지수는 다음 영업일 13시 이후 공개. 08:00 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
+- 시세와 지수는 다음 영업일 13시 이후 공개. 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
 - 공시 원문은 주요사항보고서 전체와, 제목에 위험 관련 단어가 있는 거래소 공시만 수집. 거래소 공시인 최대주주변경은 이 단어 목록에 포함
 - 재무제표는 연결을 먼저 요청하고, 없으면 별도를 저장
 - 이어 받는 위치는 DB가 아니라 `data/raw/`의 원본 파일로 정함. DB만 복원한 컴퓨터에서는 첫 수집 전에 `pipeline/collect/restore_state.py`로 이어받기 기록을 만듦. 만들지 않으면 공시를 2021년, 재무제표를 2015년부터 다시 받음
@@ -94,7 +95,6 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|---|---|
 | KRICS 업종 분류 | 한국거래소 정보데이터시스템 | 담당자가 중분류별 `.xls` 24개를 내려받아 `data/raw/krx/krics/`에 저장. `sector_trend` 단계가 매일 읽음 | `stock_sectors`, `mart_sector_*` | 산업군이 필요한 모든 기능 |
 | 용어 사전 | `shared/glossary_terms.csv` 2,599행 | `load_raw.py glossary` | `glossary` | CHT-02 |
-| 한국거래소 보도자료 | 한국거래소 홈페이지 | 국내 IP PC에서 `run_all.py --schedule local` | `raw_press_releases` (`krx`) | CHT-02 |
 | 관리종목 현재 목록 | KIND | 국내 IP PC에서 `run_all.py --schedule local` | `raw_market_actions` | 없음 |
 | 뉴스 | 빅카인즈 | 사람이 엑셀을 내려받아 `load_raw.py news` | `raw_news` | 선택 기능 (12장) |
 
@@ -373,17 +373,17 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | `trend` | 객체 | `median_1d`, `return_*`(%), `median_*`(%), `excess_*`(%p). 기간은 `1m`, `3m`, `6m` |
 | `events` | 객체 | `{사건 종류: {recent, monthly_average}}`. 최근 1개월 건수와 이전 12개월 월평균 |
-| `new_events` (추가) | 목록 | `stock_code`, `stock_name`, `event_type`, `rcept_no`, `title`, `event_date` |
+| `new_events` | 목록 | `stock_code`, `stock_name`, `event_type`, `rcept_no`, `title`, `event_date` |
 | `fiscal_year` | 숫자 | 재무와 감사의견의 사업연도 |
 | `leaders` | 목록 최대 5개 | `stock_code`, `stock_name`, `market_cap`(원), `revenue_growth`, `op_margin`, `debt_ratio`(%) |
-| `audit_unknown` (추가) | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
+| `audit_unknown` | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
 | `watch` | 문자열 목록 최대 3개 | 확인할 점. `shared/ontology.json`의 `watch` 문구 |
 
 공통
 
 | 항목 | 형식 | 내용 |
 |---|---|---|
-| `filing_date` (추가) | `YYYY-MM-DD` | 공시 기준일 |
+| `filing_date` | `YYYY-MM-DD` | 공시 기준일 |
 | `issues` | 목록 최대 3개 | `text`, `sectors`, `companies`, `sources`(`title`, `url`, `publisher`, 추가할 `published_at`) |
 | `analyst` | 목록 | `broker`, `published_at`, `target`, `opinion`, `post_id`. 최신순 |
 | `facts` (추가) | 문자열 목록 | 챗봇이 읽는 사실. 화면에는 보내지 않음 |
@@ -503,7 +503,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
        (SELECT max(published_at) FROM raw_analyst_opinions) AS last_opinion;
 ```
 
-| 값 | 정상 (08:00 기준) | 다를 때 |
+| 값 | 정상 (`daily` 직후 기준) | 다를 때 |
 |---|---|---|
 | `base_date` | 직전 거래일보다 한 거래일 앞선 날 | `collect_prices`, `load_prices` 확인 |
 | `filing_date` | 직전 거래일 | `collect_disclosures`, `load_disclosures` 확인 |
@@ -527,7 +527,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | 2026-12-02까지의 공시가 기획 당시보다 323건 많음. 서버 DB도 같은 값이며 원인 미확인 | 사건 건수가 기획안 6장의 값과 다를 수 있음 |
 | 분기·반기 재무제표에서 자산과 부채·자본의 합이 맞지 않는 7건, 분기 매출 합계가 누적과 다른 65개 회사 | 현재 규칙은 사업보고서만 사용하므로 영향 없음 |
 | 애널리스트 의견이 증권사 1곳이고 대부분 긍정 | 의견 수와 증권사 수를 함께 표시 |
-| 한국거래소 보도자료는 2024-11-21 ~ 2026-12-03만 있음. 그 뒤의 수집은 접속 실패 | 챗봇이 그 밖의 기간 자료를 찾지 못함 |
+| 한국거래소 보도자료는 2024-11-21 ~ 2026-12-03만 있음. 그 뒤는 EC2의 `collect_press_krx`가 이어서 수집 | 챗봇이 그 밖의 기간 자료를 찾지 못함 |
 | 과거의 업종 변경이 반영되지 않음 | 지난 날짜의 리포트에도 현재 산업군 사용 |
 
 ## 11. 갱신과 보관
@@ -566,7 +566,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | RPT-06 종목 리포트 | `reports`에 열 1개 | `kind`에 `stock` 허용, `stock_code` | 7-1의 입력, `events.details` |
 | DAT-06 움직임과 공시·이슈 연결 | `event_links` | `stock_code`, `trade_date`, `change`, `rcept_no` 또는 이슈의 `report_id` | `raw_prices`, `raw_disclosures`, `reports.body.issues` |
 | DAT-07 사건 뒤 주가 변화 | `event_returns` | `rcept_no`, `days`(1, 5, 20, 60), `stock_return`, `sector_return`, `control_return` | `events`, `raw_prices`, `stock_sectors` |
-| RPT-07 관계 보기 | 없음 | - | `shared/ontology.json`, `report_claims.evidence` |
+| RPT-07 관계 보기 | 없음 | - | `shared/ontology.json`, `report_claims.values`, `report_claims.evidence` |
 
 - 표본 수와 중앙값은 `event_returns`를 조회할 때 계산하고 따로 저장하지 않음
 - `raw_news`는 웹 검색 이슈가 없는 과거 날짜의 이슈 집계에만 사용 (제안). 주제, 언론사, 건수만 쓰고 제목과 본문은 표시하지 않음

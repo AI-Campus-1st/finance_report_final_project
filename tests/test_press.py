@@ -3,13 +3,14 @@ import io
 import struct
 import sys
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pipeline' / 'collect'))
 
+import press_collect  # noqa: E402
 from press_collect import FssAlert, Fsc, KoreaKr, Krx, is_investment_alert  # noqa: E402
 from press_text import (_hwp_para_text, choose_documents, clean_text, html_to_text, hwpx_text,  # noqa: E402
                         normalize_lines, safe_filename, scrub_contacts)
@@ -231,6 +232,25 @@ def test_client_stops_immediately_when_blocked(monkeypatch):
 def test_krx_uses_slower_interval():
     import press_collect
     assert Krx.request_interval >= 3 and press_collect.REQUEST_INTERVAL == 1.0
+
+
+@pytest.mark.parametrize('gap_days, fails', [(1, False), (7, False), (8, True)])
+def test_krx_press_fails_when_no_recent_post(monkeypatch, gap_days, fails):
+    last = date.today() - timedelta(days=gap_days)
+
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def execute(self, _): return self
+        def fetchone(self): return (last,)
+
+    monkeypatch.setattr(press_collect, 'run', lambda sources: None)
+    monkeypatch.setattr(press_collect, 'connect', Conn)
+    if fails:
+        with pytest.raises(RuntimeError, match='한국거래소'):
+            press_collect.run_krx()
+    else:
+        press_collect.run_krx()
 
 
 def test_read_keys_handles_powershell_encodings(tmp_path):
