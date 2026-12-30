@@ -172,17 +172,30 @@ def answer_stock_events(db: Session, report: Report, name: str, filters: EventFi
     return EventAnswer('\n'.join(lines), sources, [row['rcept_no'] for row in rows])
 
 
+def sector_day(db: Session, base_date: date) -> date | None:
+    '''기준일에 사용할 업종 분류의 날짜. 기존 계산과 동일하게 이전 분류가 없으면 가장 이른 분류'''
+    return (db.scalar(select(func.max(StockSector.base_date)).where(StockSector.base_date <= base_date))
+            or db.scalar(select(func.min(StockSector.base_date))))
+
+
+def match_sector(db: Session, base_date: date, asked: str) -> str | None:
+    '''기준일의 산업군 이름. 줄여 쓴 이름('반도체')은 하나로 정해질 때만 인정'''
+    day = sector_day(db, base_date)
+    names = db.scalars(select(StockSector.sector_name).where(StockSector.base_date == day).distinct()).all()
+    if asked in names:
+        return asked
+    short = asked.removesuffix('산업군').removesuffix('산업').removesuffix('업종').strip()
+    found = [name for name in names if short and short in name]
+    return found[0] if len(found) == 1 else None
+
+
 def answer_events(db: Session, report: Report, filters: EventFilter) -> EventAnswer | None:
     '''현재 업종 대신 리포트 계산에 사용한 업종 분류로 조회'''
     sector = filters.sector or report.sector_name
-    sector_date = db.scalar(select(func.max(StockSector.base_date)).where(StockSector.base_date <= report.base_date))
-    if sector_date is None:
-        # 기존 계산과 동일하게 이전 분류가 없는 경우 가장 이른 분류 사용
-        sector_date = db.scalar(select(func.min(StockSector.base_date)))
+    sector_date = sector_day(db, report.base_date)
     if sector_date is None:
         return None
-    if sector is not None and not db.scalar(select(StockSector.sector_name).where(
-            StockSector.base_date == sector_date, StockSector.sector_name == sector).limit(1)):
+    if sector is not None and (sector := match_sector(db, sector_date, sector)) is None:
         return None
 
     end = report.base_date

@@ -266,6 +266,21 @@ def test_stock_report_still_answers_wider_scope(client, use, stock_report, secto
     assert data['answer_type'] == 'events' and f'{companies}개 회사' in data['answer']
 
 
+@pytest.mark.parametrize('sector,count', [('배터리', 2), ('배터리 산업', 2), ('배터리 업종', 2), ('제약 산업군', 1)])
+def test_stock_report_finds_short_sector_name(client, use, stock_report, sector, count):
+    data, _ = ask_stock(client, use, stock_report, f'{sector}에서 전환사채 공시를 낸 회사는?',
+                        {'stock': None, 'event_filter': {**CB_FILTER, 'sector': sector}})
+    assert data['answer_type'] == 'events' and f'{count}개 회사' in data['answer']
+
+
+@pytest.mark.parametrize('sector', ['없는 산업', '산업', '및'])
+def test_unclear_sector_is_not_answered_with_whole_market(client, use, stock_report, sector):
+    '''여러 산업군에 걸치거나 없는 이름은 전체 산업군 건수로 답하지 않음'''
+    data, _ = ask_stock(client, use, stock_report, '그 산업에서 전환사채 공시를 낸 회사는?',
+                        {'stock': None, 'event_filter': {**CB_FILTER, 'sector': sector}})
+    assert data['answer_type'] == 'no_evidence'
+
+
 @pytest.mark.parametrize('stock,types', [('다른회사', ['전환사채']), ('회사000001', None)])
 def test_other_company_or_any_filing_uses_search(client, use, stock_report, stock, types):
     '''다른 회사 질문을 전체 산업군 건수로 답하지 않고, 종류 없는 공시 질문은 사건 5종으로 좁히지 않음'''
