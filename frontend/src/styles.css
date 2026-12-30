@@ -1,7 +1,7 @@
 /*
- * 디자인 기준: 디자인 명세서(design_spec.md)
+ * 디자인 기준: 디자인 명세서(docs/spec/design_spec.md)
  * - 흰 바탕, 와인색 포인트 1가지, 큰 제목, 구분선. 사진·일러스트·캐릭터는 쓰지 않음
- * - 앞부분은 명세서의 CSS 블록을 같은 순서로 옮긴 공통 규칙, 뒷부분("앱 전용")은 이 앱에만 있는 요소
+ * - 앞부분은 명세서 2, 6-3, 7장과 번호가 같은 공통 규칙, 뒷부분("앱 전용")은 명세서 8장의 부품
  * - 기본 규칙은 데스크톱 값. 중간 폭 1039px 이하, 모바일 639px 이하에서 달라지는 값만 @media에 작성
  */
 
@@ -146,7 +146,7 @@ strong { font-weight: 700; }
 
 @media (max-width: 1039px) {
   .header { grid-template-columns: 1fr auto; gap: 0; top: calc(var(--header-h) * -1); padding: 0; }
-  .header:has(:focus-visible) { top: 0; } /* 키보드로 이동하면 가려진 첫 줄을 다시 표시. 명세의 :focus-within은 메뉴를 누른 뒤에도 두 줄이 고정되어 변경 */
+  .header:has(:focus-visible) { top: 0; } /* 키보드로 이동하면 가려진 첫 줄을 다시 표시. :focus-within은 메뉴를 누른 뒤에도 두 줄이 고정되어 쓰지 않음 */
   .brand, .header-right { min-height: var(--header-h); display: flex; align-items: center; }
   .brand { padding-left: var(--gutter); }
   .header-right { padding-right: var(--gutter); }

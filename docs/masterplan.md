@@ -13,6 +13,7 @@
 | 분석 규칙, 온톨로지 변경 | [기획안](plan/proposal.md) 3장 | [기술 명세서](spec/technical_spec.md) 5-2, [데이터 명세서](spec/data_specification.md) 6장 |
 | 수집, 가공, 리포트 생성 수정 | [기술 명세서](spec/technical_spec.md) 5장 | [데이터 명세서](spec/data_specification.md) 3, 7장 |
 | API, 화면 수정 | [기술 명세서](spec/technical_spec.md) 7, 9장 | [기능 명세서](spec/functions.md) 3장 |
+| 화면의 색, 글자, 부품, 배치 수정 | [디자인 명세서](spec/design_spec.md) 1장에서 원칙 확인 후 해당 장 | `frontend/src/styles.css` |
 | 챗봇 수정 | [기술 명세서](spec/technical_spec.md) 8장 | [기능 명세서](spec/functions.md) 4-3, [챗봇 평가](eval/chatbot_eval.md) |
 | DB 표, 저장 형식 확인 | [데이터 명세서](spec/data_specification.md) 4 ~ 7장 | `migrations/versions/` |
 | 외부 자료의 이용 조건 확인 | [데이터 명세서](spec/data_specification.md) 3-4 | - |
@@ -36,6 +37,7 @@ docs/
     functions.md            기능 명세서 (기준 문서)
     technical_spec.md       기술 명세서 (기준 문서)
     data_specification.md   데이터 명세서 (기준 문서)
+    design_spec.md          디자인 명세서 (기준 문서)
     architecture.md         아키텍처
   ops/                      3단계: 배포와 운영
     deploy.md               배포
@@ -64,6 +66,7 @@ docs/
 | [기능 명세서](spec/functions.md) | 용어, 기능 목록과 번호, 화면 구성, 기능별 동작, 포함하지 않는 기능 | 사용자에게 보이는 동작, 우선순위, 안내 문구 |
 | [기술 명세서](spec/technical_spec.md) | 시스템 구성, 날짜 기준, 파이프라인, API, 챗봇, 화면 구성 요소, 보안, 테스트 | 구현 상태, 처리 순서와 조건, API 응답, 자동 테스트 범위, 남은 작업과 알려진 문제 |
 | [데이터 명세서](spec/data_specification.md) | 출처, 보유 자료, 공통 규칙, 온톨로지·리포트·챗봇·회원 자료, 품질 확인, 보관 | 출처와 이용 조건, 표의 사용 구분, 저장 값의 형식과 단위, 자료의 한계 |
+| [디자인 명세서](spec/design_spec.md) | 디자인 원칙, 색·글자·간격 토큰, 화면 틀, 공통 부품, 화면별 배치, 값 표기, 접근성 | 색과 부품의 사용 규칙, 화면 폭 기준, 문구와 값의 표기 방식 |
 | [아키텍처](spec/architecture.md) | 구성도, 데이터 흐름도, 선택 이유와 대안, 서버 한 대의 한계 | 그림, 기술을 선택한 이유 |
 
 ### 3-3. 운영 (`ops/`)
@@ -92,6 +95,7 @@ flowchart TD
   M["masterplan.md"] --> P["plan/proposal.md"]
   P -->|범위, 원칙| F["spec/functions.md"]
   F -->|기능 번호| T["spec/technical_spec.md"]
+  F -->|화면 구성| G["spec/design_spec.md"]
   P -->|온톨로지 설계| D["spec/data_specification.md"]
   T <-->|처리 순서, 저장 형식| D
   F -->|기능 번호| W["plan/task_assignment.md"]
@@ -106,6 +110,7 @@ flowchart TD
 |---|---|
 | 기능 번호 (`HOM`, `RPT`, `CHT`, `WAT`, `ACC`, `COM`, `GEN`, `DAT`) | 기능 명세서 2장에서 정하고, 기술 명세서, 데이터 명세서, 작업분담, 코드 주석이 같은 번호 사용 |
 | 규칙의 이름과 기준값 | `shared/ontology.json`이 기준. 정한 이유는 기획안 3-3, 계산 방법은 기술 명세서 5-2 |
+| 디자인 명세서와 `frontend/src/styles.css` | 명세서 2, 6-3, 7-1 ~ 7-9장과 `styles.css`의 구역 주석이 같은 번호 사용. 값은 `styles.css`가 기준 |
 | 문제 해결 기록과 챗봇 평가 | 원인과 해결은 문제 해결 기록, 회차별 시험 결과는 챗봇 평가 |
 | 웹 검색 비교와 사용자 평가 | 비교 용지를 만드는 방법과 이름 배정은 웹 검색 비교, 참여자에게 묻는 질문은 사용자 평가 |
 
