@@ -125,3 +125,24 @@ def test_postgres_concurrent_users_share_stock_report(monkeypatch):
                                  .where(Report.kind == 'stock')) == 1
     finally:
         engine.dispose()
+
+
+
+def test_stock_detail_shows_only_timeline_links_through_its_base_date(client, db_session, monkeypatch):
+    from app.models import EventLink
+
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
+    base_date = date(2026, 1, 6)
+    seed(db_session, date(2026, 1, 5), 100)
+    seed(db_session, base_date, 110)
+    report_id = client.post(URL).json()['report_id']
+    seed(db_session, date(2026, 1, 7), 115)
+    with db_session.begin() as db:
+        for code, day in [('005930', base_date), ('005930', date(2026, 1, 7)), ('000660', base_date)]:
+            db.add(EventLink(stock_code=code, trade_date=day, change=10, rcept_no='20260106000001',
+                             evidence={'title': '표본 공시', 'date': day.isoformat()}))
+    timeline = client.get(f'/api/reports/{report_id}').json()['timeline']
+    assert [row['date'] for row in timeline['prices']] == ['2026-01-05', '2026-01-06']
+    assert [move['date'] for move in timeline['moves']] == ['2026-01-06']
+    assert [link['rcept_no'] for link in timeline['moves'][0]['links']] == ['20260106000001']

@@ -12,6 +12,7 @@ from app.auth import get_member_or_guest
 from app.db import get_db
 from app.errors import AppError
 from app.models import Report, ReportClaim
+from app.stock_timeline import stock_timeline
 
 router = APIRouter(prefix='/api/reports')
 
@@ -39,6 +40,7 @@ class ReportDetail(BaseModel):
     suggested_questions: list[str]
     status: Literal['generated', 'data_only']
     body: dict
+    timeline: dict | None = None
     claims: list[ClaimDetail]
 
 
@@ -97,6 +99,7 @@ def report_detail(report_id: int, db: Session = Depends(get_db),
         summary=report.summary, status=report.status,
         suggested_questions=suggested_questions(report, {c.rule for c in claims}),
         body={k: v for k, v in report.body.items() if k != 'facts'},
+        timeline=stock_timeline(db, report) if report.kind == 'stock' else None,
         claims=[ClaimDetail(
             claim_id=c.claim_id, seq=c.seq, text=c.text, tone=c.tone, rule=c.rule,
             rule_name=c.values.get('rule_name'), criteria=c.values.get('criteria'),
