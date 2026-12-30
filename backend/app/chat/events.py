@@ -213,5 +213,5 @@ def answer_events(db: Session, report: Report, filters: EventFilter) -> EventAns
         label = EVENT_LABELS.get(row['event_type'], row['event_type'])
         lines.append(f'- {row["stock_name"]} · {label} · {filed}')
         keys.append(receipt)
-        sources.append(disclosure_source(n, receipt, row['report_nm'], filed))
+        sources.append(disclosure_source(n, receipt, f'{row["stock_name"]} · {row["report_nm"]}', filed))
     return EventAnswer('\n'.join(lines), sources, keys)

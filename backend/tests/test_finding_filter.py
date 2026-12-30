@@ -98,7 +98,7 @@ def test_different_rules_must_all_match(db_session):
     assert '2025년 사업보고서, 시세 2026-12-28, 공시 2026-12-29' in result.text
     # 사업보고서는 두 규칙에 함께 쓰여도 1장, 자금 조달 공시는 가장 늦은 1건
     assert result.keys == [annual('000001'), '20261220000001', annual('000003'), '20261220000003']
-    assert [s['title'] for s in result.sources[:2]] == ['사업보고서 (2025.12)', '전환사채 공시']
+    assert [s['title'] for s in result.sources[:2]] == ['회사000001 · 사업보고서 (2025.12)', '회사000001 · 전환사채 공시']
     assert result.sources[0]['published_at'] == '2026-03-20' and [s['n'] for s in result.sources] == [1, 2, 3, 4]
 
 

@@ -83,6 +83,7 @@ def test_counts_match_report_period_and_industry(db_session, tables):
         assert '2026-12-01~2026-12-31' in result.text
         assert result.keys == ['20261231000001']
         assert result.sources[0]['url'].endswith('rcpNo=20261231000001')
+        assert result.sources[0]['title'] == '회사000001 · 전환사채 결정'
         assert answer_events(db, report, parse_event_filter({'sector': '미등록'})) is None
         empty = answer_events(db, report, parse_event_filter({'event_types': ['회사분할']}))
         assert '0건' in empty.text and empty.sources == []
