@@ -77,6 +77,25 @@ export function IconTrash(props) {
   )
 }
 
+// 차트 종류: 선, 캔들
+export function IconLineChart(props) {
+  return (
+    <svg {...base} width={20} height={20} {...props}>
+      <path d="M3 17l5.5-6.5 4.5 4L21 6" />
+    </svg>
+  )
+}
+
+export function IconCandleChart(props) {
+  return (
+    <svg {...base} width={20} height={20} {...props}>
+      <rect x="4.5" y="8" width="5" height="8" rx="1" />
+      <rect x="14.5" y="6" width="5" height="8" rx="1" />
+      <path d="M7 4v4M7 16v4M17 3v3M17 14v5" />
+    </svg>
+  )
+}
+
 // 뒤로가기의 왼쪽 꺾쇠
 export function IconBack(props) {
   return (

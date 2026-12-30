@@ -409,6 +409,14 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .chart-legend li, .chart-tooltip li { display: flex; align-items: center; gap: 6px; }
 .legend-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .chart-box { width: 100%; min-width: 0; height: 320px; font-size: 0.75rem; }
+.chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); }
+.chart-controls .chips button { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 639px) {
+  /* 고를 항목이 모두 보이도록 옆으로 넘기지 않고 줄바꿈 */
+  .chart-controls { column-gap: var(--space-sm); }
+  .chart-controls .chips { flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
+  .chart-controls .chips button { padding: 6px 10px; }
+}
 .chart-tooltip { padding: var(--space-xs) var(--space-sm); border-radius: 12px; background: var(--canvas); box-shadow: var(--shadow-float); }
 .chart-tooltip ul { margin: 0; padding: 0; list-style: none; }
 .chart-tooltip strong { margin-left: auto; padding-left: var(--space-xs); font-variant-numeric: tabular-nums; }
