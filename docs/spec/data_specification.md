@@ -70,7 +70,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 
 ### 3-1. 자동 수집
 
-단계 이름은 `pipeline/run_all.py`의 `STEPS` 기준. 스톡냥이와 다른 점은 재무제표의 분기·반기 수집, 한국거래소 보도자료의 매일 수집, 새 공시의 유형 판정
+단계 이름은 `pipeline/run_all.py`의 `STEPS` 기준. 스톡냥이와 다른 점은 재무제표의 분기·반기 수집, 한국거래소 보도자료의 매일 수집, 정정된 사업보고서의 재수집, 새 공시의 유형 판정
 
 | 자료 | 출처 | 수집 / 적재 단계 | 원본 파일 (`data/raw/`) | 저장 표 | 주기 |
 |---|---|---|---|---|---|
@@ -85,10 +85,15 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 한국거래소 보도자료 | 한국거래소 홈페이지 | `collect_press_krx` | `press/krx/` | `raw_press_releases` (`krx`) | 매일 |
 | 회사 고유번호 | DART `corpCode.xml` | `collect_corp_codes` / `load_corp_codes` | `dart/corp_codes.csv` | `raw_corp_codes` | 매주 |
 | 재무제표, 감사의견 | DART `fnlttSinglAcntAll`, `accnutAdtorNmNdAdtOpinion` | `collect_financials` / `load_financials` | `dart/full/*.jsonl` | `raw_financials`, `raw_audit_opinions` | 매주 |
+| 정정된 사업보고서의 재무제표, 감사의견 | 위와 같음 | `refresh_corrected_reports` | 위와 같음 | 위와 같음 | 매일 |
 
 - 시세와 지수는 다음 영업일 13시 이후 공개. 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
 - 공시 원문은 주요사항보고서 전체와, 제목에 위험 관련 단어가 있는 거래소 공시만 수집. 거래소 공시인 최대주주변경은 이 단어 목록에 포함
 - 재무제표는 연결을 먼저 요청하고, 없으면 별도를 저장
+- 재무제표와 감사의견은 한 번 받은 보고서를 다시 요청하지 않음. 정정된 값은 `refresh_corrected_reports` 단계(`pipeline/collect/dart_corrected.py`)가 반영
+  - 대상: 최근 60일에 나온 [기재정정] 사업보고서 중 접수번호가 DB의 재무제표나 감사의견보다 뒤인 것. [첨부정정]은 DART API가 정정 전 값을 그대로 주므로 제외. 분기·반기보고서는 분석 규칙이 쓰지 않아 제외
+  - 저장된 보고서를 통째로 교체. 원본 파일에는 정정 전·후 응답이 모두 남고, 적재할 때 마지막 응답 사용. 저장된 접수번호가 더 뒤이면 적재하지 않음
+  - 이미 만든 리포트는 바뀌지 않음
 - 이어 받는 위치는 DB가 아니라 `data/raw/`의 원본 파일로 정함. DB만 복원한 컴퓨터에서는 첫 수집 전에 `pipeline/collect/restore_state.py`로 이어받기 기록을 만듦. 만들지 않으면 공시를 2021년, 재무제표를 2015년부터 다시 받음
 - 새 공시의 유형은 매일 `label_disclosures` 단계가 보고서 제목으로 판정해 `mart_disclosure_labels`에 추가. 기존 판정은 바꾸지 않음
 - `collect_corp_info`로 받는 기업 기본정보(`raw_corp_info`)는 매주 적재되지만 조회하는 코드가 없음
