@@ -3,7 +3,7 @@
 1. 하루 요청 수 초과면 429 RATE_LIMITED
 2. 용어 사전 1단계: 뜻만 묻는 질문이고 단어가 사전에 있으면 LLM 없이 사전 뜻풀이로 답함 (glossary.py)
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
-   - 재무 부담, 감사 위험, 실적 전환에 해당하는 회사를 찾는 질문은 저장된 판단으로 답함 (findings.py)
+   - 재무 부담, 감사 위험, 상장 위험, 실적 전환에 해당하는 회사를 찾는 질문은 저장된 판단으로 답함 (findings.py)
    - 그 밖에는 리포트 근거로 먼저 답하고, 답할 수 없으면 공시 조건 조회, 검색 순서로 진행
    - 종목 리포트를 열었으면 "이 종목"을 그 회사로 보고, 공시 조건 조회와 검색도 그 회사로 좁힘
    - 리포트를 열지 않았으면 최신 시장 리포트와 질문에 나온 산업군의 최신 리포트를 사용 (default_report)
@@ -38,6 +38,7 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
+from app.chat.company_profit import answer_company_profit
 from app.chat.events import (DATED, LISTED, LISTED_WATCHED, OWN_PERIOD, WATCHED, EventAnswer, answer_events, answer_stock_events,
                              asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
 from app.chat.findings import answer_findings, parse_finding_filter
@@ -253,9 +254,9 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
             result = answer_event_returns(db, report, question)
         else:
             code = None
-            if '부채비율' in ''.join(question.split()):
+            if re.search('부채비율|영업이익', ''.join(question.split())):
                 code = stock_report.stock_code if about_report_stock else _stock_code(db, retriever, route)
-            result = answer_company_burden(db, report, code, question) if code else None
+            result = (answer_company_burden(db, report, code, question) or answer_company_profit(db, report, code, question)) if code else None
         if result is not None:
             return list_result(result, report)
 
