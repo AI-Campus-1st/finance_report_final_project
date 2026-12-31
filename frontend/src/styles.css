@@ -544,6 +544,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .chat-resize-x:hover, .chat-resize-x:focus-visible { background: var(--line-strong); }
 .chat-resize-xy { position: absolute; z-index: 2; left: 0; top: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; }
 .chat-guide { padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.chat-clear { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--line); background: var(--amber-tint); }
 .chat-report { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: 2px 12px 2px 20px; border-bottom: 1px solid var(--line); background: var(--wine-tint); }
 .chat-report .link { flex: none; padding: 4px 8px; }
 .chat-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-md); padding: 20px; overflow-y: auto; }

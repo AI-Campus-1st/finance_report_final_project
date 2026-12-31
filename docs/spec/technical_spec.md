@@ -494,6 +494,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `PUT·DELETE /api/me/sector-folder/{sector_name}` | 필요 | 즐겨찾기에 추가, 삭제. 이미 같은 상태여도 204. 목록에 없는 산업군을 추가하면 404 `SECTOR_NOT_FOUND` |
 | `POST /api/me/watchlist/report` | 필요 | 본인의 관심 종목 종합 리포트(5-11)와 `changed`(만든 뒤 관심 종목이 바뀌었는지). 등록한 종목이 없으면 `report`가 `null`, 시장 리포트가 없으면 404 `REPORT_NOT_READY` |
 | `POST /api/chat` | 필요 | 답변. 요청은 `question`, `report_id`, `web_search` |
+| `DELETE /api/chat/history` | 필요 | 이 로그인 세션의 대화 삭제. 대화가 없어도 204. 하루 질문 수는 줄이지 않음 |
 
 스톡냥이에서 가져온 API. 응답 형식은 같고, 수료한 회원만 쓰던 관심 종목 API를 로그인한 회원이 모두 사용
 
@@ -849,6 +850,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - 오른쪽 아래 버튼: `report`를 비우고 창을 엶. 서버가 최신 리포트를 먼저 사용(8-1). 비로그인이면 잠금 안내
 - `REPORT_NOT_FOUND` 응답: 오류 문구를 표시하고 `report`를 비움
 - 로그인 사용자가 바뀌거나 새로고침하면 `report`를 비움. 대화는 세션에서 복원
+- 대화 지우기: `DELETE /api/chat/history`가 성공한 뒤 화면의 대화를 비움. `report`는 유지
+- 답변을 저장하기 직전에 세션을 다시 조회. 답변을 만드는 사이 지운 대화가 다시 저장되지 않음
 
 ### 9-4. 메뉴와 화면 폭
 

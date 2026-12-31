@@ -267,6 +267,47 @@ def test_history_is_kept_and_sent_as_context(client, use):
     assert all('tester' not in str(m) for _, m in llm.calls)  # 닉네임은 LLM에 보내지 않음 (docs/spec/technical_spec.md 12장)
 
 
+def test_clear_history(client, use):
+    '''대화를 지우면 다음 질문에 맥락으로 보내지 않고, 하루 질문 수는 그대로'''
+    llm, _ = use(FakeLLM(ROUTE_CONCEPT, answer={'answer': '답변 [1]', 'citations': [1]}), FakeRetriever([chunk(1)]))
+    first = ask(client, '유상증자가 뭐야?').json()
+    assert client.delete('/api/chat/history').status_code == 204
+    assert client.get('/api/chat/history').json() == []
+    assert client.delete('/api/chat/history').status_code == 204  # 대화가 없어도 같은 응답
+    second = ask(client, '그럼 무상증자는?').json()
+    assert [m for s, m in llm.calls if s == prompts.ROUTER_SYSTEM][1] == [{'role': 'user', 'content': '그럼 무상증자는?'}]
+    assert second['remaining_today'] == first['remaining_today'] - 1
+
+
+def test_clear_history_only_this_session(web, use, db_session):  # noqa: F811
+    use(FakeLLM(ROUTE_CONCEPT, general={'answer': '설명'}), FakeRetriever([]))
+    signup(web)
+    other = TestClient(web.app)  # 같은 계정, 다른 기기
+    login(other)
+    ask(web, '상한가가 뭐야?')
+    ask(other, '하한가가 뭐야?')
+    assert web.delete('/api/chat/history').status_code == 204
+    assert web.get('/api/chat/history').json() == [] and len(other.get('/api/chat/history').json()) == 1
+    assert TestClient(web.app).delete('/api/chat/history').status_code == 401
+
+
+def test_cleared_history_does_not_come_back(client, use):
+    '''답변을 만드는 사이 대화를 지우면 그 뒤의 답변만 남음'''
+    llm, _ = use(FakeLLM(ROUTE_CONCEPT, answer={'answer': '답변 [1]', 'citations': [1]}), FakeRetriever([chunk(1)]))
+    ask(client, '유상증자가 뭐야?')
+    route = llm.complete_json
+
+    def clear_first(*args):
+        if not llm.cleared:
+            llm.cleared = True
+            assert client.delete('/api/chat/history').status_code == 204
+        return route(*args)
+
+    llm.cleared, llm.complete_json = False, clear_first
+    ask(client, '그럼 무상증자는?')
+    assert [t['question'] for t in client.get('/api/chat/history').json()] == ['그럼 무상증자는?']
+
+
 @pytest.mark.parametrize('question, code', [
     ('', 'EMPTY_QUESTION'),
     ('   ', 'EMPTY_QUESTION'),

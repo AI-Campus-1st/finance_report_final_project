@@ -142,6 +142,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
         result.answer = CITATION.sub('', korean_amounts(result.answer))
     result.remaining_today = remaining
     answered_at = state.now_utc().isoformat()
+    db.refresh(session_row)  # 답변을 만드는 사이 지운 대화가 되살아나지 않게 다시 조회
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
                                     'sources': result.sources, 'term_notes': result.term_notes, 'at': answered_at,
                                     'more': result.more, 'stocks': result.stocks, 'period': result.period})

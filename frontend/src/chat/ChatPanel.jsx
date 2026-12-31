@@ -1,5 +1,6 @@
 // 챗봇 창 (CHT-01, docs/spec/functions.md 4-3)
-// - 머리글("챗봇에게 질문하기", [닫기])과 안내, 검색 범위 안내
+// - 머리글("챗봇에게 질문하기", 휴지통 아이콘(대화 지우기), [닫기])과 안내, 검색 범위 안내
+//   대화 지우기: 대화가 있을 때만 표시. 한 번 더 확인한 뒤 서버와 화면의 대화를 모두 삭제. 질문 중인 리포트와 남은 질문 수는 유지
 //   크기 조절: 머리글을 위아래로 끌면 높이, 왼쪽 가장자리를 끌면 폭, 왼쪽 위 모서리를 끌면 둘 다. 머리글은 항상 보임
 // - 질문 중인 리포트(CHT-04): 이름과 [끄기]. 질문마다 그때의 리포트를 기억해 [다시 시도]도 같은 리포트로 요청
 //   리포트를 찾을 수 없으면(REPORT_NOT_FOUND) 오류를 표시하고 리포트를 끔. 그 질문의 [다시 시도]는 리포트 없이 요청
@@ -11,7 +12,7 @@
 // - 창을 닫아도 대화를 유지하도록 ChatbotButton이 이 컴포넌트를 지우지 않고 숨김(hidden)
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { IconClose } from '../components/icons.jsx'
+import { IconClose, IconTrash } from '../components/icons.jsx'
 import usePanelResize from '../hooks/usePanelResize.js'
 import ChatAnswer from './ChatAnswer.jsx'
 import { useChat } from './chatContext.jsx'
@@ -31,8 +32,11 @@ export default function ChatPanel({ open, onClose }) {
   const [loaded, setLoaded] = useState(false)
   const [remaining, setRemaining] = useState(null)
   const [text, setText] = useState('')
+  const [clearStep, setClearStep] = useState(null) // 대화 지우기: null | 'confirm' | 'clearing' | 'failed'
   const panelRef = useRef(null)
   const inputRef = useRef(null)
+  const clearRef = useRef(null)
+  const closeRef = useRef(null)
   const endRef = useRef(null)
   const lastTurnRef = useRef(null)
   const answeredId = useRef(null) // 방금 답변이 온 메시지
@@ -123,7 +127,38 @@ export default function ChatPanel({ open, onClose }) {
     ask(question)
   }
 
-  const busy = messages.some((m) => m.status === 'pending')
+  async function clearChat() {
+    setClearStep('clearing')
+    try {
+      await api.clearChatHistory()
+      setMessages([])
+      setClearStep(null)
+      // 질문 횟수를 다 쓰면 입력창에 포커스를 줄 수 없어 [닫기]로 이동
+      ;(exhausted ? closeRef : inputRef).current?.focus()
+    } catch {
+      setClearStep('failed')
+    }
+  }
+
+  function cancelClear() {
+    setClearStep(null)
+    clearRef.current?.focus()
+  }
+
+  function close() {
+    if (clearStep !== 'clearing') setClearStep(null)
+    onClose()
+  }
+
+  // Esc: 대화 지우기를 확인하는 중이면 확인만 취소
+  function onKeyDown(e) {
+    if (e.key !== 'Escape') return
+    if (clearStep === 'confirm' || clearStep === 'failed') cancelClear()
+    else close()
+  }
+
+  // 답변을 기다리거나 대화를 지우는 동안에는 새 질문과 대화 지우기를 막음
+  const busy = clearStep === 'clearing' || messages.some((m) => m.status === 'pending')
   const exhausted = remaining === 0
   // 대화가 있으면 리포트의 추천 질문만 표시. 이 리포트에 이미 한 질문은 제외
   const asked = new Set(messages.filter((m) => m.reportId === reportId).map((m) => m.question))
@@ -151,7 +186,7 @@ export default function ChatPanel({ open, onClose }) {
       role="dialog"
       aria-label="챗봇에게 질문하기"
       hidden={!open}
-      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      onKeyDown={onKeyDown}
     >
       <header className="chat-head" {...dragProps(false, true)}>
         <span
@@ -164,10 +199,38 @@ export default function ChatPanel({ open, onClose }) {
           onKeyDown={(e) => resizeByKey(e, { ArrowUp: [0, KEY_STEP], ArrowDown: [0, -KEY_STEP] })}
         />
         <strong>챗봇에게 질문하기</strong>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="챗봇 닫기">
+        {messages.length > 0 && (
+          <button
+            ref={clearRef}
+            type="button"
+            className="icon-button"
+            onClick={() => setClearStep('confirm')}
+            disabled={busy}
+            aria-label="대화 지우기"
+            title="대화 지우기"
+          >
+            <IconTrash />
+          </button>
+        )}
+        <button ref={closeRef} type="button" className="icon-button" onClick={close} aria-label="챗봇 닫기">
           <IconClose />
         </button>
       </header>
+      {clearStep && (
+        <div className="chat-clear small" role="group" aria-label="대화 지우기 확인">
+          <p role={clearStep === 'failed' ? 'alert' : undefined}>
+            {clearStep === 'failed' ? '대화를 지우지 못했어요. 다시 시도해 주세요' : '대화를 모두 지울까요? 되돌릴 수 없어요'}
+          </p>
+          <div className="actions">
+            <button type="button" className="small-button" onClick={cancelClear} disabled={clearStep === 'clearing'} autoFocus>
+              취소
+            </button>
+            <button type="button" className="danger small-button" onClick={clearChat} disabled={busy}>
+              지우기
+            </button>
+          </div>
+        </div>
+      )}
       <span
         className="chat-resize-x"
         role="separator"
