@@ -257,13 +257,18 @@ def known_words(asked: str) -> str:
     return BATTERY.sub('배터리', asked)
 
 
-def pick_sector(names: list[str], asked: str) -> str | None:
-    '''줄여 쓴 이름('반도체')과 2차전지는 하나로 정해질 때만 인정'''
+def named_sectors(names: list[str], asked: str) -> list[str]:
+    '''물은 이름이 들어 있는 산업군. 'IT'처럼 여러 개일 수 있음'''
     if asked in names:
-        return asked
+        return [asked]
     asked = known_words(asked)
     short = asked.removesuffix('산업군').removesuffix('산업').removesuffix('업종').strip()
-    found = [name for name in names if short and short in name]
+    return [name for name in names if short and short in name]
+
+
+def pick_sector(names: list[str], asked: str) -> str | None:
+    '''줄여 쓴 이름('반도체')과 2차전지는 하나로 정해질 때만 인정'''
+    found = named_sectors(names, asked)
     return found[0] if len(found) == 1 else None
 
 

@@ -788,8 +788,11 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 **화면 링크** (`backend/app/chat/page_links.py`)
 
-- 종목 리포트나 산업군 화면을 띄워 달라는 질문이면 분류 LLM이 `open_pages`에 대상을 적음(`{"stocks": [회사], "sectors": [산업군 이름]}`, 회사의 형식은 `financial_filter`와 같음)
-- 종목은 `find_listed`, 산업군은 최신 기준일의 산업군 이름(`pick_sector`)으로 확인하고, 찾지 못한 이름은 답변에 표시
+- 종목 리포트나 산업군 화면을 띄워 달라는 질문이면 분류 LLM이 `open_pages`에 대상을 적음(`{"stocks": [회사], "sectors": [{"name": 질문에 적힌 이름, "companies": [대표 상장사 이름]}]}`, 회사의 형식은 `financial_filter`와 같음)
+- 종목은 `find_listed`로 확인하고, 찾지 못한 이름은 답변에 표시
+- 산업군은 `industry_sectors`로 정함. 분류 LLM이 산업군을 직접 고르지 않음(게임은 콘텐츠, 화장품은 필수소비재처럼 거래소 분류가 상식과 다를 수 있음)
+  1. 질문에 적힌 이름이 최신 기준일의 산업군 이름 1~3개에 들어 있으면 그 산업군(`events.py`의 `named_sectors`)
+  2. 아니면 `companies` 중 상장사로 확인한 회사의 산업군을 `stock_sectors`에서 조회. 2곳 이상이면서 절반 이상이 속한 산업군만 인정하고, 반씩 나뉘면 2개 표시
 - 응답과 대화 기록의 `links`에 `{label, path}`를 최대 5개 저장. `path`는 `/reports/stocks/{종목코드}`나 `/sectors/{산업군 이름}`. `answer_type`은 `links`이고 출처 카드는 없음
 
 **공시 뒤 주가** (`backend/app/chat/returns.py`)
@@ -976,7 +979,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_sector_folder.py` | 즐겨찾기의 추가, 삭제, 반복 요청, 없는 산업군, 회원별 분리, 홈의 관심 업종 유지 |
 | `backend/tests/test_report_chat.py` | 리포트 근거 답변, 숫자 대조, 없는 리포트에서 질문 수가 줄지 않음, 리포트를 열지 않은 질문의 리포트 선택과 검색 전환 |
 | `backend/tests/test_event_filter.py` | 조건 검증, 철회 제외, 리포트와 같은 건수, 0건, 종목 리포트에서 앞 대화의 회사를 물은 질문의 구분 |
-| `backend/tests/test_chat_lists.py` | 이어 보기의 순서와 끝, 날짜 지정 기간과 철회, 날짜가 없는 질문의 지시문 유지, 관심 종목 제한, 앞 답변의 회사와 기간 안에서 다시 찾기, 회사 하나의 부채비율 질문과 유상증자를 함께 묻는 질문, 회사 하나의 영업이익과 영업이익률 질문, 회사 두 곳의 비교 질문, 분류 LLM이 고른 회사와 항목의 확인, 종목·산업군 화면 링크, 공시 뒤 주가 질문의 구분 |
+| `backend/tests/test_chat_lists.py` | 이어 보기의 순서와 끝, 날짜 지정 기간과 철회, 날짜가 없는 질문의 지시문 유지, 관심 종목 제한, 앞 답변의 회사와 기간 안에서 다시 찾기, 회사 하나의 부채비율 질문과 유상증자를 함께 묻는 질문, 회사 하나의 영업이익과 영업이익률 질문, 회사 두 곳의 비교 질문, 분류 LLM이 고른 회사와 항목의 확인, 종목·산업군 화면 링크와 업종의 산업군 연결, 공시 뒤 주가 질문의 구분 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |
 | `backend/tests/test_stock_quote.py` | 핵심 지표 계산, 적자와 자본잠식, 거래정지, 유효 시간 동안 요청 공유, 시세나 실적을 받지 못한 경우, 비로그인 401, 404, 관심 종목의 시세를 요청 1건으로 조회 |
 | `backend/tests/test_watchlist.py` | 종목 검색의 일치 조건과 순서, 검색어가 없을 때의 전체 종목, 50개씩 이어 받기, 관심 종목의 등록·삭제와 30종목 제한 |
@@ -993,7 +996,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 
 - 기존 챗봇 평가 코드(`rag_goal_eval.py`, `rag_goal_questions.csv`, `chat_eval.py`)는 이 저장소에 없음
 - 질문 55개 중 46개 사용. 학습 자료 질문 9개(L07 ~ L15)는 이 서비스에 없는 학습 문항이 출처라 제외
-- 스톡냥이의 마지막 기록(55개 기준 근거 일치 40건 중 38건, 거절 15건 중 15건)은 챗봇 프롬프트 `chat-v10`의 결과. 현재 코드는 `chat-v26`
+- 스톡냥이의 마지막 기록(55개 기준 근거 일치 40건 중 38건, 거절 15건 중 15건)은 챗봇 프롬프트 `chat-v10`의 결과. 현재 코드는 `chat-v27`
 
 ## 14. 남은 작업과 알려진 문제
 
