@@ -383,6 +383,22 @@ def test_rights_burden_reuses_sector_report_evidence(client, use, db_session):
     assert llm.calls == [] and retriever.searched == []
 
 
+def test_rights_burden_shows_quarter_end(client, use, db_session):
+    '''분기보고서로 판단한 부채비율은 사업연도 대신 기준 시점을 표시'''
+    rid = with_facts(db_session, kind='sector')
+    with db_session.begin() as db:
+        report = db.get(Report, rid)
+        report.body = {**report.body, 'filing_date': '2026-12-28'}
+        row = rights_finding(report, date(2026, 12, 28))
+        row.values = {**row.values, 'fiscal_year': 2026, 'balance_date': '2026년 9월 말'}
+        db.add(row)
+        db.execute(text('CREATE TABLE raw_disclosures (rcept_no text, report_nm text)'))
+    use(ReportLLM({}), FakeRetriever([]))
+    answer = ask_report(client, rid, '이 산업군에서 최근 6개월 유상증자 공시를 냈고 부채비율 상위 25%인 회사는?').json()
+    assert '표본회사 · 2026년 9월 말 부채비율 185.25%' in answer['answer']
+    assert client.get(f'/api/reports/{rid}').json()['body']['rights_burden']['matches'][0]['balance_date'] == '2026년 9월 말'
+
+
 @pytest.mark.parametrize('broken', ['company', 'funding_date', 'financial_date', 'ratio', 'currency', 'scope', 'rank'])
 def test_rights_burden_rejects_unverified_paths(db_session, broken):
     from app.chat.rights_burden import verified_sources

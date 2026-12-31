@@ -188,7 +188,7 @@ def risk_text(finding: RuleFinding) -> str:
                                     for e in finding.evidence if e.get('event_type')))
     debt = '자본잠식 상태' if values['capital_impaired'] else f"부채비율 {values['debt_ratio']:.2f}%"
     top = round((1 - values['rank_threshold']) * 100)
-    return f"{year} {debt}로 산업군 상위 {top}%이고, 최근 {values['funding_months']}개월에 {events} 공시가 있어요"
+    return f"{values.get('balance_date') or year} {debt}로 산업군 상위 {top}%이고, 최근 {values['funding_months']}개월에 {events} 공시가 있어요"
 
 
 def risks(db: Session, stocks: list[WatchItem], market: Report, filing_date: date) -> dict:

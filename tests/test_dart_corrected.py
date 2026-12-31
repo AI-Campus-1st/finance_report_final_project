@@ -1,4 +1,4 @@
-'''정정된 사업보고서의 재수집과 보고서 단위 교체'''
+'''정정된 정기보고서의 재수집과 보고서 단위 교체'''
 import json
 import os
 import sys
@@ -79,7 +79,7 @@ def test_limit_loads_only_fetched_reports(files, monkeypatch):
             raise dart.DailyLimitReached
     loaded = []
     monkeypatch.setattr(load_raw, 'connect', nullcontext)
-    monkeypatch.setattr(dart_corrected, 'find', lambda conn, since: [('A', '1', 2025), ('B', '2', 2025), ('C', '3', 2025)])
+    monkeypatch.setattr(dart_corrected, 'find', lambda conn, since: [('A', '1', 2025, CODE), ('B', '2', 2025, CODE), ('C', '3', 2025, CODE)])
     monkeypatch.setattr(dart, 'collect_one', collect_one)
     monkeypatch.setattr(load_raw, 'load_financials', lambda conn, only: loaded.append(set(only)))
     monkeypatch.setattr(load_raw, 'load_audit', lambda conn, only: loaded.append(set(only)))
@@ -133,7 +133,7 @@ def test_corrected_reports_replace_stored_values_postgres(conn, files, monkeypat
     add_filing(conn, corps[7], rcept(5, 6), '[기재정정]사업보고서 (2024.12)')  # 저장하지 않은 연도
     conn.commit()
     since = TODAY - timedelta(days=dart_corrected.LOOKBACK_DAYS)
-    assert dart_corrected.find(conn, since) == [(corps[1], '000001', 2025), (corps[6], '000006', 2025)]
+    assert dart_corrected.find(conn, since) == [(corps[1], '000001', 2025, CODE), (corps[6], '000006', 2025, CODE)]
 
     calls = []
 
@@ -154,13 +154,49 @@ def test_corrected_reports_replace_stored_values_postgres(conn, files, monkeypat
     assert amounts(conn, corps[1]) == [('OFS', 10), ('OFS', 20)]
     for n in (2, 3, 4, 7):
         assert opinions(conn, corps[n]) == [(old, '의견거절')] * 2 and amounts(conn, corps[n]) == [('CFS', 1), ('CFS', 2), ('CFS', 3)]
-    assert dart_corrected.find(conn, since) == [(corps[6], '000006', 2025)]  # 다음 실행 때 다시 요청
+    assert dart_corrected.find(conn, since) == [(corps[6], '000006', 2025, CODE)]  # 다음 실행 때 다시 요청
 
     # 매주 하는 전체 적재 뒤에도 정정된 값 유지
     load_raw.load_financials(conn)
     load_raw.load_audit(conn)
     assert opinions(conn, corps[1]) == [(new, '적정')] and amounts(conn, corps[1]) == [('OFS', 10), ('OFS', 20)]
     assert amounts(conn, corps[2]) == [('CFS', 1), ('CFS', 2), ('CFS', 3)]
+
+
+def test_corrected_quarter_reports_replace_statements_postgres(conn, files, monkeypatch):
+    '''정정된 분기보고서는 같은 기간의 저장된 보고서로 종류를 찾아 재무제표만 다시 받음'''
+    old, new = rcept(40), rcept(5)
+    december, june, first = '00000001', '00000002', '00000003'
+    for corp in (december, june, first):
+        conn.execute('INSERT INTO raw_corp_codes (corp_code, corp_name, stock_code) VALUES (%s, %s, %s)', (corp, corp, corp[-6:]))
+
+    def quarter(corp, no, amounts, code):
+        record = statement(corp, no, amounts, year=2026)
+        return {**record, 'reprt_code': code, 'list': [{**row, 'reprt_code': code} for row in record['list']]}
+
+    rows = {december: '11014', june: '11013', first: '11013'}  # 6월 결산 회사는 9월 분기보고서가 1분기보고서
+    write(files / 'financials.jsonl', *(quarter(corp, f'{old[:-1]}{corp[-1]}', [1, 2], code) for corp, code in rows.items()))
+    load_raw.load_financials(conn)
+    for corp in rows:
+        add_filing(conn, corp, f'{old[:-1]}{corp[-1]}', '분기보고서 (2026.03)' if corp == first else '분기보고서 (2026.09)')
+        add_filing(conn, corp, f'{new[:-1]}{corp[-1]}', '[기재정정]분기보고서 (2026.09)')
+    conn.commit()
+    since = TODAY - timedelta(days=dart_corrected.LOOKBACK_DAYS)
+    assert dart_corrected.find(conn, since) == [(december, '000001', 2026, '11014'), (june, '000002', 2026, '11013')]
+
+    calls = []
+
+    def call(self, endpoint, corp_code, bsns_year, reprt_code, fs_div=None):
+        calls.append((corp_code, endpoint, reprt_code))
+        return quarter(corp_code, f'{new[:-1]}{corp_code[-1]}', [10, 20], reprt_code)
+
+    monkeypatch.setattr(dart.Caller, 'call', call)
+    monkeypatch.setattr(load_raw, 'connect', lambda: nullcontext(conn))
+    dart_corrected.run()
+    assert calls == [(december, 'fnlttSinglAcntAll', '11014'), (june, 'fnlttSinglAcntAll', '11013')]  # 감사의견은 요청하지 않음
+    assert amounts(conn, december) == amounts(conn, june) == [('CFS', 10), ('CFS', 20)]
+    assert amounts(conn, first) == [('CFS', 1), ('CFS', 2)]
+    assert dart_corrected.find(conn, since) == []
 
 
 def test_old_file_does_not_overwrite_newer_report_postgres(conn, files):

@@ -52,6 +52,12 @@ export const auditReasons = (item) => [
   ...(item.going_concern ? ['계속기업 불확실성'] : []),
 ]
 
+// 판단에 쓴 재무 자료의 기간과 시점. 분기·반기보고서를 쓰기 전에 만든 리포트에는 사업연도만 있음
+export const profitPeriod = (item) => item.period ?? `${item.fiscal_year}년`
+// 실적 전환 회사 옆에 붙이는 표시. 판단은 그대로이고, 앞 보고서와 손익 분류가 달라져 흑자와 적자가 바뀐 회사
+export const RECLASSIFIED = '손익 재분류 영향'
+export const balanceDate = (item) => item.balance_date ?? `${item.fiscal_year}년`
+
 // 새 창으로 여는 원문 링크. 웹 주소가 아니면 글자만 표시
 export function SourceLink({ url, children }) {
   if (!/^https?:\/\//.test(url ?? '')) return <span>{children}</span>

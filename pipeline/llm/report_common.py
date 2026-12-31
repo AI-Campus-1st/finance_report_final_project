@@ -9,6 +9,7 @@
   - 이름: 사실에 없는 회사, 다른 회사의 값
   - 기간: 제목에 강세·약세나 수익률을 쓰면 하루인지 1개월인지 함께 표시
   - 조건: 재무 부담 회사는 부채비율과 자금 조달 공시 조건을 모두 만족한 회사이므로 두 조건을 함께 표시
+  - 비교 기간: 분기·반기보고서로 판단한 실적 전환은 어느 기간의 영업이익인지 함께 표시
   - 감사: 회사와 함께 쓴 감사 사유가 그 회사의 저장된 사유와 같아야 함
   - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
 - `save`: 여러 산업군을 묶은 분석 문장은 문장에 나온 산업군과 사건 종류의 근거만 저장 (`match_evidence`)
@@ -26,7 +27,8 @@ from load_raw import log
 from news_brief import KST, parse_json
 from sector_rules import BURDEN_MONTHS, BURDEN_TOP, CRITERIA, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
 
-PROMPT_VERSION = 'report-v3'  # v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함, v3: 다가온 일정과 일정 전 움직임 추가
+# v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함, v3: 다가온 일정과 일정 전 움직임 추가, v4: 실적 전환의 비교 기간을 빠뜨리지 않게 함
+PROMPT_VERSION = 'report-v4'
 HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
 LINE_MAX = 160
 MAX_TOKENS = 6000
@@ -43,6 +45,8 @@ FALL = re.compile('하락|내림|내려|내렸|내린|감소|떨어')
 LOWER = re.compile('낮|밑|약세|약한|약했')  # 양수끼리 비교할 때도 쓰므로 %p(차이 값)에서만 방향으로 봄
 TREND_WORD = re.compile('강세|약세|부진|선방|수익률|낙폭|마이너스|플러스')
 PERIOD_WORD = re.compile('하루|오늘|개월|한 달')
+PROFIT_TURN = re.compile('영업이익.*(흑자|적자)|(흑자|적자).*영업이익|(흑자|적자) ?전환')
+INTERIM = re.compile('분기|상반기')
 OPPOSITE = re.compile('반대|다른 방향')
 NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(만|억|조)?\s*(개월|개|건|곳|종목|년|월|일|-)?')
 PERCENT = re.compile(r'(?P<sign>[+-]?)(?P<value>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>%p?)(?=(?P<tail>[^\d.,+-]{0,12}))')
@@ -70,6 +74,7 @@ SYSTEM = '''너는 주식 초보에게 산업 분석 리포트를 쓰는 작성�
 - 강세·약세·부진처럼 흐름을 말할 때는 '하루', '최근 1개월'처럼 기간을 함께 써. 하루 값과 1개월 값은 서로 다른 내용이니 섞지 마
 - 의견과 흐름을 비교하는 항목에는 증권사의 의견이 무엇이었는지 꼭 써
 - 재무 부담 항목의 회사 수는 두 조건을 모두 만족한 회사의 수야. summary에 쓸 때도 '부채비율이 산업군 {burden_top}이고 최근 {burden_months}개월에 자금 조달 공시를 낸 회사'처럼 두 조건을 꼭 함께 써
+- 실적 전환 항목은 항목에 적힌 기간(예: '2026년 1~3분기')을 그대로 쓰고 전년 같은 기간과 비교했다고 써. 한 해 전체의 실적처럼 쓰지 마
 - 숫자만 나열하지 마. 먼저 무엇이 어떻다는 뜻을 쓰고, 근거가 되는 숫자를 1~3개만 붙여
   - 나쁜 예: 'A 바이 의견, 최근 1개월 -4.70%, 시장 +2.41%로 달랐어요'
   - 좋은 예: 'A는 증권사의 바이 의견과 달리 최근 1개월 동안 -4.70%로 시장보다 약했어요'
@@ -116,7 +121,8 @@ def group_claims(findings, stocks):
             tone = 'neutral' if len(ups) > 1 else 'positive' if True in ups else 'negative'
         elif rule == 'earnings_turn':
             turns = Counter(i['turn'] for i in items)
-            values |= {'to_profit': turns['흑자 전환'], 'to_loss': turns['적자 전환']}
+            values |= {'to_profit': turns['흑자 전환'], 'to_loss': turns['적자 전환'],
+                       'reclassified': [i['stock_name'] for i in items if i.get('reclassified')]}  # 화면의 안내 문구에 표시할 회사
         elif rule == 'audit_risk':
             values['reasons'] = dict(Counter(reason for i in items for reason in audit_reasons(i)))
         claims.append({'rule': rule, 'rule_name': RULES[rule], 'tone': tone, 'values': values, 'evidence': pick_evidence(found)})
@@ -201,8 +207,14 @@ def item_line(rule, i):
     if rule == 'financial_burden':
         return f'{i["stock_name"]} ' + ('자본잠식' if i['capital_impaired'] else f'부채비율 {i["debt_ratio"]:.2f}%')
     if rule == 'earnings_turn':
-        return f'{i["stock_name"]} 영업이익 {i["turn"]}'
+        return f'{i["stock_name"]} 영업이익 {i["turn"]}' + (' (손익 재분류 영향 있음)' if i.get('reclassified') else '')
     return f'{i["stock_name"]} {", ".join(audit_reasons(i))}'
+
+
+def profit_period(item):
+    '''실적 전환 문장의 앞부분. 기간 이름이 없는 값은 사업연도로 표시'''
+    period = item.get('period') or f'{item["fiscal_year"]}년'
+    return f'{period} 영업이익이' + (' 전년 같은 기간과 비교해' if INTERIM.search(period) else '')
 
 
 def claim_text(claim):
@@ -220,11 +232,11 @@ def claim_text(claim):
     else:
         year = items[0]['fiscal_year']
         if rule == 'earnings_turn':
-            return f'{year}년 영업이익이 흑자로 바뀐 회사는 {v["to_profit"]}개, 적자로 바뀐 회사는 {v["to_loss"]}개예요'
+            return f'{profit_period(items[0])} 흑자로 바뀐 회사는 {v["to_profit"]}개, 적자로 바뀐 회사는 {v["to_loss"]}개예요'
         if rule == 'audit_risk':
             reasons = ', '.join(f'{reason} {count}개' for reason, count in v['reasons'].items())
             return f'{year}년 감사보고서에 주의할 내용이 있는 회사가 {v["count"]}개예요: {reasons}'
-        lead = (f'{year}년 부채비율이 산업군 {BURDEN_TOP}이고 최근 {BURDEN_MONTHS}개월에 자금 조달 공시를 낸 '
+        lead = (f'{items[0].get("balance_date") or f"{year}년"} 부채비율이 산업군 {BURDEN_TOP}이고 최근 {BURDEN_MONTHS}개월에 자금 조달 공시를 낸 '
                 f'회사가 {v["count"]}개예요')
 
     text, separator = lead, ': '
@@ -352,6 +364,12 @@ def check_burden(text, count=None):
         raise ValueError(f'재무 부담 회사의 조건(부채비율 {BURDEN_TOP}, 자금 조달 공시)이 빠짐: {text}')
 
 
+def check_profit_period(text, items):
+    '''분기·반기보고서로 판단한 실적 전환을 한 해 전체의 실적처럼 쓰지 않았는지 검사'''
+    if INTERIM.search(items[0].get('period') or '') and PROFIT_TURN.search(text) and not INTERIM.search(text):
+        raise ValueError(f'실적 전환에 비교한 기간({items[0]["period"]})이 빠짐: {text}')
+
+
 def check_audit(text, items, pattern, subject):
     '''회사와 함께 쓴 감사 사유가 저장된 사유와 같은지 구절마다 검사. 이름이 없는 구절은 앞 구절의 회사와 대조'''
     reasons = {i['stock_name']: ', '.join(audit_reasons(i)) for i in items}
@@ -393,6 +411,9 @@ def check(draft, written):
             raise ValueError(f'의견 비교 문장에 증권사 의견이 없음: {text}')
         if claim['rule'] == 'financial_burden':
             check_burden(text)
+    for items in (c['values']['items'] for c in claims if c['rule'] == 'earnings_turn'):
+        for text in (written['headline'], *written['summary'], *texts):
+            check_profit_period(text, items)
     for items in (c['values']['items'] for c in claims if c['rule'] == 'audit_risk'):
         for text in (written['headline'], *written['summary'], *texts):
             check_audit(text, items, pattern, subject)

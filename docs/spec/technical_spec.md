@@ -121,7 +121,7 @@
 
 | 주기 | 시각 (한국) | 단계 |
 |---|---|---|
-| `daily` | 매일 06:00 | 시세 → 지수 → 업종 → 보도자료 → 금리 → 투자자별 순매수 → 공시 → 정정된 사업보고서 → 공시 본문 → 사건 → 사건 뒤 수익률 → 금융 일정 → 공시 유형 판정 → 의견 → 업계 의견 요약 → 임베딩. 모두 25단계 |
+| `daily` | 매일 06:00 | 시세 → 지수 → 업종 → 보도자료 → 금리 → 투자자별 순매수 → 공시 → 정정된 정기보고서 → 공시 본문 → 사건 → 사건 뒤 수익률 → 금융 일정 → 공시 유형 판정 → 의견 → 업계 의견 요약 → 임베딩. 모두 25단계 |
 | `news` | `daily`가 끝난 직후 | 리포트 생성 `build_reports` → 급변일 연결 `link_price_events` |
 | `weekly` | 일요일 00:30 | 고유번호, 기업 정보, 재무, 감사의견 |
 | `local` | 수동 | KIND 관리종목과 지정 사유를 확인할 감사의견. EC2에서 KIND 접속이 막혀 팀원 PC에서 실행 |
@@ -147,7 +147,7 @@
 
 ### 5-2. 산업군 값과 규칙 (GEN-01, GEN-02)
 
-`pipeline/process/sector_rules.py`. 규칙 버전 `sector-rules-v3`
+`pipeline/process/sector_rules.py`. 규칙 버전 `sector-rules-v4`
 
 - 시장·산업군 기간 수익률은 검증된 KRX 기준가격 대비 등락률을 거래일별로 연결. 기준가격이 없는 거래일은 기존 보정 규칙 적용
 
@@ -155,10 +155,16 @@
 |---|---|
 | `load(conn, base_date, filing_date)` | 사건과 의견은 `filing_date`까지, 나머지는 `base_date`까지 조회. `filing_date`가 없으면 `base_date` 사용 |
 | `compute` | 최근 1개월, 이전 12개월, 최근 6개월 사건 기간을 `filing_date` 기준으로 계산 |
+| `recent_report` | 재무 부담과 실적 전환에 쓸 보고서 선택. 3분기, 반기, 1분기 순서로 확인해 산업군 종목의 90%(`REPORT_COVERAGE`) 이상이 제출한 첫 보고서를 사용하고, 없으면 최근 사업연도 사업보고서 사용 |
+| `reclassified_stocks` | 손익 재분류의 영향이 있는 회사. 바로 앞 보고서의 누적 영업이익에 최근 3개월을 더한 값과 이번 누적의 부호가 올해나 전년에서 다르면 해당. 1분기보고서와 사업보고서를 쓸 때, 앞 보고서가 없을 때, 두 보고서의 연결·별도 기준이 다를 때는 확인하지 않음. 실적 전환 판단에는 사용하지 않음 |
+| `report_period` | 보고서의 표시 이름. 문장, 표, 챗봇이 같은 이름 사용 |
 | `audit_unknown` | 해당 사업연도 감사의견이 없거나 "확인 불가"인 회사 수 |
 | 규칙의 이름과 기준 | `shared/ontology.json`의 `name`, `criteria`, `thresholds`. 계산식은 `sector_rules.py` |
 
 - 규칙의 기준을 화면에 표시할 문장은 `criteria`. 기준값은 `report_common.py`의 `CRITERIA`가 `thresholds`에서 채움. 문장 작성 LLM에는 전달하지 않음
+- 분기·반기보고서의 손익은 연초부터의 누적 금액, 부채와 자본은 그 분기 말 잔액 사용
+- 90%는 누적 영업이익이 있는 종목으로 셈. 제출 기한 전이거나, 수집이 덜 됐거나, 누적 금액을 적재하지 않은 DB에서는 이전 보고서로 판단
+- 고른 보고서가 없는 회사와 결산월이 달라 기간이 다른 회사는 두 규칙에서 제외
 
 ### 5-3. 내용 선정 (RPT-01, RPT-02)
 
@@ -199,7 +205,7 @@
 
 ### 5-5. 문장 작성과 검사 (GEN-04, GEN-05)
 
-`report_common.py`의 `write`, `check`, `save`. 프롬프트 버전 `report-v3`
+`report_common.py`의 `write`, `check`, `save`. 프롬프트 버전 `report-v4`
 
 ```text
 build (코드) -> draft -> write (LLM) -> check (코드) -> save
@@ -208,6 +214,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 ```
 
 - 여러 산업군을 묶은 문장(산업 동반 움직임, 사건 집중)은 저장할 때 문장에 나온 산업군과 사건 종류의 근거만 고름 (`match_evidence`)
+- 분기·반기보고서로 판단한 실적 전환을 기간 없이 쓰면 거부 (`check_profit_period`)
 - 예정된 일정은 `body_lines`의 "예정된 일정" 줄로 전달. 이 줄이 있으면 요약 1개에 가장 가까운 주요 일정과 움직임을 쓰게 하고, "선반영"은 금지 표현으로 거부. 기본 문장으로 저장한 리포트의 요약에는 일정이 없음
 - 실행당 LLM 호출: 문장 작성 5~10회, 웹 검색 5~10회. 토큰 수는 문장 작성만 `reports.usage`에 저장
 - 한계: 2자 이하 회사 이름은 "항목에 없는 이름" 검사에서 제외됨. 해석이 타당한지는 판정하지 못하므로 사람 평가 필요
@@ -413,7 +420,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 열 | 내용 |
 |---|---|
 | `text`, `tone`, `rule`, `seq` | 분석 문장, 긍정·부정·중립, 규칙 키, 순서 |
-| `values` | `{rule_name, criteria, count, items}`. `rule_name`과 `criteria`는 리포트를 만들 때의 규칙 이름과 기준 문장. `items`는 시가총액이 큰 순서로 최대 5개. 실적 전환은 `to_profit`과 `to_loss`, 감사 위험은 `reasons` 추가 |
+| `values` | `{rule_name, criteria, count, items}`. `rule_name`과 `criteria`는 리포트를 만들 때의 규칙 이름과 기준 문장. `items`는 시가총액이 큰 순서로 최대 5개. 실적 전환은 `to_profit`, `to_loss`, `reclassified`(손익 재분류 영향이 있는 회사 이름 전체), 감사 위험은 `reasons` 추가 |
 | `evidence` | 최대 5개. 아래 형식 |
 
 | `evidence.type` | 항목 |
@@ -651,7 +658,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - `sector`가 비어 있으면 산업군 리포트는 그 산업군, 그 밖에는 전체. "전체"는 산업군 리포트에서도 24개 전체. 줄여 쓴 이름은 공시 조건 조회와 같은 방법으로 인정
 - 리포트의 `base_date`와 `body.filing_date`가 같은 판단만 사용. `filing_date`가 없는 리포트는 `base_date`가 같은 마지막 판단 사용. 저장된 판단이 없거나 조건이 맞지 않으면 다음 단계로 진행
 - 답변 문장은 LLM 없이 코드로 작성: 회사 수, 조건과 저장된 기준 문장, 기준일, 회사별 값. 값과 출처는 10곳까지(재무 부담이 있으면 5곳) 표시하고, 나머지는 이름만 표시. 전체 산업군에서 60곳을 넘으면 이름 대신 산업군별 회사 수 표시
-- 출처 카드는 사업보고서와 재무 부담의 가장 늦은 자금 조달 공시. 제목 앞에 회사 이름 표시. `answer_type`은 `events`
+- 출처 카드는 판단에 쓴 정기보고서와 재무 부담의 가장 늦은 자금 조달 공시. 제목 앞에 회사 이름 표시. `answer_type`은 `events`
 
 **관심 종목으로 좁히기**
 
@@ -835,7 +842,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 
 | 파일 | 확인하는 내용 |
 |---|---|
-| `tests/test_sector_rules.py` | 규칙 7종, `filing_date`까지의 사건 집계, `audit_unknown`, 백엔드와 같은 상수 |
+| `tests/test_sector_rules.py` | 규칙 7종, 재무 규칙에 쓸 보고서 선택, `filing_date`까지의 사건 집계, `audit_unknown`, 백엔드와 같은 상수 |
 | `tests/test_report_build.py` | `body`와 `values`의 항목이 예시 자료와 같은 형식, 새 사건의 순서 |
 | `tests/test_report_common.py` | 문장 검사, 기본 문장, 문장에 맞는 근거 선택, `facts`, `values`의 `rule_name`과 `criteria`. 기준 문장을 LLM에 보내지 않음 |
 | `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률 제외. 2회 실패하면 빈 목록 |
@@ -847,7 +854,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_event_returns.py` | 기준일 선택, 시세가 빠진 기간 제외. 적재와 중앙값 조회는 `EVENT_RETURNS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_financial_calendar.py` | 공시에서 날짜 추출, 정정 공시, 배당락일과 만기일, 제출 기한 뒤 기업설명회 제외, 10거래일 전 날짜, 일정 전 움직임 |
 | `tests/test_web_report.py` | 웹 검색 비교용 리포트의 저장과 이름 가리기, 업계 의견 근거의 제목 |
-| `tests/test_dart_corrected.py` | 정정된 사업보고서의 대상 선택, 보고서 단위 교체, 오래된 파일을 다시 적재해도 정정된 값 유지, 한 사업연도에 사업보고서가 2개인 회사. DB를 쓰는 3개는 `DART_CORRECTED_TEST_DSN`이 필요해 CI에서는 건너뜀 |
+| `tests/test_dart_corrected.py` | 정정된 정기보고서의 대상 선택, 보고서 단위 교체, 오래된 파일을 다시 적재해도 정정된 값 유지, 한 사업연도에 사업보고서가 2개인 회사. DB를 쓰는 4개는 `DART_CORRECTED_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_collect_incremental.py` | 공시, 재무제표, 시세의 이어받기. 시세 CSV의 변환, 기준가격과 원천 등락률이 맞지 않거나 없으면 둘 다 저장하지 않음. 전일 대비 값이 없는 CSV를 다시 적재해도 저장된 기준가격 유지 |
 | `tests/test_crontab.py`, `tests/test_run_all.py` | 실행 시각, `daily` 뒤 `news` 실행, 중복 실행 방지 |
 | `backend/tests/test_market.py` | 코스피·코스닥의 순서와 변화율, 최근 20거래일만 사용, 자료가 부족한 지수 제외, 비로그인 조회 |
@@ -883,6 +890,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | 기준가격 채우기 (종목 리포트, 산업군 기간 수익률) | 이미 적재한 기간은 데이터 명세서 12장의 방법으로 채움. EC2의 DB는 2026-11-26 ~ 12-28의 22거래일을 채움 (2026-12-30) | EC2에서는 종목 리포트의 최근 20거래일 등락률을 계산할 수 있음. 3개월, 6개월 산업군 수익률은 기준가격이 없는 거래일에 기존 분할·병합 보정을 사용. 채우지 않은 DB에서는 최근 20거래일 등락률을 표시하지 못함 |
 | 기존 챗봇 회귀 평가 | 13장의 평가 코드 가져오기 | 챗봇 수정 뒤 일반 질문의 정확도를 측정하지 않음. 리포트를 열지 않은 질문도 `chat-v14`부터 리포트를 먼저 사용하므로 다시 평가 필요. 리포트 질문 20개는 [평가 질문](../eval/chatbot_eval.md) 6장에서 확인 |
 | 쓰지 않는 코드 제거 | 10장 | - |
+| 분기 누적 금액의 서버 적재 | 서버 DB의 `thstrm_add_amount`, `frmtrm_add_amount`가 비어 있으면 분기보고서의 원본 파일(`financials.jsonl`)로 `load_raw.py financials` 실행. 서버에 원본이 있는지 확인 필요 | 채우기 전까지 서버의 재무 부담과 실적 전환은 2025년 사업보고서로 판단 |
 | 금융 캘린더의 서버 반영 | EC2에 마이그레이션 `0011`과 새 코드 배포. 첫 `update_calendar`는 최근 60일 공시 약 1,100건을 읽어 10분 안팎 추가 | 배포 전까지 서버의 화면과 리포트에 일정이 없음 |
 | 서버 운영 검증 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) | EC2에서 `daily` 뒤에 이어서 실행하는 `news`, 일요일 `weekly`의 첫 예약 실행 | `daily`의 첫 예약 실행은 2026-12-30 06:00 ~ 06:06에 모두 성공. `news`는 12-31, `weekly`는 2027-01-03이 첫 실행 |
 

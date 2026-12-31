@@ -167,6 +167,58 @@ def test_earnings_turn():
         ('A1', '흑자 전환'), ('A2', '적자 전환')]
 
 
+def quarters(rows, code='11014', last=None):
+    '''statements()의 행을 분기·반기보고서로 바꿈. last: 최근 3개월의 (올해, 전년) 금액. 없으면 누적과 같음'''
+    out = pd.DataFrame(rows, columns=COLUMNS['financials']).assign(reprt_code=code)
+    return out.assign(last_amount=out['amount'] if last is None else last[0], last_previous=out['previous'] if last is None else last[1])
+
+
+def test_financial_rules_use_latest_quarter_filed_by_most_companies():
+    annual = [row for code in STOCKS for row in statements(code, 300 if code == 'A1' else 50, 100, (5, -5))]
+    third = [row for code in STOCKS if code != 'C5' for row in statements(code, 400 if code == 'A2' else 50, 100, (-7, 3) if code == 'A2' else (9, 8))]
+    source = data(financials=annual, events=[(f'e{c}', c, '유상증자', date(2026, 11, 2)) for c in ('A1', 'A2')])
+    result = sr.compute({**source, 'quarters': quarters(third)})  # 13개 중 12개 제출
+
+    [(_, code, turn)] = found(result, 'earnings_turn')  # 자료가 없는 C5는 사업보고서로 대신 판단하지 않음
+    assert code == 'A2' and turn == {
+        'fiscal_year': 2026, 'period': '2026년 1~3분기', 'previous_period': '2025년 1~3분기', 'report_name': '2026년 3분기보고서',
+        'operating_income': -7, 'previous_operating_income': 3, 'turn': '적자 전환', 'reclassified': False}
+    [(_, code, burden)] = found(result, 'financial_burden')
+    assert (code, burden['debt_ratio'], burden['balance_date'], burden['debt_inputs']['equity']['amount']) == ('A2', 400, '2026년 9월 말', '100.0')
+    chip = result['sectors'][CHIP]  # 대표 기업은 사업보고서 유지
+    assert chip['fiscal_year'] == 2025 and next(x for x in chip['leaders'] if x['stock_code'] == 'A1')['debt_ratio'] == 300
+
+
+def test_reclassified_turn_is_kept_and_marked():
+    # (누적, 최근 3개월, 앞 보고서 누적)마다 (올해, 전년)
+    cases = {'A1': ((15, -11), (-24, -36), (-53, 25)),      # 앞 보고서에 더하면 올해가 적자
+             'A2': ((-12, 17), (-6, 9), (-6, -30)),          # 전년 값의 부호가 달라짐
+             'A3': ((15, -11), (20, -5), (-5, -6)),          # 더한 값이 누적과 같음
+             'A4': ((15, -11), (20, -5), (-30, -6))}         # 앞 보고서만 별도 재무제표
+    third = pd.concat([quarters(statements(c, 1, 1, total), last=last) for c, (total, last, _) in cases.items()]
+                      + [quarters([row for c in STOCKS if c not in cases for row in statements(c, 1, 1, (9, 8))])])
+    half = pd.concat([quarters(statements(c, 1, 1, before), '11012') for c, (_, _, before) in cases.items()])
+    half.loc[half['stock_code'] == 'A4', 'fs_div'] = 'OFS'
+    result = found(sr.compute({**data(), 'quarters': pd.concat([third, half])}), 'earnings_turn')
+    assert {c: (v['turn'], v['reclassified']) for _, c, v in result} == {
+        'A1': ('흑자 전환', True), 'A2': ('적자 전환', True), 'A3': ('흑자 전환', False), 'A4': ('흑자 전환', False)}
+    alone = found(sr.compute({**data(), 'quarters': third}), 'earnings_turn')  # 앞 보고서가 없음
+    assert len(alone) == 4 and not any(v['reclassified'] for _, _, v in alone)
+    assert sr.reclassified_stocks(half, '11013') == sr.reclassified_stocks(half, None) == set()
+
+
+def test_annual_report_is_used_until_most_companies_file_quarter():
+    rows = [row for code in list(STOCKS)[:11] for row in statements(code, 1, 1)]  # 13개 중 11개
+    assert sr.recent_report(quarters(rows), list(STOCKS)) is None
+    assert sr.recent_report(pd.DataFrame(), list(STOCKS)) is None
+    every = [row for code in STOCKS for row in statements(code, 1, 1)]
+    assert sr.recent_report(pd.concat([quarters(rows), quarters(every, '11012'), quarters(every, '11013')]), list(STOCKS)) == '11012'
+    assert sr.recent_report(quarters(every).assign(amount=None), list(STOCKS)) is None  # 누적 금액을 적재하지 않은 DB
+    result = sr.compute({**data(financials=statements('A1', 1, 1, (5, -5))), 'quarters': quarters(rows)})
+    [(_, _, turn)] = found(result, 'earnings_turn')
+    assert (turn['period'], turn['previous_period'], turn['report_name']) == ('2025년', '2024년', '2025년 사업보고서')
+
+
 @pytest.mark.parametrize('close, shares, by_price, adjusted', [
     ((1000, 200), (100, 500), -80, 0),     # 5:1 분할: 시가총액 기준
     ((1000, 910), (100, 110), -9, -9),     # 새 주식 상장일의 실제 하락: 종가 기준

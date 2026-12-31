@@ -74,6 +74,13 @@ def test_group_claims_limits():
     assert (turn['values']['count'], turn['values']['to_profit'], turn['values']['to_loss']) == (9, 6, 3)
     assert len(turn['values']['items']) == len(turn['evidence']) == 5
     assert common.claim_text(turn) == '2025년 영업이익이 흑자로 바뀐 회사는 6개, 적자로 바뀐 회사는 3개예요'
+    turn['values']['items'][0]['period'] = '2026년 1~3분기'
+    assert common.claim_text(turn) == '2026년 1~3분기 영업이익이 전년 같은 기간과 비교해 흑자로 바뀐 회사는 6개, 적자로 바뀐 회사는 3개예요'
+    assert turn['values']['reclassified'] == []
+    small = finding('earnings_turn', '99', '작은회사', fiscal_year=2026, turn='흑자 전환', reclassified=True)
+    [marked] = common.group_claims([*turns, small], STOCKS)
+    assert marked['values']['reclassified'] == ['작은회사']  # 표시하는 5곳 밖의 회사도 안내에 포함
+    assert common.item_line('earnings_turn', small['values'] | {'stock_name': '작은회사'}) == '작은회사 영업이익 흑자 전환 (손익 재분류 영향 있음)'
     assert common.claim_text(claims[-1]).endswith('감사의견 의견거절 1개, 계속기업 불확실성 1개')
     assert claims[0]['tone'] == 'positive'
 
@@ -390,3 +397,27 @@ def test_summary_about_upcoming_event_is_checked(text, allowed):
         return common.check(draft, written(summary=[text]))
     with pytest.raises(ValueError):
         common.check(draft, written(summary=[text]))
+
+
+def test_profit_turn_keeps_compared_period():
+    items = [{'fiscal_year': 2026, 'period': '2026년 1~3분기'}]
+    for text in ('2026년 1~3분기 영업이익이 흑자로 바뀐 회사는 3개예요', '영업이익률은 5.10%예요', '의견거절은 1개예요'):
+        common.check_profit_period(text, items)
+    for text in ('2026년 영업이익이 흑자로 바뀐 회사는 3개예요', '흑자 전환 회사는 3개예요'):
+        with pytest.raises(ValueError, match='기간'):
+            common.check_profit_period(text, items)
+        common.check_profit_period(text, [{'fiscal_year': 2025, 'period': '2025년'}])
+        common.check_profit_period(text, [{'fiscal_year': 2025}])  # 기간 이름을 저장하기 전의 값
+
+
+def test_quarter_claims_pass_check():
+    stocks = {'A': {'market_cap': 2}, 'B': {'market_cap': 1}}
+    found = [finding('financial_burden', 'A', '가나전자', fiscal_year=2026, balance_date='2026년 9월 말', debt_ratio=181.13,
+                     capital_impaired=False, sector_cutoff=100.0),
+             finding('earnings_turn', 'B', '다라화학', fiscal_year=2026, period='2026년 1~3분기', turn='흑자 전환')]
+    draft = {**DRAFT, 'claims': common.group_claims(found, stocks)}
+    answer = common.default_written(draft)
+    assert answer['claims'][0].startswith('2026년 9월 말 부채비율이 산업군')
+    common.check(draft, answer)
+    with pytest.raises(ValueError, match='기간'):
+        common.check(draft, {**answer, 'claims': [answer['claims'][0], '영업이익이 흑자로 바뀐 회사는 1개, 적자로 바뀐 회사는 0개예요']})

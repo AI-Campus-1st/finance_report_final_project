@@ -14,14 +14,15 @@
   - 감사 위험: 감사의견이 한정·부적정·의견거절이거나 강조사항에 계속기업 불확실성 있음
   - 의견과 흐름 비교: 최근 1개월 의견이 긍정인데 1개월 수익률이 시장보다 크게 낮음, 또는 반대
     - 종목은 KOSPI·KOSDAQ 지수, 산업군은 시장 전체 수익률과 비교
-  - 실적 전환: 사업보고서의 영업이익이 전년과 부호가 바뀜
+  - 실적 전환: 연초부터 누적한 영업이익이 전년 같은 기간과 부호가 바뀜. 손익 재분류의 영향이 있으면 `reclassified`로 표시
 - 하루 수익률: KRX 종가의 전 거래일 대비 변화율
   - 하루 규칙은 거래정지 종목과 가격제한폭(30%)을 넘은 종목 제외
   - 기간 수익률은 검증해 적재한 KRX 기준가격이 있으면 종가/기준가격 사용. 없으면 기존 분할·병합 보정 적용
     - 새 주식이 상장된 날은 종가가 제한폭 안에서 움직이므로 종가 변화율 그대로 사용
   - 보정한 뒤에도 하루라도 가격제한폭을 넘은 종목은 기간 수익률에서 제외 (무상증자 권리락은 새 주식이 나중에 상장되어 급락으로 잡힘)
   - 한계: 기준가격을 적재하지 않은 과거 거래일은 가격제한폭 안의 권리락이 하락으로 잡힐 수 있음
-- 재무·감사는 기준일까지 제출된 최근 사업연도 사업보고서만 사용
+- 재무 부담과 실적 전환은 기준일까지 대부분의 회사가 제출한 최근 정기보고서(사업·분기·반기) 사용. 3분기보고서면 1~3분기 누적 금액과 9월 말 잔액
+- 대표 기업과 감사의견은 기준일까지 제출된 최근 사업연도 사업보고서만 사용
 - 저장: `save_findings`가 판단 전체를 `rule_findings`에 저장. 리포트를 만들 때 `report.py`가 같은 계산 결과로 호출
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_rules.py [--base-date 2026-12-02] [--filing-date 2026-12-03]`
   - 결과: `data/processed/sector_rules.json` (git 미포함)
@@ -42,7 +43,7 @@ sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'pro
 from sector_trend import WINDOWS  # noqa: E402
 
 OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
-RULE_VERSION = 'sector-rules-v3'  # 기간 수익률에 검증한 KRX 기준가격 반영
+RULE_VERSION = 'sector-rules-v4'  # v3: 기간 수익률에 검증한 KRX 기준가격 반영, v4: 재무 부담과 실적 전환에 최근 분기·반기보고서 사용
 ONTOLOGY = json.loads((ROOT / 'shared' / 'ontology.json').read_text(encoding='utf-8'))  # 개체, 관계, 규칙의 정의
 RULES = {key: rule['name'] for key, rule in ONTOLOGY['rules'].items()}
 
@@ -69,6 +70,10 @@ POSITIVE, NEGATIVE = {'바이', '비중확대'}, {'셀', '비중축소'}
 PRICE_LIMIT = 30.1  # 가격제한폭 30%. 정확히 30%인 날이 소수 오차로 빠지지 않도록 0.1 여유
 SHARES_CHANGE_MIN = 0.01
 LEADER_COUNT = 5
+
+# 분기·반기보고서: (12월 결산 회사의 결산월, 연초부터 누적한 기간, 보고서 이름). 최신순
+QUARTER_REPORTS = {'11014': (9, '1~3분기', '3분기보고서'), '11012': (6, '상반기', '반기보고서'), '11013': (3, '1분기', '1분기보고서')}
+REPORT_COVERAGE = 0.9  # 이 비율 이상의 종목이 제출한 보고서만 사용. 제출 기한 전이거나 수집이 덜 된 보고서로 산업군 순위를 정하지 않기 위함
 
 # backend/app/peers.py의 계정 기준과 같은 값 (계정 id, 계정 이름, 재무제표 종류)
 ACCOUNTS = {
@@ -99,6 +104,30 @@ def fiscal_year(base_date):
     return base_date.year - (1 if base_date.month >= 4 else 2)
 
 
+def report_period(year, code=None):
+    '''판단에 쓴 보고서의 표시 이름. code가 없으면 사업보고서'''
+    if code is None:
+        return {'fiscal_year': year, 'period': f'{year}년', 'previous_period': f'{year - 1}년', 'balance_date': f'{year}년 말',
+                'report_name': f'{year}년 사업보고서'}
+    month, label, name = QUARTER_REPORTS[code]
+    return {'fiscal_year': year, 'period': f'{year}년 {label}', 'previous_period': f'{year - 1}년 {label}',
+            'balance_date': f'{year}년 {month}월 말', 'report_name': f'{year}년 {name}'}
+
+
+def recent_report(quarters, stock_codes):
+    '''재무 부담과 실적 전환에 쓸 분기·반기보고서의 종류. 쓸 수 있는 보고서가 없으면 None (사업보고서 사용)
+
+    누적 영업이익이 있는 종목으로 셈. 누적 금액을 적재하지 않은 DB에서 판단이 모두 사라지지 않도록 하기 위함
+    '''
+    if quarters.empty:
+        return None
+    ids, names, statements = ACCOUNTS['operating']
+    filed = quarters[(quarters['account_id'].isin(ids) | quarters['account_nm'].isin(names)) & quarters['sj_div'].isin(statements)
+                     & quarters['amount'].notna() & quarters['stock_code'].isin(stock_codes)]
+    counts = filed.groupby('reprt_code')['stock_code'].nunique()
+    return next((code for code in QUARTER_REPORTS if counts.get(code, 0) >= REPORT_COVERAGE * len(stock_codes)), None)
+
+
 def load(conn, base_date=None, filing_date=None):
     '''계산에 필요한 표를 DB에서 읽음 (읽기 전용). base_date가 없으면 시세의 마지막 거래일
 
@@ -116,6 +145,8 @@ def load(conn, base_date=None, filing_date=None):
     year = fiscal_year(base_date)
     ids = [i for a in ACCOUNTS.values() for i in a[0]]
     names = [n for a in ACCOUNTS.values() for n in a[1]]
+    same_period = ' OR '.join(f"(f.reprt_code = '{code}' AND strpos(d.report_nm, '({year + 1}.{month:02d})') > 0)"
+                              for code, (month, *_) in QUARTER_REPORTS.items())
     return {
         'base_date': base_date,
         'filing_date': filing_date,
@@ -152,6 +183,17 @@ def load(conn, base_date=None, filing_date=None):
             WHERE c.stock_code IS NOT NULL AND f.reprt_code = '11011' AND f.bsns_year = %s
               AND (f.account_id = ANY(%s) OR f.account_nm = ANY(%s)) AND left(f.rcept_no, 8) <= %s''',
                             year, ids, names, f'{base_date:%Y%m%d}'),
+        # 사업보고서 뒤에 나온 분기·반기보고서. 손익은 3개월 금액이 아닌 연초부터의 누적 금액. 결산월이 달라 기간이 다른 회사는 제외
+        'quarters': frame(f'''
+            SELECT c.stock_code, f.reprt_code, f.fs_div, f.sj_div, f.row_no, f.account_id, f.account_nm, f.rcept_no,
+                   CASE WHEN f.sj_div IN ('IS', 'CIS') THEN f.thstrm_add_amount ELSE f.thstrm_amount END AS amount,
+                   CASE WHEN f.sj_div IN ('IS', 'CIS') THEN f.frmtrm_add_amount ELSE f.frmtrm_amount END AS previous,
+                   f.thstrm_amount AS last_amount, f.frmtrm_q_amount AS last_previous, f.currency
+            FROM raw_financials f JOIN raw_corp_codes c USING (corp_code) JOIN raw_disclosures d ON d.rcept_no = f.rcept_no
+            WHERE c.stock_code IS NOT NULL AND f.bsns_year = %s
+              AND (f.account_id = ANY(%s) OR f.account_nm = ANY(%s)) AND left(f.rcept_no, 8) <= %s
+              AND ({same_period})''',
+                          year + 1, ids, names, f'{base_date:%Y%m%d}'),
         'audits': frame('''
             SELECT c.stock_code, a.opinion_group, a.emphasis, a.rcept_no
             FROM raw_audit_opinions a JOIN raw_corp_codes c USING (corp_code)
@@ -214,13 +256,34 @@ def pick_accounts(financials):
             out[f'{key}_rcept_no'] = first['rcept_no']
             out[f'{key}_source_amount'] = first['source_amount']
             out[f'{key}_currency'] = first.get('currency')
-            out[f'{key}_fs_div'] = first['fs_div']
+        out[f'{key}_fs_div'] = first['fs_div']
     out['rcept_no'] = rows.groupby('stock_code')['rcept_no'].max()
     # 자본이 0 이하(자본잠식)면 부채비율을 계산할 수 없어 가장 높은 값으로 처리
     out['debt_ratio'] = (out['liabilities'] / out['equity'] * 100).mask((out['equity'] <= 0) & out['liabilities'].notna(), np.inf)
     out['op_margin'] = out['operating'] / out['revenue'].replace(0, np.nan) * 100
     out['revenue_growth'] = (out['revenue'] / out['revenue_previous'].replace(0, np.nan) - 1) * 100
     return out
+
+
+def reclassified_stocks(quarters, code):
+    '''손익 재분류의 영향으로 흑자와 적자가 달라진 종목. 실적 전환 판단은 바꾸지 않고 안내에만 사용
+
+    - 바로 앞 보고서의 누적 영업이익에 최근 3개월을 더한 값과 이번 누적의 부호를 올해와 전년에서 각각 비교
+    - 앞 보고서가 없거나 연결과 별도가 서로 다르면 비교할 수 없어 제외
+    '''
+    codes = list(QUARTER_REPORTS)
+    if code is None or code == codes[-1]:
+        return set()
+    latest = quarters[quarters['reprt_code'] == code]
+    total = pick_accounts(latest)
+    last = pick_accounts(latest.assign(amount=latest['last_amount'], previous=latest['last_previous']))
+    before = pick_accounts(quarters[quarters['reprt_code'] == codes[codes.index(code) + 1]])
+    both = total.index.intersection(last.index).intersection(before.index)
+    total, last, before = total.loc[both], last.loc[both], before.loc[both]
+    changed = (total['operating_fs_div'] == before['operating_fs_div']) & (total['operating_fs_div'] == last['operating_fs_div']) & (
+        (total['operating'] * (before['operating'] + last['operating']) < 0)
+        | (total['operating_previous'] * (before['operating_previous'] + last['operating_previous']) < 0))
+    return set(both[changed])
 
 
 def number(value, digits=2):
@@ -302,8 +365,15 @@ def compute(data):
 
     # 재무와 감사
     year = fiscal_year(data['base_date'])
-    accounts = pick_accounts(data['financials'][data['financials']['stock_code'].isin(stocks.index)])
-    debt = accounts['debt_ratio'].dropna()
+    accounts = pick_accounts(data['financials'][data['financials']['stock_code'].isin(stocks.index)])  # 대표 기업
+    # 재무 부담과 실적 전환은 최근 정기보고서 사용. 기간이 섞이지 않도록 그 보고서가 없는 회사는 판단하지 않음
+    quarters = data.get('quarters', pd.DataFrame())
+    quarter = recent_report(quarters, stocks.index)
+    recent_accounts = accounts if quarter is None else pick_accounts(
+        quarters[(quarters['reprt_code'] == quarter) & quarters['stock_code'].isin(stocks.index)])
+    period = report_period(year) if quarter is None else report_period(year + 1, quarter)
+    reclassified = reclassified_stocks(quarters, quarter)
+    debt = recent_accounts['debt_ratio'].dropna()
     debt_rank = debt.groupby(sector_of).rank(pct=True)
     cutoff = debt.groupby(sector_of).quantile(BURDEN_QUANTILE, interpolation='lower')
     funding = events[events['event_type'].isin(FUNDING_TYPES)
@@ -316,19 +386,19 @@ def compute(data):
         sector = sector_of[code]
         if sector not in NO_DEBT_RULE and debt_rank.get(code, 0) > BURDEN_QUANTILE and code in funding.groups:
             inputs = {
-                name: {'amount': accounts.at[code, f'{name}_source_amount'],
-                       'rcept_no': optional_value(accounts.at[code, f'{name}_rcept_no']),
-                       'currency': optional_value(accounts.at[code, f'{name}_currency']),
-                       'fs_div': optional_value(accounts.at[code, f'{name}_fs_div'])}
+                name: {'amount': recent_accounts.at[code, f'{name}_source_amount'],
+                       'rcept_no': optional_value(recent_accounts.at[code, f'{name}_rcept_no']),
+                       'currency': optional_value(recent_accounts.at[code, f'{name}_currency']),
+                       'fs_div': optional_value(recent_accounts.at[code, f'{name}_fs_div'])}
                 for name in ('liabilities', 'equity')
             }
             add('financial_burden', sector,
-                {'fiscal_year': year, 'debt_ratio': number(debt[code]), 'capital_impaired': bool(np.isinf(debt[code])),
+                {**{k: period[k] for k in ('fiscal_year', 'balance_date', 'report_name')}, 'debt_ratio': number(debt[code]), 'capital_impaired': bool(np.isinf(debt[code])),
                  'sector_cutoff': number(cutoff[sector]), 'debt_inputs': inputs,
                  'rank_fraction': float(debt_rank[code]), 'funding_months': BURDEN_MONTHS,
                  'rank_threshold': BURDEN_QUANTILE},
                 [*({**disclosure(receipt), 'role': 'financial', 'stock_code': code} for receipt in dict.fromkeys(
-                    accounts.loc[code, ['liabilities_rcept_no', 'equity_rcept_no']]) if pd.notna(receipt)),
+                    recent_accounts.loc[code, ['liabilities_rcept_no', 'equity_rcept_no']]) if pd.notna(receipt)),
                  *({**disclosure(r.rcept_no), 'role': 'funding', 'stock_code': code, 'event_type': r.event_type,
                     'event_date': r.event_date.strftime('%Y-%m-%d')} for r in funding.get_group(code).itertuples())], code)
         if code in risky.groups:
@@ -336,12 +406,12 @@ def compute(data):
             bad = sorted(set(rows['opinion_group']) & BAD_AUDITS)
             add('audit_risk', sector, {'fiscal_year': year, 'opinions': bad, 'going_concern': bool(going_concern[rows.index].any())},
                 [disclosure(r) for r in sorted(set(rows['rcept_no']))], code)
-        if code in accounts.index:
-            now, previous = accounts.at[code, 'operating'], accounts.at[code, 'operating_previous']
+        if code in recent_accounts.index:
+            now, previous = recent_accounts.at[code, 'operating'], recent_accounts.at[code, 'operating_previous']
             if now * previous < 0:
                 add('earnings_turn', sector,
-                    {'fiscal_year': year, 'operating_income': number(now, 0), 'previous_operating_income': number(previous, 0),
-                     'turn': '흑자 전환' if now > 0 else '적자 전환'}, [disclosure(accounts.at[code, 'rcept_no'])], code)
+                    {**{k: period[k] for k in ('fiscal_year', 'period', 'previous_period', 'report_name')}, 'operating_income': number(now, 0), 'previous_operating_income': number(previous, 0),
+                     'turn': '흑자 전환' if now > 0 else '적자 전환', 'reclassified': code in reclassified}, [disclosure(recent_accounts.at[code, 'rcept_no'])], code)
 
     # 애널리스트 의견: 대상별 마지막 의견만 비교
     month = periods['1m']
