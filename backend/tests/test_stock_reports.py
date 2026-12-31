@@ -1,4 +1,4 @@
-'''종목 리포트 공유, 시장·업종을 함께 쓴 요약 및 동시 생성 검증'''
+'''종목 리포트 공유, 종목과 업종을 함께 쓴 요약 및 동시 생성 검증'''
 
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +7,7 @@ from threading import Event
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete, func, select
+from sqlalchemy import create_engine, delete, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app import stock_reports
@@ -17,6 +17,14 @@ from app.models import MartPriceAdjustEvent, RawAnalystOpinion, RawPrice, Report
 from app.stock_timeline import chart_prices
 
 URL = '/api/reports/stocks/005930'
+
+
+@pytest.fixture
+def db_session(db_session):
+    '''raw_disclosures는 백엔드 모델이 없어 직접 만듦'''
+    with db_session.begin() as db:
+        db.execute(text('CREATE TABLE raw_disclosures (rcept_no text, stock_code text, rcept_dt date, report_nm text)'))
+    return db_session
 
 
 def seed(factory, trade_date, close, source='krx', *, code='005930', cap=1000):
@@ -88,47 +96,83 @@ def seed_reports(factory, *, median=0.82, excess=7.7, day=DAY):
                           headline='표본', summary=[], body=body, status='generated', rule_version='v2'))
 
 
-def test_summary_combines_market_sector_and_stock(client, db_session, monkeypatch):
+def seed_filings(factory, *filings, code='005930'):
+    with factory.begin() as db:
+        db.execute(text('INSERT INTO raw_disclosures VALUES (:no, :code, :day, :title)'), [
+            {'no': f'{day.replace("-", "")}{n:06d}', 'code': code, 'day': day, 'title': title}
+            for n, (day, title) in enumerate(filings, start=1)])
+
+
+def test_summary_combines_stock_filing_and_sector(client, db_session, monkeypatch):
     from app.chat.report import numbers_supported, report_chunks
     from app.report_detail import load_report
 
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
     seed_price(db_session)
     seed_reports(db_session)
+    seed_filings(db_session, ('2026-11-29', '주식소각결정'), ('2026-11-30', '단일판매ㆍ공급계약체결'),
+                 ('2026-12-28', '[기재정정]주요사항보고서(유상증자결정)   '), ('2026-12-29', '주주명부폐쇄기간또는기준일설정'),
+                 ('2026-12-30', '회사분할결정'))
+    seed_filings(db_session, ('2026-12-29', '주식소각결정'), code='000660')
     report_id = client.post(URL).json()['report_id']
     detail = client.get(f'/api/reports/{report_id}').json()
     assert detail['summary'] == [
-        '시장은 KOSPI +1.22%, KOSDAQ -0.07%로 움직였어요. 12월 30일 주요 이슈: 시장 소식이 나왔어요',
+        '가나전자 등락률은 +2.10%로 업종 중앙값보다 1.28%p 높아요.',
+        "최근 1개월 주요 공시는 2건이에요. 12월 28일 '[기재정정]유상증자결정' 공시가 가장 최근이에요.",
         f'{SECTOR} 업종의 하루 등락률 중앙값은 +0.82%, 최근 1개월 수익률은 시장 대비 +7.70%p예요.'
         ' 12월 30일 주요 이슈: 가나전자 소식이 나왔어요',
-        '가나전자 등락률은 +2.10%로 업종 중앙값보다 1.28%p 높아요.',
     ]
-    assert [i['text'] for i in detail['body']['issues']] == ['시장 소식이 나왔어요', '가나전자 소식이 나왔어요']
+    assert [i['text'] for i in detail['body']['issues']] == ['가나전자 소식이 나왔어요']
+    filing = detail['claims'][1]
+    assert (filing['text'], filing['rule_name']) == (detail['summary'][1], '최근 1개월 주요 공시')
+    assert [e['rcept_no'] for e in filing['evidence']] == ['20261228000003', '20261130000002']
 
-    # 챗봇은 같은 수치를 리포트 근거로, 이슈를 기사 출처와 함께 받음
+    # 챗봇은 같은 수치를 리포트 근거로, 공시와 이슈를 출처와 함께 받음
     with db_session() as db:
         stored = db.get(Report, report_id)
         assert stored.summary == detail['summary']
         report, claims = load_report(db, report_id, 1)
         assert report is stored
         chunks = report_chunks(report, claims)
-    assert [c.source_type for c in chunks] == ['report', 'web', 'web']
-    assert '소식' not in chunks[0].content
-    assert numbers_supported('업종 중앙값보다 1.28%p 높고 KOSDAQ은 0.07% 내렸어요', chunks[:1])
+    assert [c.source_type for c in chunks] == ['report', 'disclosure', 'disclosure', 'web']
+    assert '소식' not in chunks[0].content and 'KOSPI' not in chunks[0].content
+    assert numbers_supported('업종 중앙값보다 1.28%p 높고 최근 1개월 주요 공시는 2건이에요', chunks[:1])
 
 
-def test_saved_report_adds_market_when_market_report_arrives_later(client, db_session, monkeypatch):
+@pytest.mark.parametrize('growth, margin, gap, expected', [
+    (33.4, 17.2, 13.1, '2025년 매출 성장률은 33.40%, 영업이익률은 17.20%로 업종 중앙값보다 13.10%p 높아요.'),
+    (None, -3.0, 0.0, '2025년 영업이익률은 -3.00%로 업종 중앙값과 같아요.'),
+    (-5.0, 2.0, None, '2025년 매출 성장률은 -5.00%, 영업이익률은 2.00%예요.'),
+    (-5.0, None, None, '2025년 매출 성장률은 -5.00%예요.'),
+    (None, None, None, None),
+])
+def test_summary_uses_annual_results_without_major_filing(client, db_session, monkeypatch, growth, margin, gap, expected):
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    metrics = {'revenue_growth': {'value': growth}, 'op_margin': {'value': margin, 'gap': gap}}
+    monkeypatch.setattr(stock_reports, 'stock_profile', lambda *args: {
+        'financial': {'year': 2025, 'rcept_no': '20260318000001', 'metrics': metrics}, 'opinions': []})
+    seed_price(db_session)
+    seed_reports(db_session)
+    seed_filings(db_session, ('2026-12-29', '주주명부폐쇄기간또는기준일설정'))
+    detail = client.get(f'/api/reports/{client.post(URL).json()["report_id"]}').json()
+    lines = [line for line in detail['summary'] if line.startswith('2025년')]
+    assert lines == ([expected] if expected else [])
+    assert [c['evidence'][0]['rcept_no'] for c in detail['claims'] if c['rule'] == 'stock_highlight'] == ['20260318000001'] * len(lines)
+
+
+def test_saved_report_adds_sector_when_reports_arrive_later(client, db_session, monkeypatch):
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
     seed_price(db_session)
     seed_reports(db_session, day=date(2026, 12, 28))  # 시세 기준일이 다른 리포트는 사용하지 않음
     path = f'/api/reports/{client.post(URL).json()["report_id"]}'
     before = client.get(path).json()
-    assert before['summary'] == ['가나전자 종가는 102.00원이에요.', '가나전자 기준 거래일 등락률은 KRX 기준가격 대비 +2.10%예요.']
+    assert before['summary'] == ['가나전자 기준 거래일 등락률은 KRX 기준가격 대비 +2.10%예요.', '가나전자 종가는 102.00원이에요.']
     with db_session.begin() as db:
         for report in db.scalars(select(Report).where(Report.kind != 'stock')):
             report.base_date = DAY
     after = client.get(path).json()
-    assert [line.split()[0] for line in after['summary']] == ['시장은', '반도체', '가나전자']
+    assert after['summary'][0] == '가나전자 등락률은 +2.10%로 업종 중앙값보다 1.28%p 높아요.'
+    assert after['summary'][1].startswith(f'{SECTOR} 업종의')
     assert after['claims'] == before['claims']
 
 
@@ -146,8 +190,8 @@ def test_summary_compares_only_values_it_has(client, db_session, monkeypatch, ch
     seed_price(db_session, change)
     seed_reports(db_session, median=median, excess=excess)
     summary = client.get(f'/api/reports/{client.post(URL).json()["report_id"]}').json()['summary']
+    assert summary[0] == stock_line
     assert summary[1].startswith(f'{SECTOR} 업종의 {sector_line}')
-    assert summary[2] == stock_line
 
 
 def test_postgres_concurrent_users_share_stock_report(monkeypatch):
