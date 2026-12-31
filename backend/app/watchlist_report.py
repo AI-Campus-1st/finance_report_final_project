@@ -3,14 +3,12 @@
 POST /api/me/watchlist/report
 - 회원이 열 때 생성하고, 가장 최근 오늘의 리포트가 바뀔 때까지 저장한 1건을 응답. 본인의 리포트만 조회
 - 시세 기준일, 공시 기준일, 지수, 산업군 중앙값, 이슈는 가장 최근 시장·산업군 리포트의 값을 그대로 사용
-- 숫자, 목록, 제목, 고른 이유는 이 파일이 작성. LLM은 요약에 쓸 사실의 번호만 고름
+- 숫자, 목록, 제목, 고른 이유는 이 파일이 작성. LLM을 사용하지 않음
 '''
 
-import json
 import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
-from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -20,8 +18,6 @@ from sqlalchemy.orm import Session
 from app.activity import today_kst
 from app.auth import get_current_user_id
 from app.chat.events import EVENT_LABELS
-from app.chat.llm import LLMUnavailable, OpenAIClient
-from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
 from app.models import Report, RuleFinding, UserWatchlist, UserWatchlistReport
@@ -38,11 +34,6 @@ NOTABLE = re.compile('상장폐지|상장적격성|관리종목|회생절차|횡
 EVENT_TEXT = {'유상증자': '유상증자 결정', '전환사채': '전환사채 발행 결정', '최대주주변경': '최대주주 변경',
               '감자': '감자 결정', '회사분할': '회사 분할 결정'}
 RISK_RULES = {'audit_risk': '감사 위험', 'financial_burden': '재무 부담'}
-SYSTEM = (
-    '관심 종목 리포트에 제시할 중요 사실을 입력 목록에서 골라 중요도 순서로 최대 3개 선택. '
-    '사실은 새로 작성하지 말고 JSON 객체 {"fact_ids": [1, 2]}로 목록의 정수 번호만 반환.'
-)
-
 FILINGS = text('''
     SELECT c.stock_code, d.rcept_no, d.report_nm, d.rcept_dt, e.event_type
     FROM raw_corp_codes c JOIN raw_disclosures d ON d.corp_code = c.corp_code
@@ -65,7 +56,6 @@ class WatchlistReport(BaseModel):
     filing_date: date
     headline: str
     summary: list[str]
-    status: Literal['generated', 'data_only']
     body: dict
 
 
@@ -262,8 +252,8 @@ def headline_of(first: list[dict]) -> str:
     return line if len(line) <= HEADLINE_MAX else line[:HEADLINE_MAX - 1] + '…'
 
 
-def summary_facts(moves, first, filing_count, news_count, risk_count, different) -> list[str]:
-    '''요약에 쓸 사실. 앞의 3개는 LLM을 쓰지 못할 때의 기본 요약'''
+def summary_lines(moves, first, filing_count, news_count) -> list[str]:
+    '''요약 3줄: 오르고 내린 종목 수, 먼저 확인할 종목, 새 공시와 소식 건수'''
     changes = [m['change'] for m in moves if m['change'] is not None]
     up, down = sum(c > 0 for c in changes), sum(c < 0 for c in changes)
     moved = (f'{up}개가 오르고 {down}개가 내렸어요' if up and down else f'{up}개가 올랐어요' if up
@@ -271,36 +261,11 @@ def summary_facts(moves, first, filing_count, news_count, risk_count, different)
     counts = [(sum(c == 0 for c in changes), '등락률이 0%예요'),
               (sum(m['status'] == 'no_trade' for m in moves), '기준일에 거래가 없었어요'),
               (sum(m['status'] == 'unknown' for m in moves), '등락률을 확인할 수 없어요')]
-    facts = [f'{len(moves)}종목 중 ' + '. '.join(filter(None, [moved, *(f'{n}개는 {word}' for n, word in counts if n)])),
+    lines = [f'{len(moves)}종목 중 ' + '. '.join(filter(None, [moved, *(f'{n}개는 {word}' for n, word in counts if n)])),
              '먼저 확인할 종목: ' + ', '.join(f['stock_name'] for f in first) if first else '먼저 확인할 종목이 없어요']
     news = [f'{name} {n}건' for name, n in (('새 공시', filing_count), ('관련 소식', news_count)) if n]
-    facts.append(', '.join(news) + '이 있어요' if news else '새 공시와 관련 소식이 없어요')
-    if changes and moves[0]['change']:
-        facts.append(f"가장 크게 움직인 종목: {moves[0]['stock_name']} {moves[0]['change']:+.2f}%")
-    if risk_count:
-        facts.append(f'감사 위험이나 재무 부담에 해당하는 종목은 {risk_count}개예요')
-    if different:
-        facts.append(f'산업군과 다르게 움직인 종목은 {len(different)}개예요')
-    return facts
-
-
-def summarize(facts: list[str]) -> tuple[list[str], str | None]:
-    '''사실의 순서와 선택만 LLM에 맡김. 응답이 없거나 형식이 다르면 앞의 사실 3개'''
-    settings = get_settings()
-    try:
-        client = OpenAIClient(settings.openai_api_key, settings.llm_chat_model, settings.embed_model,
-                              min(settings.llm_timeout_seconds, 25))
-        answer = client.complete_json(SYSTEM, [{
-            'role': 'user', 'content': json.dumps(dict(enumerate(facts, 1)), ensure_ascii=False),
-        }], max_tokens=512)
-    except LLMUnavailable:
-        return facts[:3], None
-    ids = answer.get('fact_ids')
-    if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
-            or any(type(i) is not int or not 1 <= i <= len(facts) for i in ids)
-            or len(set(ids)) != len(ids)):
-        return facts[:3], None
-    return [facts[i - 1] for i in ids], settings.llm_chat_model
+    lines.append(', '.join(news) + '이 있어요' if news else '새 공시와 관련 소식이 없어요')
+    return lines
 
 
 def filing_start(previous: UserWatchlistReport | None, base_date: date, filing_date: date) -> date:
@@ -333,12 +298,10 @@ def build(db: Session, user_id: int, entries: list[UserWatchlist], market: Repor
                  and abs(m['sector_gap']) >= SECTOR_GAP]
     unchanged = [m['stock_name'] for m in moves if m['change'] is not None and abs(m['change']) < BIG_MOVE
                  and m['stock_code'] not in filings and m['stock_code'] not in direct]
-    facts = summary_facts(moves, first, sum(map(len, filings.values())), sum(len(g['items']) for g in news),
-                          len(risk_names), different)
-    summary, model = summarize(facts)
+    summary = summary_lines(moves, first, sum(map(len, filings.values())), sum(len(g['items']) for g in news))
     return UserWatchlistReport(
         user_id=user_id, report_date=market.report_date, base_date=market.base_date, filing_date=filing_date,
-        headline=headline_of(first), summary=summary, status='generated' if model else 'data_only', llm_model=model,
+        headline=headline_of(first), summary=summary,
         generated_at=datetime.now(timezone.utc),
         body={
             'stock_codes': codes, 'filing_start': start.isoformat(), 'first': first, 'moves': moves,

@@ -1,11 +1,8 @@
 '''관심 종목 종합 리포트(WAT-03): 새 공시와 보도자료 연결, 먼저 확인할 종목의 순서, 저장과 다시 만들기'''
 
-import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from datetime import date, timedelta
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,14 +10,12 @@ from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app import watchlist_report
-from app.config import get_settings
 from app.db import get_db
 from app.main import app
 from app.models import RawCorpCode, RawPrice, Report, RuleFinding, StockSector, UserWatchlistReport
-from app.watchlist_report import (filing_start, first_checks, headline_of, risk_text, summary_facts, title_key, title_pattern)
+from app.watchlist_report import filing_start, first_checks, headline_of, risk_text, summary_lines, title_key, title_pattern
 
 URL = '/api/me/watchlist/report'
-SUMMARIZE = watchlist_report.summarize  # 아래 fixed_day가 바꾸기 전의 함수
 BASE, FILING, DAY = date(2026, 12, 29), date(2026, 12, 30), date(2026, 12, 31)
 SECTOR = '제약 및 바이오'
 STOCKS = {'000001': ('가나전자', 'KOSPI', SECTOR, 1.24), '000002': ('다라바이오', 'KOSDAQ', SECTOR, -6.82),
@@ -47,15 +42,15 @@ def factory(db_session):
 
 
 @pytest.fixture(autouse=True)
-def fixed_day(monkeypatch):
-    calls = []
+def builds(monkeypatch):
+    calls, build = [], watchlist_report.build
 
-    def summarize(facts):
-        calls.append(facts)
-        return facts[:3], None
+    def counted(*args):
+        calls.append(args)
+        return build(*args)
 
     monkeypatch.setattr(watchlist_report, 'today_kst', lambda: DAY + timedelta(days=5))
-    monkeypatch.setattr(watchlist_report, 'summarize', summarize)
+    monkeypatch.setattr(watchlist_report, 'build', counted)
     return calls
 
 
@@ -206,7 +201,7 @@ def test_headline_length_and_empty():
 
 def test_summary_when_nothing_happened():
     moves = [{**move('a'), 'status': 'ok'}, {**move('b', None), 'status': 'unknown'}]
-    assert summary_facts(moves, [], 0, 0, 0, []) == [
+    assert summary_lines(moves, [], 0, 0) == [
         '2종목 중 1개는 등락률이 0%예요. 1개는 등락률을 확인할 수 없어요', '먼저 확인할 종목이 없어요', '새 공시와 관련 소식이 없어요']
 
 
@@ -221,29 +216,6 @@ def test_risk_sentence():
     assert risk_text(audit) == '2025년 감사의견이 한정이에요'
 
 
-@pytest.mark.parametrize('answer,expected', [
-    ({'fact_ids': [4, 1]}, ['라', '가']), ({'fact_ids': [1, 1]}, None), ({'fact_ids': [5]}, None), ({'fact_ids': [True]}, None),
-    ({'fact_ids': []}, None), ({}, None),
-])
-def test_model_only_picks_facts(monkeypatch, answer, expected):
-    '''실제 OpenAIClient를 거치고 외부로 요청하는 SDK만 대체'''
-    settings = replace(get_settings(), openai_api_key='test-key', llm_chat_model='chat-model', embed_model='embed-model')
-    monkeypatch.setattr(watchlist_report, 'get_settings', lambda: settings)
-
-    def create(**kwargs):
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(answer)))])
-
-    monkeypatch.setattr('openai.OpenAI', lambda **kwargs: SimpleNamespace(
-        chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
-    assert SUMMARIZE(['가', '나', '다', '라']) == ((expected, 'chat-model') if expected else (['가', '나', '다'], None))
-
-
-def test_summary_without_api_key(monkeypatch):
-    settings = replace(get_settings(), openai_api_key='')
-    monkeypatch.setattr(watchlist_report, 'get_settings', lambda: settings)
-    assert SUMMARIZE(['가', '나', '다', '라']) == (['가', '나', '다'], None)
-
-
 @pytest.mark.parametrize('previous,base,filing_day,expected', [
     (None, date(2026, 12, 29), date(2026, 12, 30), date(2026, 12, 30)),
     (None, date(2026, 12, 30), date(2026, 12, 30), date(2026, 12, 30)),  # 두 기준일이 같으면 그날
@@ -256,21 +228,21 @@ def test_period_of_new_filings(previous, base, filing_day, expected):
     assert filing_start(saved, base, filing_day) == expected
 
 
-def test_saved_until_market_report_changes(client, factory, fixed_day):
+def test_saved_until_market_report_changes(client, factory, builds):
     add_filing(factory, '20261230000001', '000001', '첫 공시', FILING)
     watch(client, '000001')
     first = opened(client)
-    assert first['changed'] is False and opened(client) == first and len(fixed_day) == 1
+    assert first['changed'] is False and opened(client) == first and len(builds) == 1
 
     watch(client, '000002')
     changed = opened(client)
-    assert changed == {**first, 'changed': True} and len(fixed_day) == 1
+    assert changed == {**first, 'changed': True} and len(builds) == 1
 
     add_filing(factory, '20261231000001', '000001', '다음 공시', DAY)
     with factory.begin() as db:
         add_market(db, DAY + timedelta(days=1), BASE, DAY)
     after = opened(client)
-    assert after['changed'] is False and len(after['report']['body']['moves']) == 2 and len(fixed_day) == 2
+    assert after['changed'] is False and len(after['report']['body']['moves']) == 2 and len(builds) == 2
     assert [i['title'] for f in after['report']['body']['filings'] for i in f['items']] == ['다음 공시']
     with factory() as db:
         assert db.scalar(select(func.count()).select_from(UserWatchlistReport)) == 1
@@ -294,7 +266,7 @@ def test_empty_watchlist_and_missing_market_report(client, factory):
     assert response.status_code == 404 and response.json()['error']['code'] == 'REPORT_NOT_READY'
 
 
-def test_postgres_creates_once_and_deletes_with_account(monkeypatch, fixed_day):
+def test_postgres_creates_once_and_deletes_with_account(monkeypatch, builds):
     '''실제 표와 자료로 동시에 연 요청의 생성 횟수, 탈퇴 시 삭제 확인. 표와 시장 리포트가 있는 임시 DB 사용'''
     url = os.getenv('WATCHLIST_REPORT_TEST_DATABASE_URL')
     if not url:
@@ -315,7 +287,7 @@ def test_postgres_creates_once_and_deletes_with_account(monkeypatch, fixed_day):
             watch(client, *codes)
             with ThreadPoolExecutor(max_workers=4) as pool:
                 results = list(pool.map(lambda _: client.post(URL).json(), range(4)))
-            assert all(r == results[0] for r in results) and results[0]['report'] and len(fixed_day) == 1
+            assert all(r == results[0] for r in results) and results[0]['report'] and len(builds) == 1
             with factory.begin() as db:
                 assert db.scalar(select(func.count()).select_from(UserWatchlistReport)) >= 1
                 before = db.scalar(select(func.count()).select_from(UserWatchlistReport))

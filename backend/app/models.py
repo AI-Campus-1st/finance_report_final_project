@@ -164,8 +164,6 @@ class UserWatchlistReport(Base):
     headline: Mapped[str] = mapped_column(String(60), nullable=False)
     summary: Mapped[list] = mapped_column(JsonData, nullable=False)
     body: Mapped[dict] = mapped_column(JsonData, nullable=False)
-    status: Mapped[str] = mapped_column(String(10), nullable=False)  # generated / data_only
-    llm_model: Mapped[str | None] = mapped_column(String(50))
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 

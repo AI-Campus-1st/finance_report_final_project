@@ -17,10 +17,7 @@ def upgrade():
             headline VARCHAR(60) NOT NULL,
             summary JSONB NOT NULL,
             body JSONB NOT NULL,
-            status VARCHAR(10) NOT NULL,
-            llm_model VARCHAR(50),
-            generated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-            CONSTRAINT ck_user_watchlist_reports_status CHECK (status IN ('generated', 'data_only'))
+            generated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         );
         COMMENT ON TABLE user_watchlist_reports IS '관심 종목 종합 리포트. 회원마다 가장 최근 1건만 저장하고 본인만 조회';
         COMMENT ON COLUMN user_watchlist_reports.report_date IS '함께 사용한 오늘의 리포트의 날짜. base_date, filing_date도 같음';
