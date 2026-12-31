@@ -159,7 +159,7 @@
 | `recent_report` | 재무 부담과 실적 전환에 쓸 보고서 선택. 3분기, 반기, 1분기 순서로 확인해 산업군 종목의 90%(`REPORT_COVERAGE`) 이상이 제출한 첫 보고서를 사용하고, 없으면 최근 사업연도 사업보고서 사용 |
 | `reclassified_stocks` | 손익 재분류의 영향이 있는 회사. 바로 앞 보고서의 누적 영업이익에 최근 3개월을 더한 값과 이번 누적의 부호가 올해나 전년에서 다르면 해당. 1분기보고서와 사업보고서를 쓸 때, 앞 보고서가 없을 때, 두 보고서의 연결·별도 기준이 다를 때는 확인하지 않음. 실적 전환 판단에는 사용하지 않음 |
 | `report_period` | 보고서의 표시 이름. 문장, 표, 챗봇이 같은 이름 사용 |
-| `listing_risk.py`의 `listing_risks` | 상장 위험 공시의 단계 판정. 아래 참고 |
+| `listing_risk.py`의 `listing_states`, `split_solved` | 상장 위험 공시의 단계 판정과, 남은 사유와 해소된 사유의 구분. 아래 참고. 해소된 사유는 `compute` 결과의 `listing_solved`에 담아 직전 리포트와 비교할 때만 사용 |
 | `audit_unknown` | 해당 사업연도 감사의견이 없거나 "확인 불가"인 회사 수 |
 | 규칙의 이름과 기준 | `shared/ontology.json`의 `name`, `criteria`, `thresholds`. 계산식은 `sector_rules.py` |
 
@@ -194,13 +194,23 @@
 | `report_sector.py` | `new_events`: 새 사건 공시. `events`와 `raw_disclosures`를 접수번호로 연결 |
 | `report_sector.py` | `analyst_opinions`: `filing_date`까지 최근 1개월의 의견 |
 | `report_market.py`, `report_sector.py` | `report_events`: 다가온 시장 일정과 시가총액이 큰 회사 5개의 일정 (5-10) |
+| `report_changes.py` | `load`: 저장된 직전 판단과 이번 판단의 비교. `select`: 리포트에 넣을 회사 선택. 아래 참고 |
 | `report_common.py` | `group_claims`: 판단을 규칙별로 묶어 최대 7개 |
 | `report_common.py` | `report_facts`: 챗봇이 읽을 사실 목록 `facts` |
 
 - `facts`: 문장 작성에 쓴 값과 기본 분석 문장에 다음을 추가한 문자열 목록. 백엔드에 같은 계산을 다시 만들지 않기 위해 저장
   - 시장: 24개 산업군의 하루 중앙값 순위, 최근 1개월 시장 대비 순위
   - 산업군: 최근 1개월 사건 공시 합계, 새 사건 공시, 감사의견 확인 불가 회사 수, 확인할 점
+  - 공통: 직전 리포트와 달라진 회사와 비교하지 않은 규칙 (`change_lines`)
 - 문장 작성 LLM에는 `facts` 전체가 아니라 `body_lines`와 `claim_lines`만 전달
+
+**직전 리포트와 비교** (`pipeline/llm/report_changes.py`)
+
+- 비교 대상: `rule_findings`에서 `base_date`와 `filing_date`가 모두 앞선 마지막 판단. 휴장일과 생성하지 못한 날은 그 전 판단과 비교
+- 산업군이 아니라 종목코드로 비교. 산업군은 이번 판단의 값 사용
+- 새 공시인지는 직전 `filing_date` 뒤에 접수됐는지로 확인. 재무 부담의 정기보고서는 직전 `base_date` 뒤에 접수된 것
+- `rule_version`이 다르면 전체를 비교하지 않음. `report_name`이 다르면 재무 부담과 실적 전환을, `fiscal_year`가 다르면 감사 위험을 비교하지 않음
+- 조회나 비교에 실패하면 `changes`를 `null`로 저장하고 리포트는 그대로 생성. 실행 결과에 실패 항목으로 표시
 
 ### 5-4. 이슈 수집 (GEN-03)
 
@@ -439,6 +449,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `analyst_headline` | O | - | 업계 의견 한 줄 요약 또는 `null` |
 | `watch` | - | O | 확인할 점 최대 3개 |
 | `issues` | O | O | 5-4의 형식 |
+| `changes` | O | O | 직전 리포트와 달라진 회사 (5-3). 직전 판단이 없으면 `null`. 이 항목을 추가하기 전에 만든 리포트에는 없음 |
 | `calendar` | O | O | 예정된 일정과 일정 전 움직임 (5-10). 이 항목을 추가하기 전에 만든 리포트에는 없음 |
 | `filing_date` | O | O | 공시 기준일 |
 | `facts` | O | O | 챗봇이 읽는 사실 목록. 조회 API 응답에서는 제외 |
@@ -827,6 +838,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/StockQuote.jsx` | 종목 리포트의 현재가와 핵심 지표. 응답 1건을 두 자리에서 함께 사용 |
 | `hooks/useQuote.js` | 실시간 시세의 조회와 자동 갱신. 종목 리포트와 관심 종목 목록에서 사용 |
 | `reports/SimilarCases.jsx` | 종목 리포트의 비슷한 사례 표. 상세와 따로 조회하고, 실패하면 이 자리에만 [다시 시도] 표시 |
+| `reports/Changes.jsx` | 직전 리포트와 달라진 회사. 시장·산업군 리포트에서 사용 |
 | `reports/UpcomingEvents.jsx` | 예정된 일정과 일정 전 움직임. 세 종류의 리포트에서 사용 |
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
 | `reports/AskButton.jsx` | [챗봇에게 질문하기] |
@@ -921,6 +933,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_sector_rules.py` | 규칙 8종, 재무 규칙에 쓸 보고서 선택, `filing_date`까지의 사건 집계, `audit_unknown`, 백엔드와 같은 상수 |
 | `tests/test_report_build.py` | `body`와 `values`의 항목이 예시 자료와 같은 형식, 새 사건의 순서 |
 | `tests/test_report_common.py` | 문장 검사, 기본 문장, 문장에 맞는 근거 선택, `facts`, `values`의 `rule_name`과 `criteria`. 기준 문장을 LLM에 보내지 않음 |
+| `tests/test_report_changes.py` | 새로 해당, 단계 변경, 해소와 조회 기간이 지나 빠진 회사의 구분, 보고서나 규칙 버전이 바뀐 경우, 산업군별 선택, 챗봇 근거. 직전 판단 조회는 `RULE_FINDINGS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률, 조사 과정 설명 제외. 2회 실패하면 빈 목록 |
 | `tests/test_report_run.py` | 날짜 인자, 건너뛰기, 사건 추출 확인, 판단 저장 순서, 일부 실패 시 계속 진행 |
 | `tests/test_rule_findings.py` | 판단의 모든 대상과 근거 저장, 같은 기준일 교체, 저장 실패 시 이전 판단 유지. `RULE_FINDINGS_TEST_DSN`이 필요해 CI에서는 건너뜀 |

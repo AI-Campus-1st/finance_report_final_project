@@ -2,10 +2,12 @@
 
 - 흐름, 최근 1개월 사건, 대표 기업은 새 판단이 없는 날도 `body`에 항상 포함
 - 새 사건은 시세 기준일 다음 날부터 공시 기준일까지, 의견은 공시 기준일까지 최근 1개월
+- 직전 리포트와 달라진 회사는 산업군 안의 회사만
 - 다가온 일정은 시장 전체 일정과 산업군 안에서 시가총액이 큰 회사 5개의 일정
 - `issues`는 `report.py`가 `report_issues.collect`로 채움
 '''
 from financial_calendar import report_events
+from report_changes import select
 from report_common import fill_titles, group_claims, stock_table
 from sector_rules import ANALYST_SECTOR_MAP, ONTOLOGY
 
@@ -57,5 +59,5 @@ def build(conn, result, sector):
                  'leaders': [{k: leader[k] for k in LEADER} for leader in values['leaders']], 'issues': [],
                  'analyst': analyst_opinions(conn, until or base_date, sector, stocks),
                  'watch': [text for rule, text in WATCH.items() if rule in rules][:3],
-                 'calendar': report_events(result['calendar'], sector)},
+                 'calendar': report_events(result['calendar'], sector), 'changes': select(result.get('changes'), stocks, sector)},
     }

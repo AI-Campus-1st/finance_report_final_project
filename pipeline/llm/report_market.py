@@ -4,11 +4,13 @@
 - 분석 문장: 24개 산업군의 하루 움직임, 사건 집중, 의견과 흐름 비교
 - 투자자별 순매수는 값만 저장. LLM 입력과 챗봇 근거(`facts`)에는 넣지 않아 등락의 원인으로 쓰이지 않게 함
 - 시세와 규칙은 시세 기준일까지, 새 공시와 의견은 시세 기준일 다음 날부터 공시 기준일까지 사용
+- 직전 리포트와 달라진 회사는 24개 산업군 전체
 - 다가온 일정은 시장 전체 일정과 시가총액이 큰 회사 5개의 일정
 - `issues`는 `report.py`가 `report_issues.collect`로 채움
 '''
 from datetime import date
 from financial_calendar import report_events
+from report_changes import select
 from report_common import fill_titles, group_claims, stock_table
 
 INDICES = {'KS11': 'KOSPI', 'KQ11': 'KOSDAQ'}
@@ -122,5 +124,5 @@ def build(conn, result, sector=None):
         'body': {'market': market_values(conn, result), 'sectors': sectors, 'filing_date': until.isoformat() if until else None,
                  'events': major_events(conn, base_date, until, stocks) if until else [],
                  'issues': [], 'analyst': opinions, 'analyst_headline': analyst_headline,
-                 'calendar': report_events(result['calendar'])},
+                 'calendar': report_events(result['calendar']), 'changes': select(result.get('changes'), stocks)},
     }

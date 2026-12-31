@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'pipeline' / 'process'))
-from listing_risk import listing_risks  # noqa: E402
+from listing_risk import listing_risks, listing_states, split_solved  # noqa: E402
 
 UNTIL = date(2026, 12, 28)
 DELIST = '기타시장안내 (상장적격성 실질심사 사유 발생)'
@@ -147,6 +147,19 @@ def test_unfinished_procedure_of_halted_company():
     assert judge(improving, (DELIST,), halted=['A1']) == ['상장폐지 개선기간 부여'] and judge(improving, (DELIST,)) == ['상장폐지 사유 발생']
     assert judge(('기타시장안내 (개선기간 부여 결정)', None, date(2023, 12, 28)), halted=['A1']) == []
     assert judge(('횡령ㆍ배임혐의발생', '자기자본대비(%) | 10', old), ('불성실공시법인지정', '누계벌점 | 12', old), halted=['A1']) == []
+
+
+def test_solved_reasons_are_kept_apart():
+    '''해소 공시는 따로 남겨 직전 리포트와 비교할 때 사용. 비율이 기준보다 낮아진 것은 해소가 아님'''
+    titles = [(DELIST, None), ('회생절차개시결정', None), ('횡령ㆍ배임혐의발생', '자기자본대비(%) | 10'), ('회생절차종결결정', None),
+              ('횡령ㆍ배임혐의진행사항', '진행사항 | 불송치 결정')]
+    frame = pd.DataFrame([(f'202611{n:02d}000001', date(2026, 11, n), 'A1', *row) for n, row in enumerate(titles, 1)],
+                         columns=['rcept_no', 'rcept_dt', 'stock_code', 'report_nm', 'body'])
+    risks, solved = split_solved(listing_states(frame, UNTIL, 12, 36, 5, 10))
+    assert [r['kind'] for r in risks['A1']] == ['상장폐지']
+    assert {kind: r['date'] for kind, r in solved['A1'].items()} == {'회생절차': '2026-11-04', '횡령·배임': '2026-11-05'}
+    frame.loc[4, 'body'] = '자기자본대비(%) | 1'
+    assert list(split_solved(listing_states(frame, UNTIL, 12, 36, 5, 10))[1]['A1']) == ['회생절차']
 
 
 def test_no_filings():

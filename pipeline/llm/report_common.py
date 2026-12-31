@@ -488,6 +488,20 @@ def write(client, model, draft):
     return {**default_written(draft), 'llm_model': model, 'usage': usage}
 
 
+def change_lines(changes):
+    '''직전 리포트와 달라진 회사. 비교하지 않은 리포트는 빈 목록 (`report_changes.py`)'''
+    if changes is None or changes['rule_changed']:
+        return []
+    count = len({i['stock_code'] for i in changes['items']})
+    lines = [f'직전 리포트의 공시 기준일({changes["since"]}) 뒤에 새 공시로 달라진 회사 {count}곳']
+    for i in changes['items']:
+        text = {'new': f'새로 해당, {i["after"]}', 'stage': f'{i["before"]} → {i["after"]}', 'solved': f'{i["before"]} → 해소'}[i['change']]
+        lines.append(f'달라진 회사: {i["stock_name"]} {i["rule_name"]} {text}, {i["date"]} 공시')
+    if changes['skipped']:
+        lines.append(f'{", ".join(changes["skipped"])}은 기준 보고서가 바뀌어 직전 리포트와 비교하지 않음')
+    return lines
+
+
 def report_facts(draft):
     '''리포트에 저장할 챗봇 근거. 기존 계산 결과와 순위 사용'''
     body = draft['body']
@@ -504,6 +518,7 @@ def report_facts(draft):
                   *(f'새로 접수된 사건 공시: {e["stock_name"]} {e["event_type"]}, {e["event_date"]} 접수' for e in body['new_events']),
                   f'{body["fiscal_year"]}년 사업연도 감사의견을 확인할 수 없는 회사 {body["audit_unknown"]}개',
                   *(f'확인할 점: {text}' for text in body['watch'])]
+    facts += change_lines(body.get('changes'))
     return facts + [line for claim in draft['claims'] for line in claim_lines(claim)]
 
 
