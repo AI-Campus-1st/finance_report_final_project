@@ -2,6 +2,7 @@
 
 from datetime import date
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from sqlalchemy import select
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from app.chat import returns, rights_burden, service
 from app.chat.company_financials import Company, FinancialFilter, find_listed, parse_financial_filter, with_open_stock
 from app.chat.company_profit import amount_text
+from app.chat.page_links import parse_open_pages
 from app.chat.events import EventFilter, parse_event_filter, pick_sector
 from app.models import RawCorpCode, RawFinancial, Report, ServerSession, StockSector, UserWatchlist
 from tests.conftest import user_id_of
@@ -664,3 +666,34 @@ def test_past_returns_replace_old_press(client, use, market, monkeypatch):  # no
     for route in ({'stock': '회사000001'}, {'advice': True}):
         chat(client, use, question, route, FakeRetriever([chunk(1, 'press')]))
     assert len(asked) == 1
+
+
+# ---------- 종목·산업군 화면 링크 ----------
+
+def open_pages(stocks=(), sectors=()):
+    return {'open_pages': {'stocks': [{'name': name, 'official': None, 'code': None} for name in stocks], 'sectors': list(sectors)}}
+
+
+def test_page_links_are_saved_with_the_turn(client, use, market):  # noqa: F811
+    data, llm = chat(client, use, '회사000001이랑 배터리 산업 띄워 줘', open_pages(['회사000001'], [BATTERY]))
+    assert data['answer_type'] == 'links' and data['answer'] == '아래 링크를 누르면 화면이 열려요.' and len(llm.calls) == 1
+    assert data['links'] == [{'label': '회사000001 종목 리포트', 'path': '/reports/stocks/000001'},
+                             {'label': f'{BATTERY} 산업군', 'path': f'/sectors/{quote(BATTERY, safe="")}'}]
+    assert client.get('/api/chat/history').json()[-1]['links'] == data['links']
+
+
+def test_unknown_page_is_reported(client, use, market):  # noqa: F811
+    data, _ = chat(client, use, '테슬라랑 회사000001 띄워 줘', open_pages(['테슬라', '회사000001']), FakeRetriever([], corp={}))
+    assert '테슬라 화면은 찾지 못했어요' in data['answer'] and [link['label'] for link in data['links']] == ['회사000001 종목 리포트']
+    data, _ = chat(client, use, '테슬라 띄워 줘', open_pages(['테슬라']), FakeRetriever([], corp={}))
+    assert data['links'] == [] and data['answer'].startswith('테슬라 화면은 찾지 못했어요')
+
+
+@pytest.mark.parametrize('raw', [None, [], {}, {'stocks': None, 'sectors': [' ', 3]}, {'stocks': ['회사000001']}])
+def test_invalid_open_pages_is_ignored(raw):
+    assert parse_open_pages(raw) is None
+
+
+def test_trading_question_has_no_page_link(client, use, market):  # noqa: F811
+    data, _ = chat(client, use, '회사000001 사도 돼? 화면도 띄워 줘', {**open_pages(['회사000001']), 'stock': '회사000001'})
+    assert data['answer_type'] == 'advice' and data['links'] == []

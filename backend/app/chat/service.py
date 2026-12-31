@@ -44,6 +44,7 @@ from app.chat.events import (DATED, LISTED, LISTED_WATCHED, OWN_PERIOD, WATCHED,
 from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
+from app.chat.page_links import page_links, parse_open_pages
 from app.chat.report import default_chunks, numbers_supported, parse_sectors, report_chunks, sector_names
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Chunk, Retriever,
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
@@ -85,8 +86,9 @@ ANSWER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 답�
 @dataclass
 class ChatResult:
     answer: str
-    answer_type: str      # answer / general / no_evidence / web / advice / off_topic / app_help
+    answer_type: str      # answer / general / no_evidence / web / advice / off_topic / app_help / links
     sources: list[dict] = field(default_factory=list)
+    links: list[dict] = field(default_factory=list)  # 앱 화면 링크 {label, path}
     remaining_today: int = 0
     term_notes: list[dict] = field(default_factory=list)  # 사전 직접 답변의 영어 이름·분류 (화면에서 회색 글씨)
     cited_keys: list[str] = field(default_factory=list)  # 인용한 근거의 source_key (업종 신호용, 응답에는 넣지 않음)
@@ -144,7 +146,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
     answered_at = state.now_utc().isoformat()
     db.refresh(session_row)  # 답변을 만드는 사이 지운 대화가 되살아나지 않게 다시 조회
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
-                                    'sources': result.sources, 'term_notes': result.term_notes, 'at': answered_at,
+                                    'sources': result.sources, 'links': result.links, 'term_notes': result.term_notes, 'at': answered_at,
                                     'more': result.more, 'stocks': result.stocks, 'period': result.period})
     db.commit()
     if result.cited_keys:
@@ -199,7 +201,7 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         elif stock_report is None:
             report_context = report.sector_name or '시장'
             system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
-        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES + prompts.FINANCIAL_FILTER_RULES
+        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES + prompts.FINANCIAL_FILTER_RULES + prompts.OPEN_PAGES_RULES
         last = report_filing_date(report)
         if last is not None and (DATED.search(question) or (listed is not None and DATED.search(previous))):
             system += prompts.EVENT_DATE_RULES.format(today=today_kst(), last=last)
@@ -238,6 +240,13 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         both = codes is not None and WATCHLIST.search(question)
         codes = [code for code in listed if code in codes] if both else listed
         group = LISTED_WATCHED if both else LISTED
+    pages = parse_open_pages(raw_route.get('open_pages')) if report is not None and not route.advice else None
+    if pages is not None:
+        if stock_report is not None:
+            opened = Company(stock_name, stock_name, stock_report.stock_code)
+            pages = replace(pages, stocks=tuple(opened if THIS_STOCK.fullmatch(c.name) else c for c in pages.stocks))
+        text, links = page_links(db, report, pages, lambda name: _listed_code(db, retriever.find_corp(name)))
+        return ChatResult(text, 'links', links=links)
     if route.topic == 'off_topic':
         return ChatResult(prompts.OFF_TOPIC_MESSAGE, 'off_topic')
     if route.topic == 'app_help' and not route.advice and not (codes is not None and has_filter):

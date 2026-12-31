@@ -17,7 +17,7 @@ router = APIRouter(prefix='/api/chat')
 def post_chat(body: ChatIn, request: Request, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db),
               llm: LLMClient = Depends(get_llm), retriever_factory=Depends(get_retriever_factory)):
     result = service.ask(db, request, user_id, body.question, llm, retriever_factory(db), body.web_search, report_id=body.report_id)
-    return ChatOut(answer=result.answer, answer_type=result.answer_type, sources=result.sources,
+    return ChatOut(answer=result.answer, answer_type=result.answer_type, sources=result.sources, links=result.links,
                    term_notes=result.term_notes, remaining_today=result.remaining_today)
 
 

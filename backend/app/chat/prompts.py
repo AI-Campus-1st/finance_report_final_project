@@ -111,6 +111,17 @@ FINANCIAL_FILTER_RULES = '''
   - 회사가 없거나 3곳 이상, 적은 회사보다 높거나 낮은 다른 회사를 찾음'''
 
 
+# 종목 리포트나 산업군 화면의 링크를 달라는 질문. 실제로 있는 화면인지는 코드가 확인
+OPEN_PAGES_RULES = '''
+
+이 서비스에는 종목마다 종목 리포트 화면이 있고 산업군마다 산업군 화면이 있다. 특정 종목이나 산업군의 화면이나 리포트를 띄우거나 열어 달라는 질문, 그곳으로 가는 링크를 달라는 질문, 무엇을 볼지 적지 않고 종목이나 산업군 자체를 보여 달라는 질문이면 open_pages를 추가한다. 이때 topic은 finance, 다른 filter는 null이다.
+- stocks: 종목의 배열. 적는 방법은 financial_filter의 companies와 같다
+- sectors: 산업군 이름의 배열. 아는 산업군 목록이 있으면 그 이름으로, 없으면 질문에 적힌 이름으로 적는다
+- 예시: "open_pages": {"stocks": [{"name": "포스코홀딩스", "official": "POSCO홀딩스", "code": "005490"}], "sectors": []}
+- 값, 공시, 뉴스, 회사 목록, 흐름, 이유처럼 알고 싶은 내용을 적은 질문은 "보여 줘"라고 적었어도 open_pages가 null
+- 메뉴 위치나 사용 방법을 묻는 질문, 매매를 묻는 질문도 open_pages는 null'''
+
+
 # 종목 리포트를 열고 묻는 질문에 추가. EVENT_FILTER_RULES 뒤에 붙여 특정 회사 질문의 예외를 둠
 STOCK_REPORT_RULES = '''
 
