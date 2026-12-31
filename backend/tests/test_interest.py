@@ -9,6 +9,7 @@ from app import interest
 from app.interest import ANALYST_SECTOR_MAP, news_counts, sector_interest
 from app.main import app
 from app.models import RawAnalystOpinion, RawPrice, StockSector
+from tests.test_accounts import web  # noqa: F401 (web은 픽스처)
 
 TODAY = date(2026, 12, 9)
 LATEST, MONTH_AGO, QUARTER_AGO = date(2026, 12, 2), date(2026, 10, 31), date(2026, 9, 1)
@@ -45,6 +46,20 @@ def test_sector_interest_metrics(db_session, monkeypatch):
     assert chem.cap_change['1m'] == pytest.approx(-0.1) and chem.cap_change['3m'] is None
     assert (mat.news_count, chem.news_count) == (2, 1)        # 한 기사에 같은 업종 종목 2개여도 1건
     assert (mat.analyst_count, chem.analyst_count) == (2, 1)  # 종목 1 + 기초소재(소재·기초 화학), 기간 밖·해외 업종 제외
+
+
+def test_news_counts_api_without_login(web, db_session, monkeypatch):  # noqa: F811
+    with db_session() as db:
+        seed(db)
+    monkeypatch.setattr(interest, 'news_orgs', lambda _: (date(2026, 10, 27), date(2026, 11, 27), [['가전자', '나전자'], ['정부']]))
+    response = web.get('/api/sectors/news-counts')
+    assert response.status_code == 200
+    assert response.json() == {'news_from': '2026-10-27', 'news_to': '2026-11-27', 'counts': {'기초 화학': 0, '소재': 1}}
+
+
+def test_news_counts_api_without_news(web, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(interest, 'news_orgs', lambda _: (None, None, []))
+    assert web.get('/api/sectors/news-counts').json() == {'news_from': None, 'news_to': None, 'counts': {}}
 
 
 def test_news_counts_exact_name_only():

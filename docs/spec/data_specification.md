@@ -107,7 +107,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | KRICS 업종 분류 | 한국거래소 정보데이터시스템 | 담당자가 중분류별 `.xls` 24개를 내려받아 `data/raw/krx/krics/`에 저장. `sector_trend` 단계가 매일 읽음 | `stock_sectors`, `mart_sector_*` | 산업군이 필요한 모든 기능 |
 | 용어 사전 | `shared/glossary_terms.csv` 2,599행 | `load_raw.py glossary` | `glossary` | CHT-02 |
 | 관리종목 현재 목록 | KIND | 국내 IP PC에서 `fill_server.py missing` (서버 DB) 또는 `run_all.py --schedule local` (PC의 DB) | `raw_market_actions` | 없음 |
-| 뉴스 | 빅카인즈 | 사람이 엑셀을 내려받아 `data/raw/bigkinds/`에 저장한 뒤 `fill_server.py missing` 또는 `load_raw.py news` | `raw_news` | 업종 관심도 API의 뉴스 수. 화면에서는 호출하지 않음 |
+| 뉴스 | 빅카인즈 | 사람이 엑셀을 내려받아 `data/raw/bigkinds/`에 저장한 뒤 `fill_server.py missing` 또는 `load_raw.py news` | `raw_news` | 산업군 목록의 최근 관심순 정렬에 쓰는 뉴스 수 |
 | 과거 수정주가 | pykrx | `pykrx_collect.py adjusted`, `load_raw.py pykrx_prices` | `raw_prices` (`pykrx`) | DAT-06 |
 | 분할·병합·권리락일 | KRX 시세와 pykrx 수정주가의 비율 | `price_adjust_events.py`, `load_realdata_inputs.py adjust_events` | `mart_price_adjust_events` | DAT-06, DAT-07 |
 | 공시 접수 시각 | KIND | 국내 IP PC에서 `kind_disclosure_times.py`, `load_realdata_inputs.py rcept_time` | `raw_disclosures.rcept_time` | DAT-06, DAT-07 |

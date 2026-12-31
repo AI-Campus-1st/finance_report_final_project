@@ -1,4 +1,7 @@
-'''업종 관심도 API (화면에서 호출하지 않음, docs/spec/technical_spec.md 10장)
+'''업종 관심도 API (docs/spec/technical_spec.md 7, 10장)
+
+- GET /api/sectors/news-counts: 산업군 목록의 "최근 관심순" 정렬에 쓰는 업종별 최근 뉴스 수. 아래 지표 2와 같은 값. 로그인 불필요
+- GET /api/sectors/interest: 아래 지표 3개. 화면에서 호출하지 않음
 
 - 업종: 종목→업종 대응표(stock_sectors) 최신 기준일의 KRICS 중분류 24개 (시장 구분 없이 업종명 단위로 합침)
 - 지표 3개
@@ -12,8 +15,7 @@
      - 종목 리포트: 종목코드의 업종
      - 업종 리포트: 증권사 업종명 → KRICS 중분류 대응표(ANALYST_SECTOR_MAP). 여러 업종에 대응하면 각 업종에 1건씩
 - 정렬: 업종 시가총액 큰 순
-- 로그인 사용자만 (애널리스트 의견 API와 같음)
-- 화면은 이 API로 표·그래프를 그림 (화면 구현은 후속)
+- interest는 로그인 사용자만 (애널리스트 의견 API와 같음)
 '''
 
 from collections import Counter, defaultdict
@@ -68,6 +70,12 @@ class InterestOut(BaseModel):
     analyst_from: date
     analyst_to: date
     sectors: list[SectorInterest]
+
+
+class NewsCountsOut(BaseModel):
+    news_from: date | None
+    news_to: date | None               # 수집 뉴스 최신 날짜. 뉴스가 없으면 None
+    counts: dict[str, int]             # 최신 기준일의 모든 업종. 기사가 없으면 0
 
 
 def latest_sectors(db: Session) -> dict[str, tuple[str, str]]:
@@ -150,6 +158,19 @@ def sector_interest(db: Session, today: date) -> InterestOut:
     sectors.sort(key=lambda s: (-s.market_cap, s.sector))
     return InterestOut(price_date=price_date, news_from=news_from, news_to=news_to, analyst_from=analyst_from,
                        analyst_to=today, sectors=sectors)
+
+
+def sector_news_counts(db: Session) -> NewsCountsOut:
+    stocks = latest_sectors(db)
+    news_from, news_to, articles = news_orgs(db)
+    counts = news_counts(stocks, articles)
+    return NewsCountsOut(news_from=news_from, news_to=news_to,
+                         counts={sector: counts[sector] for sector in sorted({s for _, s in stocks.values()})})
+
+
+@router.get('/sectors/news-counts', response_model=NewsCountsOut)
+def get_news_counts(db: Session = Depends(get_db)):
+    return sector_news_counts(db)
 
 
 @router.get('/sectors/interest', response_model=InterestOut)
