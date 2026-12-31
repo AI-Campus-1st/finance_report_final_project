@@ -269,6 +269,7 @@ export default function ChatPanel({ open, onClose }) {
             {m.status === 'done' && (
               <ChatAnswer
                 turn={m.turn}
+                onNavigate={close}
                 onWebSearch={m.id === lastId && !busy && !exhausted ? () => ask(m.question, true) : null}
               />
             )}

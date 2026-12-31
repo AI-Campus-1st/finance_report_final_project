@@ -1,6 +1,8 @@
 // 답변 말풍선 (CHT-02): 답변 본문, 단어 사전 보조정보(term_notes), 접고 펴는 출처 목록
 // - 근거 없음(no_evidence) 답변이고 onWebSearch가 있으면 [일반 정보 찾아보기] 버튼
+// - 화면을 띄워 달라는 질문에는 앱 화면 링크(links). 누르면 챗봇 창을 닫고 이동 (onNavigate)
 // - 본문은 서버가 준 answer를 그대로 표시. 줄바꿈(\n)마다 문단을 나눔
+import { Link } from 'react-router-dom'
 import { IconChevron } from '../components/icons.jsx'
 
 // 단어 사전 보조정보 한 줄: "영어: Exchange Rate, 분류: 금융·경제 > 환율·국제수지"
@@ -47,12 +49,21 @@ function SourceCard({ source }) {
   )
 }
 
-export default function ChatAnswer({ turn, onWebSearch }) {
+export default function ChatAnswer({ turn, onWebSearch, onNavigate }) {
   return (
     <div className="chat-bubble chat-bubble-answer">
       {turn.answer.split('\n').map((line, i) => (
         <p key={i}>{line}</p>
       ))}
+      {turn.links?.length > 0 && (
+        <div className="chat-links">
+          {turn.links.map((link) => (
+            <Link key={link.path} to={link.path} className="button small-button" onClick={onNavigate}>
+              {link.label}
+            </Link>
+          ))}
+        </div>
+      )}
       <TermNotes notes={turn.term_notes} />
       {turn.answer_type === 'no_evidence' && onWebSearch && (
         <button type="button" className="small-button" onClick={onWebSearch}>

@@ -38,20 +38,20 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
-from app.chat.company_compare import answer_company_compare
-from app.chat.company_profit import answer_company_profit
+from app.chat.company_financials import Company, answer_company_financials, parse_financial_filter, with_open_stock
 from app.chat.events import (DATED, LISTED, LISTED_WATCHED, OWN_PERIOD, WATCHED, EventAnswer, answer_events, answer_stock_events,
                              asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
 from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
+from app.chat.page_links import page_links, parse_open_pages
 from app.chat.report import default_chunks, numbers_supported, parse_sectors, report_chunks, sector_names
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Chunk, Retriever,
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
                                 keyword_anchor, latest_corrections, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
 from app.chat.returns import answer_event_returns
-from app.chat.rights_burden import answer_company_burden, answer_rights_burden, asked_sectors, named_companies
+from app.chat.rights_burden import answer_company_burden, answer_rights_burden, asked_sectors, asks_rights_and_debt, named_companies
 from app.activity import today_kst
 from app.config import get_settings
 from app.errors import AppError
@@ -69,7 +69,6 @@ THIS_STOCK = re.compile(r'(?<![가-힣])이\s*(?:종목|회사|기업|주식)(?!
 STOCK_TOPIC = re.compile(r'주가|종가|시세|등락|수익률|거래량|시가총액|공시|증자|사채|최대주주|감자|분할|배당|실적|매출|이익|부채|자본|재무|감사의견')
 # 열어 본 종목이 아니라 앞 대화의 회사를 이어서 묻는 말
 EARLIER_STOCK = re.compile(r'(?<![가-힣])그\s*(?:회사|종목|기업|주식|곳)|거기|아까|방금|(?:앞|위)의?\s*(?:회사|종목|기업)|그럼|그러면|그렇다면')
-COMPARED = re.compile('비교|보다|대비|차이')  # 회사를 1곳만 적었을 때 열어 본 종목과 비교하는 말
 WATCHLIST = re.compile(r'관심\s*종목')
 EARLIER_LIST = re.compile(r'그\s*중|거기서|그\s*(?:회사|종목|기업)들?')  # 앞 답변의 관심 종목을 이어서 묻는 말
 # 앞 답변의 회사 목록 안에서 다시 찾는 말. '집중', '이 산업 중'은 제외
@@ -87,8 +86,9 @@ ANSWER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 답�
 @dataclass
 class ChatResult:
     answer: str
-    answer_type: str      # answer / general / no_evidence / web / advice / off_topic / app_help
+    answer_type: str      # answer / general / no_evidence / web / advice / off_topic / app_help / links
     sources: list[dict] = field(default_factory=list)
+    links: list[dict] = field(default_factory=list)  # 앱 화면 링크 {label, path}
     remaining_today: int = 0
     term_notes: list[dict] = field(default_factory=list)  # 사전 직접 답변의 영어 이름·분류 (화면에서 회색 글씨)
     cited_keys: list[str] = field(default_factory=list)  # 인용한 근거의 source_key (업종 신호용, 응답에는 넣지 않음)
@@ -146,7 +146,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
     answered_at = state.now_utc().isoformat()
     db.refresh(session_row)  # 답변을 만드는 사이 지운 대화가 되살아나지 않게 다시 조회
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
-                                    'sources': result.sources, 'term_notes': result.term_notes, 'at': answered_at,
+                                    'sources': result.sources, 'links': result.links, 'term_notes': result.term_notes, 'at': answered_at,
                                     'more': result.more, 'stocks': result.stocks, 'period': result.period})
     db.commit()
     if result.cited_keys:
@@ -201,7 +201,7 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         elif stock_report is None:
             report_context = report.sector_name or '시장'
             system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
-        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES
+        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES + prompts.FINANCIAL_FILTER_RULES + prompts.OPEN_PAGES_RULES
         last = report_filing_date(report)
         if last is not None and (DATED.search(question) or (listed is not None and DATED.search(previous))):
             system += prompts.EVENT_DATE_RULES.format(today=today_kst(), last=last)
@@ -240,6 +240,13 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         both = codes is not None and WATCHLIST.search(question)
         codes = [code for code in listed if code in codes] if both else listed
         group = LISTED_WATCHED if both else LISTED
+    pages = parse_open_pages(raw_route.get('open_pages')) if report is not None and not route.advice else None
+    if pages is not None:
+        if stock_report is not None:
+            opened = Company(stock_name, stock_name, stock_report.stock_code)
+            pages = replace(pages, stocks=tuple(opened if THIS_STOCK.fullmatch(c.name) else c for c in pages.stocks))
+        text, links = page_links(db, report, pages, lambda name: _listed_code(db, retriever.find_corp(name)))
+        return ChatResult(text, 'links', links=links)
     if route.topic == 'off_topic':
         return ChatResult(prompts.OFF_TOPIC_MESSAGE, 'off_topic')
     if route.topic == 'app_help' and not route.advice and not (codes is not None and has_filter):
@@ -253,17 +260,16 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         return list_result(burden, report)
     if report is not None and not route.advice:
         # 문서 검색보다 먼저, 계산해 둔 표로 답할 수 있는 질문
-        beside = stock_report is not None and not EARLIER_STOCK.search(question) and (THIS_STOCK.search(question) or COMPARED.search(question))
-        result = answer_company_compare(db, report, question, stock_report.stock_code if beside else None)
-        if result is not None:
-            pass
-        elif route.stock is None and codes is None:
+        result, asked = None, parse_financial_filter(raw_route.get('financial_filter'))
+        if asks_rights_and_debt(question):
+            code = stock_report.stock_code if about_report_stock else _stock_code(db, retriever, route)
+            result = answer_company_burden(db, report, code, with_rights=True) if code else None
+        elif asked is not None:
+            if about_report_stock:
+                asked = with_open_stock(asked, question, Company(stock_name, stock_name, stock_report.stock_code), THIS_STOCK)
+            result = answer_company_financials(db, report, asked, question, lambda name: _listed_code(db, retriever.find_corp(name)))
+        if result is None and route.stock is None and codes is None:
             result = answer_event_returns(db, report, question)
-        else:
-            code = None
-            if re.search('부채비율|영업이익', ''.join(question.split())):
-                code = stock_report.stock_code if about_report_stock else _stock_code(db, retriever, route)
-            result = (answer_company_burden(db, report, code, question) or answer_company_profit(db, report, code, question)) if code else None
         if result is not None:
             return list_result(result, report)
 
@@ -470,7 +476,10 @@ def _find_corp(retriever: Retriever, route: Route) -> str | None:
 
 
 def _stock_code(db: Session, retriever: Retriever, route: Route) -> str | None:
-    corp_code = _find_corp(retriever, route)
+    return _listed_code(db, _find_corp(retriever, route))
+
+
+def _listed_code(db: Session, corp_code: str | None) -> str | None:
     return db.scalar(select(RawCorpCode.stock_code).where(RawCorpCode.corp_code == corp_code)) if corp_code else None
 
 

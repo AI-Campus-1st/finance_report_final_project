@@ -563,6 +563,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .chat-bubble-question { justify-self: end; max-width: 85%; background: var(--wine-tint); }
 .chat-bubble-answer { justify-self: start; max-width: 100%; background: var(--surface); }
 .chat-bubble-answer > .small-button { margin-top: var(--space-xs); }
+.chat-links { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-xs); }
 .chat-term-notes { display: grid; gap: 2px; margin-top: var(--space-xs); }
 .chat-sources { display: grid; gap: var(--space-xxs); margin: 0; padding: 0; list-style: none; }
 .chat-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 12px; border-radius: 12px; background: var(--canvas); font-size: 0.875rem; }

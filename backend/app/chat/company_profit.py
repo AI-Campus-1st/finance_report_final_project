@@ -1,4 +1,4 @@
-'''회사 하나의 영업이익과 영업이익률을 묻는 질문을 최근 사업보고서로 답변'''
+'''회사 하나의 영업이익과 영업이익률을 최근 사업보고서로 답변'''
 
 import re
 from decimal import Decimal
@@ -6,20 +6,13 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.chat.events import EventAnswer, disclosure_source, report_filing_date, sector_day
+from app.chat.events import EventAnswer, disclosure_source
 from app.chat.findings import TITLES
-from app.chat.rights_burden import MIN_PEERS, asks_other_period, named_companies, peer_line, receipt_date
-from app.models import RawCorpCode, RawFinancial, Report, StockSector
+from app.chat.rights_burden import MIN_PEERS, peer_line, receipt_date
+from app.models import RawCorpCode, RawFinancial, StockSector
 from app.peers import ANNUAL_REPORT, FINANCIAL_SECTOR, OPERATING_INCOME, REVENUE, find_account, main_statements, ordered_sector
 from app.stock_profile import financial_comparison
 
-# 최근 사업보고서의 영업이익으로 답할 수 없는 말: 이유와 뜻, 여러 해, 예상값, 회사 일부의 값, 다른 재무 항목, 다른 회사와의 비교
-NOT_ONE_PROFIT = re.compile(r'때문|이유|왜|원인|영향|의미|뜻|계산|공식|어떻게(?!돼|되|됐)|높으면|낮으면|처럼|추이|추세|변동|이후|전후'
-                            r'|예상|전망|목표|추정|컨센서스|가이던스|잠정|언제|발표|공시|부문|사업부|사업별|지역|해외|국내|제품|별도|누적|분기|반기|월별'
-                            r'|유상증자|무상증자|전환사채|부채|순이익|매출|이익률|유동비율|당좌|이자|차입|현금|배당|주가|시가총액|감사|자본|자산|PER|PBR|ROE'
-                            r'|연도별|매년|해마다|역대|과거|예전|연속|개년|(?<!\d)\d{1,2}년|경쟁사|계열사|자회사|모회사|다른|비교|상위|순위|가장',
-                            re.IGNORECASE)
-SECTOR_LEVEL = re.compile('평균|중앙값|업종|업계|산업')  # 비율은 산업군 중앙값과 비교하지만 금액은 비교하지 않음
 THAN_LAST_YEAR = re.compile(r'전년\s*도?\s*(?:대비|보다|에\s*비해)')  # 같은 사업보고서에 있는 전년 값으로 답할 수 있는 말
 CURRENCIES = {None: '원', 'KRW': '원', 'USD': '달러'}
 
@@ -99,38 +92,23 @@ def margin_lines(db: Session, stock: StockSector, rows: list[RawFinancial], oper
     return lines
 
 
-def answer_company_profit(db: Session, report: Report, code: str, question: str) -> EventAnswer | None:
-    '''회사 하나의 영업이익이나 영업이익률을 묻는 질문을 최근 사업보고서로 답변. 표현할 수 없는 조건이 있으면 None
+def answer_company_profit(db: Session, stock: StockSector, metrics: list[str], cutoff: str) -> EventAnswer | None:
+    '''회사 하나의 영업이익과 영업이익률. 자료가 없으면 None
 
     문서 검색은 예전 감사보고서나 분기 값, 자회사의 값을 찾는 경우가 많아 표에서 조회'''
-    compact = ''.join(question.split())
-    asks_margin, asks_amount = '영업이익률' in compact, re.search('영업이익(?!률)', compact)
-    if not asks_margin and not asks_amount:
-        return None
-    day, last = sector_day(db, report.base_date), report_filing_date(report)
-    stock = db.get(StockSector, (day, code)) if day else None
-    if stock is None or last is None or set(named_companies(db, report, question)) - {stock.stock_name}:
-        return None
-    rest = ''.join(question.replace(stock.stock_name, ' ').split()).replace('영업이익률', '')  # '미래산업'처럼 이름에 든 말은 제외
-    if NOT_ONE_PROFIT.search(rest) or (asks_amount and SECTOR_LEVEL.search(rest)):
-        return None
-
-    cutoff = last.strftime('%Y%m%d')
-    year, rows = annual_rows(db, code, cutoff)
-    if year is None or asks_other_period(THAN_LAST_YEAR.sub('', question), year):
-        return None
+    year, rows = annual_rows(db, stock.stock_code, cutoff)
     row = find_account(rows, OPERATING_INCOME)
     if row is None:
         return None
 
     lines = []
-    if asks_amount:
+    if '영업이익' in metrics:
         now, before = row.thstrm_amount, row.frmtrm_amount
         result = f'{amount_text(now, row.currency)} {"흑자" if now > 0 else "적자"}예요' if now else '0원이에요'
         lines.append(f'영업이익은 {year}년 사업보고서({"연결" if row.fs_div == "CFS" else "별도"}) 기준 {result}.')
         if before is not None:
             lines.append(change_line(now, before, year, row.currency))
-    if asks_margin:
+    if '영업이익률' in metrics:
         lines += margin_lines(db, stock, rows, row, year, cutoff)
     lines[0] = f'{stock.stock_name}의 {lines[0]}'
 
