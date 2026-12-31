@@ -12,7 +12,7 @@ import { IconTrash } from '../components/icons.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
 import useDebounced from '../hooks/useDebounced.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
-import { shortDate } from '../reports/common.jsx'
+import { SignedText, shortDate } from '../reports/common.jsx'
 import { trendLine } from './watchSummary.js'
 
 const WATCHLIST_LIMIT = 30 // 서버(backend/app/watchlist.py)와 같은 값
@@ -137,7 +137,7 @@ function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
           <span>{stock.sector}</span>
           <span>{stock.added_on} 등록</span>
         </p>
-        {trend && <p className="small">{trend}</p>}
+        {trend && <p className="small"><SignedText>{trend}</SignedText></p>}
         {lacking && !trend && <p className="small muted">데이터가 쌓이면 최근 1개월 비교를 볼 수 있어요</p>}
       </div>
       <div className="watch-actions">
