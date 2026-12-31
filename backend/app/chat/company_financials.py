@@ -14,7 +14,7 @@ from app.chat.guard import COMPANY_MARK, alias_code, is_stock_code
 from app.chat.rights_burden import answer_company_burden, asks_other_period
 from app.models import Report, StockSector
 
-METRICS = ('영업이익', '영업이익률', '부채비율')
+METRICS = ('매출', '영업이익', '영업이익률', '순이익', '부채비율')
 
 
 @dataclass(frozen=True)
