@@ -38,7 +38,7 @@ class ChatOut(BaseModel):
     answer: str
     answer_type: str          # answer / general / no_evidence / web / advice / off_topic / app_help / links
     sources: list[SourceCard]
-    links: list[PageLink] = []  # 화면을 띄워 달라는 질문에만 값이 있음
+    links: list[PageLink] = []  # 화면을 띄워 달라는 질문, 주가와 금융 일정 답변에만 값이 있음
     term_notes: list[TermNote] = []  # 사전으로 바로 답한 경우에만 값이 있음
     remaining_today: int
 

@@ -3,38 +3,17 @@
 import re
 from decimal import Decimal
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.chat.events import EventAnswer, disclosure_source
+from app.chat.events import EventAnswer, amount_text, disclosure_source
 from app.chat.findings import TITLES
 from app.chat.rights_burden import MIN_PEERS, peer_line, receipt_date
-from app.models import RawCorpCode, RawFinancial, StockSector
-from app.peers import ANNUAL_REPORT, FINANCIAL_SECTOR, OPERATING_INCOME, REVENUE, find_account, main_statements, ordered_sector
+from app.chat.statements import annual_rows, percent
+from app.models import RawFinancial, StockSector
+from app.peers import FINANCIAL_SECTOR, OPERATING_INCOME, REVENUE, find_account, ordered_sector
 from app.stock_profile import financial_comparison
 
 THAN_LAST_YEAR = re.compile(r'전년\s*도?\s*(?:대비|보다|에\s*비해)')  # 같은 사업보고서에 있는 전년 값으로 답할 수 있는 말
-CURRENCIES = {None: '원', 'KRW': '원', 'USD': '달러'}
-
-
-def rounded(amount: Decimal | int) -> int:
-    '''화면에 표시할 단위로 반올림. 1조 이상은 억, 1만 이상은 만 단위'''
-    n = abs(int(amount))
-    step = 10 ** 8 if n >= 10 ** 12 else 10 ** 4 if n >= 10 ** 4 else 1
-    n = (n + step // 2) // step * step
-    return n if amount >= 0 else -n
-
-
-def amount_text(amount: Decimal | int, currency: str | None) -> str:
-    '''금액의 크기'''
-    n, unit, parts = abs(rounded(amount)), CURRENCIES.get(currency, currency), []
-    if n < 10 ** 4:
-        return f'{n:,}{unit}'
-    for name, size in (('조', 10 ** 12), ('억', 10 ** 8), ('만', 10 ** 4)):
-        if n >= size:
-            parts.append(f'{n // size:,}{name}')
-            n %= size
-    return f'{" ".join(parts)} {unit}'
 
 
 def change_line(now: Decimal, before: Decimal, year: int, currency: str | None) -> str:
@@ -52,23 +31,6 @@ def change_line(now: Decimal, before: Decimal, year: int, currency: str | None) 
     if now < 0:
         return f'{past}였고, 적자가 {"늘었어요" if grew else "줄었어요"}.'
     return f'{past}였고, {abs(float(now / before) - 1) * 100:,.1f}% {"늘었어요" if grew else "줄었어요"}.'
-
-
-def percent(part: Decimal | None, whole: Decimal | None) -> float | None:
-    return None if part is None or not whole else round(float(part / whole) * 100, 1)
-
-
-def annual_rows(db: Session, code: str, cutoff: str) -> tuple[int | None, list[RawFinancial]]:
-    '''cutoff까지 접수된 가장 최근 사업보고서의 (사업연도, 재무제표 행)'''
-    annual = (RawCorpCode.stock_code == code, RawFinancial.reprt_code == ANNUAL_REPORT,
-              func.substr(RawFinancial.rcept_no, 1, 8) <= cutoff)
-    year = db.scalar(select(func.max(RawFinancial.bsns_year))
-                     .join(RawCorpCode, RawCorpCode.corp_code == RawFinancial.corp_code).where(*annual))
-    if year is None:
-        return None, []
-    return year, main_statements(db.scalars(
-        select(RawFinancial).join(RawCorpCode, RawCorpCode.corp_code == RawFinancial.corp_code)
-        .where(*annual, RawFinancial.bsns_year == year).order_by(RawFinancial.sj_div, RawFinancial.row_no)).all())
 
 
 def margin_lines(db: Session, stock: StockSector, rows: list[RawFinancial], operating: RawFinancial, year: int, cutoff: str) -> list[str]:

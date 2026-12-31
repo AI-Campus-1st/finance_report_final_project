@@ -40,11 +40,13 @@ from sqlalchemy.orm import Session
 from app.chat import glossary, prompts, state
 from app.chat.company_financials import Company, answer_company_financials, parse_financial_filter, with_open_stock
 from app.chat.events import (DATED, LISTED, LISTED_WATCHED, OWN_PERIOD, WATCHED, EventAnswer, answer_events, answer_stock_events,
-                             asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
+                             asks_recent_stock_disclosures, join_answers, parse_event_filter, recent_stock_disclosures, report_filing_date)
 from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.page_links import page_links, parse_open_pages
+from app.chat.price import answer_prices, parse_price_filter
+from app.chat.schedule import answer_schedule, parse_schedule_filter
 from app.chat.report import default_chunks, numbers_supported, parse_sectors, report_chunks, sector_names
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Chunk, Retriever,
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
@@ -100,7 +102,8 @@ class ChatResult:
 def list_result(answer: EventAnswer, report: Report | None) -> ChatResult:
     '''표에서 조회한 답변. 이어 볼 때 같은 기준일로 조회하도록 리포트 번호를 함께 기록'''
     more = {**answer.more, 'report_id': report.report_id} if answer.more and report is not None else None
-    return ChatResult(answer.text, 'events', answer.sources, cited_keys=answer.keys, more=more, stocks=answer.stocks, period=answer.period)
+    return ChatResult(answer.text, 'events', answer.sources, links=answer.links, cited_keys=answer.keys, more=more, stocks=answer.stocks,
+                      period=answer.period)
 
 
 def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
@@ -201,7 +204,8 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         elif stock_report is None:
             report_context = report.sector_name or '시장'
             system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
-        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES + prompts.FINANCIAL_FILTER_RULES + prompts.OPEN_PAGES_RULES
+        system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES + prompts.FINANCIAL_FILTER_RULES
+        system += prompts.PRICE_FILTER_RULES + prompts.SCHEDULE_FILTER_RULES + prompts.OPEN_PAGES_RULES
         last = report_filing_date(report)
         if last is not None and (DATED.search(question) or (listed is not None and DATED.search(previous))):
             system += prompts.EVENT_DATE_RULES.format(today=today_kst(), last=last)
@@ -260,14 +264,15 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         return list_result(burden, report)
     if report is not None and not route.advice:
         # 문서 검색보다 먼저, 계산해 둔 표로 답할 수 있는 질문
-        result, asked = None, parse_financial_filter(raw_route.get('financial_filter'))
+        schedule = parse_schedule_filter(raw_route.get('schedule_filter'))
         if asks_rights_and_debt(question):
             code = stock_report.stock_code if about_report_stock else _stock_code(db, retriever, route)
             result = answer_company_burden(db, report, code, with_rights=True) if code else None
-        elif asked is not None:
-            if about_report_stock:
-                asked = with_open_stock(asked, question, Company(stock_name, stock_name, stock_report.stock_code), THIS_STOCK)
-            result = answer_company_financials(db, report, asked, question, lambda name: _listed_code(db, retriever.find_corp(name)))
+        elif schedule:
+            result = answer_schedule(db, schedule)
+        else:
+            opened = Company(stock_name, stock_name, stock_report.stock_code) if about_report_stock else None
+            result = _company_values(db, report, raw_route, question, opened, lambda name: _listed_code(db, retriever.find_corp(name)))
         if result is None and route.stock is None and codes is None:
             result = answer_event_returns(db, report, question)
         if result is not None:
@@ -411,6 +416,17 @@ def _asks_report_stock(route: Route, question: str, name: str, code: str) -> boo
         return bool(THIS_STOCK.search(question))
     same_name = re.sub(r'\s', '', route.stock).casefold() == re.sub(r'\s', '', name).casefold()
     return same_name or code in (route.stock, route.stock_code) or bool(THIS_STOCK.fullmatch(route.stock))
+
+
+def _company_values(db: Session, report: Report, raw_route: dict, question: str, opened: Company | None, find_code) -> EventAnswer | None:
+    '''회사의 주가와 재무 값. 둘 다 물었으면 이어 붙이고, 하나라도 답할 수 없으면 None'''
+    answers = []
+    for ask, answer in ((parse_price_filter(raw_route.get('price_filter')), answer_prices),
+                        (parse_financial_filter(raw_route.get('financial_filter')), answer_company_financials)):
+        if ask is not None:
+            ask = with_open_stock(ask, question, opened, THIS_STOCK) if opened else ask
+            answers.append(answer(db, report, ask, question, find_code))
+    return answers[0] if len(answers) == 1 else join_answers(answers)
 
 
 def _event_answer(db: Session, report: Report, raw, sectors: list[str], route: Route,

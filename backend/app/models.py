@@ -238,6 +238,10 @@ class RawFinancial(Base):
     account_nm: Mapped[str] = mapped_column(Text, nullable=False)
     thstrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     frmtrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    # 분기·반기보고서의 손익만 있음: 연초부터 누적, 전년 같은 기간의 3개월과 누적
+    thstrm_add_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    frmtrm_q_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    frmtrm_add_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     currency: Mapped[str | None] = mapped_column(String(5))
     rcept_no: Mapped[str] = mapped_column(String(14), nullable=False)
 
