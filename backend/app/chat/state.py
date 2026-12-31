@@ -21,7 +21,7 @@ KST = timezone(timedelta(hours=9))
 HISTORY_TURNS = 20          # 세션에 보관하는 최근 대화 수 (화면 표시용)
 CONTEXT_TURNS = 3           # LLM에 함께 보내는 최근 대화 수 (맥락 유지용)
 DEV_SESSION_HOURS = 12
-LAST_TURN_ONLY = ('more', 'stocks')  # 바로 앞 답변의 목록을 이어서 묻는 데만 쓰는 항목
+LAST_TURN_ONLY = ('more', 'stocks', 'period')  # 바로 앞 답변의 목록을 이어서 묻는 데만 쓰는 항목
 
 
 def now_utc() -> datetime:
