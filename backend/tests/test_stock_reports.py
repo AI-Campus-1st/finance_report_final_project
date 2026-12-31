@@ -1,12 +1,9 @@
-'''종목 리포트 공유, 실패 시 기본 문장 저장 및 동시 생성 검증'''
+'''종목 리포트 공유, 시장·업종을 함께 쓴 요약 및 동시 생성 검증'''
 
-import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from datetime import date, timedelta
 from threading import Event
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,11 +11,9 @@ from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app import stock_reports
-from app.chat.llm import LLMUnavailable
-from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.models import MartPriceAdjustEvent, RawAnalystOpinion, RawPrice, Report
+from app.models import MartPriceAdjustEvent, RawAnalystOpinion, RawPrice, Report, StockSector
 from app.stock_timeline import chart_prices
 
 URL = '/api/reports/stocks/005930'
@@ -32,13 +27,6 @@ def seed(factory, trade_date, close, source='krx', *, code='005930', cap=1000):
 
 def test_stock_report_shared_by_users_on_same_trade_date(client, db_session, monkeypatch):
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    calls = []
-
-    def summarize(facts):
-        calls.append(facts)
-        return facts, 'test-model'
-
-    monkeypatch.setattr(stock_reports, 'summarize', summarize)
     seed(db_session, date(2026, 1, 5), 100)
     seed(db_session, date(2026, 1, 6), 110)
     seed(db_session, date(2026, 1, 7), 999, source='pykrx')
@@ -52,15 +40,13 @@ def test_stock_report_shared_by_users_on_same_trade_date(client, db_session, mon
     assert detail['kind'] == 'stock'
     assert detail['base_date'] == '2026-01-06'
     assert detail['claims'][0]['values']['change'] == 10.0
-    assert len(calls) == 1
 
     seed(db_session, date(2026, 1, 7), 121)
     assert client.post(URL).json()['report_id'] != shared_id
     assert client.get(f'/api/reports/{shared_id}').json() == detail
-    assert len(calls) == 2
 
 
-def test_stock_report_waits_without_calling_model(client, db_session, monkeypatch):
+def test_stock_report_waits_while_another_request_generates(client, db_session, monkeypatch):
     seed(db_session, date(2026, 1, 5), 100)
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: False)
 
@@ -72,52 +58,96 @@ def test_stock_report_waits_without_calling_model(client, db_session, monkeypatc
         assert db.scalar(select(func.count()).select_from(Report)) == 0
 
 
-def test_stock_report_caches_data_when_model_unavailable(client, db_session, monkeypatch):
-    seed(db_session, date(2026, 1, 5), 100)
+DAY = date(2026, 12, 29)
+SECTOR = '반도체 및 디스플레이'
+
+
+def issue(text, *companies):
+    return {'text': text, 'sectors': [], 'companies': list(companies),
+            'sources': [{'title': text, 'url': f'https://example.com/{text}', 'publisher': '표본일보'}]}
+
+
+def seed_price(factory, change='2.10'):
+    seed(factory, date(2026, 12, 28), 100)
+    with factory.begin() as db:
+        db.add(RawPrice(stock_code='005930', trade_date=DAY, close=102, source='krx', reference_price=100,
+                        source_change_pct=change))
+        db.add(StockSector(stock_code='005930', base_date=DAY, stock_name='가나전자', market='KOSPI',
+                           sector_name=SECTOR, market_cap=1000))
+
+
+def seed_reports(factory, *, median=0.82, excess=7.7, day=DAY):
+    market = {'market': {'indices': [{'name': 'KOSPI', 'change': 1.22}, {'name': 'KOSDAQ', 'change': -0.07}]},
+              'sectors': [{'sector_name': '콘텐츠', 'median_1d': 9.0, 'excess_1m': 9.0},
+                          {'sector_name': SECTOR, 'median_1d': median, 'excess_1m': excess}],
+              'issues': [issue('시장 소식이 나왔어요')]}
+    with factory.begin() as db:
+        for sector, body in [(None, market), ('콘텐츠', {'issues': [issue('다른 업종 소식이에요')]}),
+                             (SECTOR, {'issues': [issue('업종 소식이 나왔어요'), issue('가나전자 소식이 나왔어요', '가나전자')]})]:
+            db.add(Report(kind='sector' if sector else 'market', sector_name=sector, base_date=day, report_date=date(2026, 12, 30),
+                          headline='표본', summary=[], body=body, status='generated', rule_version='v2'))
+
+
+def test_summary_combines_market_sector_and_stock(client, db_session, monkeypatch):
+    from app.chat.report import numbers_supported, report_chunks
+    from app.report_detail import load_report
+
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    calls = []
-
-    def fail(*args, **kwargs):
-        calls.append(True)
-        raise LLMUnavailable()
-
-    monkeypatch.setattr(stock_reports, 'OpenAIClient', fail)
+    seed_price(db_session)
+    seed_reports(db_session)
     report_id = client.post(URL).json()['report_id']
-    assert client.post(URL).json()['report_id'] == report_id
-    assert client.get(f'/api/reports/{report_id}').json()['status'] == 'data_only'
-    assert len(calls) == 1
+    detail = client.get(f'/api/reports/{report_id}').json()
+    assert detail['summary'] == [
+        '시장은 KOSPI +1.22%, KOSDAQ -0.07%로 움직였어요. 12월 30일 주요 이슈: 시장 소식이 나왔어요',
+        f'{SECTOR} 업종의 하루 등락률 중앙값은 +0.82%, 최근 1개월 수익률은 시장 대비 +7.70%p예요.'
+        ' 12월 30일 주요 이슈: 가나전자 소식이 나왔어요',
+        '가나전자 등락률은 +2.10%로 업종 중앙값보다 1.28%p 높아요.',
+    ]
+    assert [i['text'] for i in detail['body']['issues']] == ['시장 소식이 나왔어요', '가나전자 소식이 나왔어요']
+
+    # 챗봇은 같은 수치를 리포트 근거로, 이슈를 기사 출처와 함께 받음
+    with db_session() as db:
+        stored = db.get(Report, report_id)
+        assert stored.summary == detail['summary']
+        report, claims = load_report(db, report_id, 1)
+        assert report is stored
+        chunks = report_chunks(report, claims)
+    assert [c.source_type for c in chunks] == ['report', 'web', 'web']
+    assert '소식' not in chunks[0].content
+    assert numbers_supported('업종 중앙값보다 1.28%p 높고 KOSDAQ은 0.07% 내렸어요', chunks[:1])
 
 
-def use_settings(monkeypatch, **values):
-    settings = replace(get_settings(), llm_chat_model='chat-model', embed_model='embed-model', **values)
-    monkeypatch.setattr(stock_reports, 'get_settings', lambda: settings)
+def test_saved_report_adds_market_when_market_report_arrives_later(client, db_session, monkeypatch):
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    seed_price(db_session)
+    seed_reports(db_session, day=date(2026, 12, 28))  # 시세 기준일이 다른 리포트는 사용하지 않음
+    path = f'/api/reports/{client.post(URL).json()["report_id"]}'
+    before = client.get(path).json()
+    assert before['summary'] == ['가나전자 종가는 102.00원이에요.', '가나전자 기준 거래일 등락률은 KRX 기준가격 대비 +2.10%예요.']
+    with db_session.begin() as db:
+        for report in db.scalars(select(Report).where(Report.kind != 'stock')):
+            report.base_date = DAY
+    after = client.get(path).json()
+    assert [line.split()[0] for line in after['summary']] == ['시장은', '반도체', '가나전자']
+    assert after['claims'] == before['claims']
 
 
-def test_summary_without_api_key_uses_default_sentences(monkeypatch):
-    '''OpenAIClient를 바꾸지 않고 실제 생성자까지 실행'''
-    use_settings(monkeypatch, openai_api_key='')
-    assert stock_reports.summarize(['가', '나', '다', '라']) == (['가', '나', '다'], None)
-
-
-@pytest.mark.parametrize('configured,expected', [(60.0, 25), (10.0, 10.0)])
-def test_summary_calls_model_with_time_limit(monkeypatch, configured, expected):
-    '''실제 OpenAIClient를 거치고 외부로 요청하는 SDK만 대체'''
-    use_settings(monkeypatch, openai_api_key='test-key', llm_timeout_seconds=configured)
-    options, requests = [], []
-
-    def create(**kwargs):
-        requests.append(kwargs)
-        message = SimpleNamespace(content=json.dumps({'fact_ids': [2, 1]}))
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
-
-    def sdk(**kwargs):
-        options.append(kwargs)
-        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-
-    monkeypatch.setattr('openai.OpenAI', sdk)
-    assert stock_reports.summarize(['가', '나']) == (['나', '가'], 'chat-model')
-    assert options == [{'api_key': 'test-key', 'timeout': expected, 'max_retries': 0}]
-    assert requests[0]['model'] == 'chat-model'
+@pytest.mark.parametrize('change, median, excess, sector_line, stock_line', [
+    ('-1.00', 0.82, -4.9, '하루 등락률 중앙값은 +0.82%, 최근 1개월 수익률은 시장 대비 -4.90%p예요.',
+     '가나전자 등락률은 -1.00%로 업종 중앙값보다 1.82%p 낮아요.'),
+    ('0.82', 0.82, None, '하루 등락률 중앙값은 +0.82%예요.', '가나전자 등락률은 +0.82%로 업종 중앙값과 같아요.'),
+    ('2.10', None, 7.7, '최근 1개월 수익률은 시장 대비 +7.70%p예요.',
+     '가나전자 기준 거래일 등락률은 KRX 기준가격 대비 +2.10%예요.'),
+    (None, 0.82, 7.7, '하루 등락률 중앙값은 +0.82%, 최근 1개월 수익률은 시장 대비 +7.70%p예요.',
+     '가나전자 직전 거래일 대비 원 종가 변화는 +2.00%예요. 가격 조정은 반영하지 않았어요.'),
+])
+def test_summary_compares_only_values_it_has(client, db_session, monkeypatch, change, median, excess, sector_line, stock_line):
+    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
+    seed_price(db_session, change)
+    seed_reports(db_session, median=median, excess=excess)
+    summary = client.get(f'/api/reports/{client.post(URL).json()["report_id"]}').json()['summary']
+    assert summary[1].startswith(f'{SECTOR} 업종의 {sector_line}')
+    assert summary[2] == stock_line
 
 
 def test_postgres_concurrent_users_share_stock_report(monkeypatch):
@@ -134,16 +164,18 @@ def test_postgres_concurrent_users_share_stock_report(monkeypatch):
         with factory() as db:
             yield db
 
-    model_started, finish_model = Event(), Event()
+    started, finish = Event(), Event()
     calls = []
+    stock_profile = stock_reports.stock_profile
 
-    def summarize(facts):
-        calls.append(facts)
-        model_started.set()
-        assert finish_model.wait(timeout=15)
-        return facts, 'test-model'
+    def slow_profile(db, code, base_date):
+        if code == '005930':
+            calls.append(code)
+            started.set()
+            assert finish.wait(timeout=15)
+        return stock_profile(db, code, base_date)
 
-    monkeypatch.setattr(stock_reports, 'summarize', summarize)
+    monkeypatch.setattr(stock_reports, 'stock_profile', slow_profile)
     monkeypatch.setitem(app.dependency_overrides, get_db, get_test_db)
     try:
         with TestClient(app, headers={'X-Dev-User': 'firstuser'}) as first, \
@@ -151,18 +183,18 @@ def test_postgres_concurrent_users_share_stock_report(monkeypatch):
                 ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(first.post, URL)
             try:
-                assert model_started.wait(timeout=10), future.result(timeout=1).text
+                assert started.wait(timeout=10), future.result(timeout=1).text
                 assert second.post(URL).status_code == 202
-                assert second.post('/api/reports/stocks/000660').status_code == 202
+                assert second.post('/api/reports/stocks/000660').status_code == 200
             finally:
-                finish_model.set()
+                finish.set()
             generated = future.result(timeout=10)
             assert generated.status_code == 200
             assert second.post(URL).json() == generated.json()
             assert len(calls) == 1
             with factory() as db:
                 assert db.scalar(select(func.count()).select_from(Report)
-                                 .where(Report.kind == 'stock')) == 1
+                                 .where(Report.stock_code == '005930')) == 1
     finally:
         engine.dispose()
 
@@ -172,7 +204,6 @@ def test_stock_detail_shows_only_timeline_links_through_its_base_date(client, db
     from app.models import EventLink
 
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
     base_date = date(2026, 1, 6)
     seed(db_session, date(2026, 1, 5), 100)
     seed(db_session, base_date, 110)
@@ -241,32 +272,8 @@ def test_chart_averages_restart_at_price_adjustment(db_session, kind, values, kn
     assert rows[14]['ma5'] == values['close']
 
 
-def test_daily_limit_uses_data_only_without_blocking_new_stock_reports(client, db_session, monkeypatch):
-    monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    monkeypatch.setattr(stock_reports, 'DAILY_LLM_LIMIT', 1)
-    calls = []
-
-    def summarize(facts):
-        calls.append(facts)
-        return facts, 'test-model'
-
-    monkeypatch.setattr(stock_reports, 'summarize', summarize)
-    day = date(2026, 1, 6)
-    seed(db_session, day, 100, cap=10000)
-    seed(db_session, day, 200, code='000660', cap=1)
-    first = client.post(URL)
-    basic = client.post('/api/reports/stocks/000660')
-    assert first.status_code == basic.status_code == 200
-    report_id = basic.json()['report_id']
-    assert client.get(f'/api/reports/{report_id}').json()['status'] == 'data_only'
-    assert client.post('/api/reports/stocks/000660').json() == basic.json()
-    assert client.post(URL).json() == first.json()
-    assert len(calls) == 1
-
-
 def test_stock_can_generate_without_market_cap(client, db_session, monkeypatch):
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
     seed(db_session, date(2026, 1, 6), 100, cap=None)
     assert client.post(URL).status_code == 200
 
@@ -275,7 +282,6 @@ def test_stock_profile_uses_same_year_peers_and_excludes_future_filings(client, 
     from app.models import RawAuditOpinion, RawCorpCode, RawFinancial, StockSector
 
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
     day = date(2026, 12, 2)
     seed(db_session, day, 100)
     seed(db_session, day, 100, code='000660', cap=2000)
@@ -335,13 +341,6 @@ def test_existing_stock_report_shows_late_loaded_opinions_without_regeneration(c
     day = date(2026, 12, 28)
     seed(db_session, day, 100)
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    model_calls = []
-
-    def summarize(facts):
-        model_calls.append(facts)
-        return facts, 'test-model'
-
-    monkeypatch.setattr(stock_reports, 'summarize', summarize)
     report_id = client.post(URL).json()['report_id']
     path = f'/api/reports/{report_id}'
     original = client.get(path).json()
@@ -367,7 +366,6 @@ def test_existing_stock_report_shows_late_loaded_opinions_without_regeneration(c
     ]
     current['body']['profile']['opinions'] = []
     assert current == original
-    assert len(model_calls) == 1
     with db_session() as db:
         assert db.get(Report, report_id).body['profile']['opinions'] == []
 
@@ -378,7 +376,6 @@ def test_stock_profile_ranks_by_market_cap_on_price_date(client, db_session, mon
     from app.stock_profile import stock_profile
 
     monkeypatch.setattr(stock_reports, 'try_lock', lambda *args: True)
-    monkeypatch.setattr(stock_reports, 'summarize', lambda facts: (facts, 'test-model'))
     sector_day, day = date(2026, 12, 1), date(2026, 12, 2)
     with db_session.begin() as db:
         for code, cap in [('005930', 100), ('000660', 200), ('035420', 300), ('035720', 400)]:

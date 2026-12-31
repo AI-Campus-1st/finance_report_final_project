@@ -1,8 +1,8 @@
 '''회원마다 가장 최근의 관심 종목 종합 리포트 1건'''
 from alembic import op
 
-revision = '0011'
-down_revision = '0010'
+revision = '0012'
+down_revision = '0011'
 branch_labels = None
 depends_on = None
 

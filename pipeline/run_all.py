@@ -2,7 +2,7 @@
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
   - daily: 매일 cron 실행 (한국거래소 시세·KOSPI·KOSDAQ 지수(공공데이터포털 금융위원회 API), 금감원 보도자료 API, 금융위·정책브리핑·소비자경보·한국거래소 보도자료 크롤링, 국고채 금리, 투자자별 순매수,
-    공시 목록·원문, 각 적재, 정정된 사업보고서의 감사의견·재무제표 재수집, 공시 본문 추출, 사건 추출, 사건 뒤 수익률 계산, 새 공시의 유형 판정, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
+    공시 목록·원문, 각 적재, 정정된 사업보고서의 감사의견·재무제표 재수집, 공시 본문 추출, 사건 추출, 사건 뒤 수익률 계산, 새 공시의 유형 판정, 금융 캘린더 일정 갱신, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재)
   - news: daily가 끝나면 cron이 이어서 실행 (오늘의 시장·산업군 리포트 생성, 주가 급변일의 공시·이슈 연결)
@@ -48,6 +48,7 @@ import disclosure_body  # noqa: E402
 import disclosure_events  # noqa: E402
 import event_links  # noqa: E402
 import event_returns  # noqa: E402
+import financial_calendar  # noqa: E402
 import ecos_investors  # noqa: E402
 import ecos_rates  # noqa: E402
 import fsc_corp_info  # noqa: E402
@@ -87,6 +88,7 @@ STEPS = {
         ('extract_disclosure_body', disclosure_body.run),
         ('extract_events', disclosure_events.run),  # 공시 본문 추출 뒤. 사건 5종을 events에 저장
         ('calculate_event_returns', event_returns.run),
+        ('update_calendar', financial_calendar.run),  # 공시 목록 적재 뒤. 실적발표와 배당락 날짜를 공시 원문에서 읽음
         ('label_disclosures', load_realdata_inputs.label_new_disclosures),  # 챗봇 검색 자료(embed_documents)에서 사용
         ('collect_analyst', mirae_analyst.run),  # WAT-02·DAT-05. 첫 실행은 최근 1개월치
         ('load_analyst', partial(load_raw.run, ['analyst'])),

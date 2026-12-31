@@ -19,6 +19,7 @@ from app.data_status import router as data_status_router
 from app.db import Base, get_db, get_engine
 from app.errors import register_error_handlers
 from app.event_returns import router as event_returns_router
+from app.financial_calendar import router as calendar_router
 from app.glossary import router as glossary_router
 from app.interest import router as interest_router
 from app.market import router as market_router
@@ -45,6 +46,7 @@ register_error_handlers(app)
 register_origin_check(app)
 app.include_router(accounts_router)
 app.include_router(news_router)
+app.include_router(calendar_router)
 app.include_router(reports_router)
 app.include_router(report_detail_router)
 app.include_router(event_returns_router)

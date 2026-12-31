@@ -26,7 +26,7 @@ from load_raw import log
 from news_brief import KST, parse_json
 from sector_rules import BURDEN_MONTHS, BURDEN_TOP, CRITERIA, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
 
-PROMPT_VERSION = 'report-v2'  # v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함
+PROMPT_VERSION = 'report-v3'  # v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함, v3: 다가온 일정과 일정 전 움직임 추가
 HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
 LINE_MAX = 160
 MAX_TOKENS = 6000
@@ -37,7 +37,7 @@ RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')
 
 # 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외
 UNCERTAIN = ['예상', '전망', '때문', '인해', '영향으로', '덕분']
-BANNED = [*ADVICE, *UNCERTAIN]
+BANNED = [*ADVICE, *UNCERTAIN, '선반영']  # 일정 전 움직임은 값만 알리고 일정이 반영된 결과라고 해석하지 않음
 UP = re.compile('상승|높|올라|올랐|오른|오름|웃|증가|강세|강한|강했')
 FALL = re.compile('하락|내림|내려|내렸|내린|감소|떨어')
 LOWER = re.compile('낮|밑|약세|약한|약했')  # 양수끼리 비교할 때도 쓰므로 %p(차이 값)에서만 방향으로 봄
@@ -76,6 +76,9 @@ SYSTEM = '''너는 주식 초보에게 산업 분석 리포트를 쓰는 작성�
 - 개수를 '두 곳', '세 개', '절반'처럼 한글로 쓰지 마
 - 같은 시기의 일을 원인으로 단정하지 마. '때문', '인해', '영향으로', '덕분'은 쓰지 마
 - 매수·매도 의견, 추천, 목표주가, '예상'·'전망' 같은 미래 예측은 쓰지 마
+- '예정된 일정' 줄은 일정이 다가오는 동안 이미 나타난 움직임이야. 이 줄이 있으면 summary 1개에 가장 가까운 주요 일정의 이름, 날짜와 움직임을 함께 써
+  - 좋은 예: '1월 14일 한국 기준금리 결정을 앞두고 KOSPI는 12월 29일부터 +1.20% 움직였어요'
+  - 일정이 움직임의 이유라고 쓰거나, 일정의 결과와 그 뒤의 움직임을 짐작하지 마
 - 해요체로 짧고 쉽게 써. 문장마다 160자 이하
 응답은 JSON 객체 하나:
 {{"headline": "...", "summary": ["..."], "claims": [{{"no": 1, "text": "..."}}]}}'''
@@ -236,6 +239,17 @@ def claim_lines(claim):
     return [claim_text(claim), *(item_line(claim['rule'], i) for i in claim['values']['items'])]
 
 
+def month_day(iso):
+    _, month, day = iso.split('-')
+    return f'{int(month)}월 {int(day)}일'
+
+
+def calendar_line(event):
+    '''예정된 일정 1건과 일정 10거래일 전부터 시세 기준일까지의 움직임. backend/app/financial_calendar.py와 같은 형식'''
+    moves = ', '.join(f'{m["name"]} {signed(m["change"], m["unit"], 3 if m["unit"] == "%p" else 2)}' for m in event['moves'])
+    return f'예정된 일정 {month_day(event["date"])} {event["title"]}: {month_day(event["since"])}부터 시세 기준일까지 {moves}'
+
+
 def body_lines(draft):
     '''제목과 요약에 쓸 값. 중요한 순서'''
     body = draft['body']
@@ -246,7 +260,8 @@ def body_lines(draft):
             lines += [f'{s["sector_name"]} 최근 1개월 시장 대비 {signed(s["excess_1m"], "%p")}로 {label} 순서 {n}위, 하루 중앙값 {signed(s["median_1d"])}'
                       for n, s in enumerate(group, start=1)]
         lines += [f'{r["name"]} 금리 {r["value"]:.3f}%, 직전 발표일 대비 {signed(r["change"], "%p", 3)}' for r in body['market']['rates']]
-        return lines + [f'{e["stock_name"]} {e["title"]} 공시' for e in body['events'][:MAX_ITEMS]]
+        lines += [f'{e["stock_name"]} {e["title"]} 공시' for e in body['events'][:MAX_ITEMS]]
+        return lines + [calendar_line(e) for e in body['calendar']]
     trend = body['trend']
     lines = [f'최근 {months}개월 수익률 {signed(trend[f"return_{months}m"])}, 시장 대비 {signed(trend[f"excess_{months}m"], "%p")}'
              for months in (1, 3, 6) if trend[f'return_{months}m'] is not None]
@@ -256,7 +271,7 @@ def body_lines(draft):
                                                                 ('부채비율', 'debt_ratio')) if leader[key] is not None]
         if parts:
             lines.append(f'{leader["stock_name"]} {body["fiscal_year"]}년 {", ".join(parts)}')
-    return lines
+    return lines + [calendar_line(e) for e in body['calendar']]
 
 
 def default_written(draft):

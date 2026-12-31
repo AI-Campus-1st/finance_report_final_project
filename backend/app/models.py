@@ -347,6 +347,20 @@ class EventLink(Base):
     evidence: Mapped[dict] = mapped_column(JsonData, nullable=False)
 
 
+class CalendarEvent(Base):
+    '''금융 캘린더의 일정 (파이프라인 financial_calendar 적재, 백엔드는 조회만)'''
+
+    __tablename__ = 'calendar_events'
+
+    event_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    event_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+    rcept_no: Mapped[str | None] = mapped_column(String(14))
+    run_up_from: Mapped[date] = mapped_column(Date, nullable=False)
+
+
 class ReportClaim(Base):
     '''리포트의 분석 문장. 적용 규칙, 계산 값, 근거 목록 포함'''
 

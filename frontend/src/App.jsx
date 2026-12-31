@@ -3,6 +3,7 @@
 // - "/"나 없는 주소로 들어오면 첫 화면인 홈 탭(/home)으로 이동
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
+import CalendarPage from './calendar/CalendarPage.jsx'
 import { ChatProvider } from './chat/chatContext.jsx'
 import AppLayout from './layout/AppLayout.jsx'
 import BackLayout from './layout/BackLayout.jsx'
@@ -40,6 +41,7 @@ export default function App() {
                 <Route path="sectors/:name" element={<SectorPage />} />
                 <Route path="watchlist/report" element={<WatchlistReportPage />} />
               </Route>
+              <Route path="calendar" element={<CalendarPage />} />
               <Route path="watchlist" element={<WatchlistPage />} />
               <Route path="account" element={<AccountPage />} />
               <Route path="*" element={<Navigate to="/home" replace />} />

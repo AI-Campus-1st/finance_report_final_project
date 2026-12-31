@@ -6,6 +6,7 @@ POST /api/me/watchlist/report
 - 숫자, 목록, 제목, 고른 이유는 이 파일이 작성. LLM은 요약에 쓸 사실의 번호만 고름
 '''
 
+import json
 import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -19,12 +20,13 @@ from sqlalchemy.orm import Session
 from app.activity import today_kst
 from app.auth import get_current_user_id
 from app.chat.events import EVENT_LABELS
+from app.chat.llm import LLMUnavailable, OpenAIClient
+from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
 from app.models import Report, RuleFinding, UserWatchlist, UserWatchlistReport
 from app.reports import latest_report
 from app.stock_prices import price_facts, price_query
-from app.stock_reports import summarize
 from app.watchlist import WatchItem, get_watchlist_entries, watch_items
 
 BIG_MOVE = 5  # 크게 움직인 종목의 하루 등락률(%)
@@ -36,6 +38,10 @@ NOTABLE = re.compile('상장폐지|상장적격성|관리종목|회생절차|횡
 EVENT_TEXT = {'유상증자': '유상증자 결정', '전환사채': '전환사채 발행 결정', '최대주주변경': '최대주주 변경',
               '감자': '감자 결정', '회사분할': '회사 분할 결정'}
 RISK_RULES = {'audit_risk': '감사 위험', 'financial_burden': '재무 부담'}
+SYSTEM = (
+    '관심 종목 리포트에 제시할 중요 사실을 입력 목록에서 골라 중요도 순서로 최대 3개 선택. '
+    '사실은 새로 작성하지 말고 JSON 객체 {"fact_ids": [1, 2]}로 목록의 정수 번호만 반환.'
+)
 
 FILINGS = text('''
     SELECT c.stock_code, d.rcept_no, d.report_nm, d.rcept_dt, e.event_type
@@ -276,6 +282,25 @@ def summary_facts(moves, first, filing_count, news_count, risk_count, different)
     if different:
         facts.append(f'산업군과 다르게 움직인 종목은 {len(different)}개예요')
     return facts
+
+
+def summarize(facts: list[str]) -> tuple[list[str], str | None]:
+    '''사실의 순서와 선택만 LLM에 맡김. 응답이 없거나 형식이 다르면 앞의 사실 3개'''
+    settings = get_settings()
+    try:
+        client = OpenAIClient(settings.openai_api_key, settings.llm_chat_model, settings.embed_model,
+                              min(settings.llm_timeout_seconds, 25))
+        answer = client.complete_json(SYSTEM, [{
+            'role': 'user', 'content': json.dumps(dict(enumerate(facts, 1)), ensure_ascii=False),
+        }], max_tokens=512)
+    except LLMUnavailable:
+        return facts[:3], None
+    ids = answer.get('fact_ids')
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
+            or any(type(i) is not int or not 1 <= i <= len(facts) for i in ids)
+            or len(set(ids)) != len(ids)):
+        return facts[:3], None
+    return [facts[i - 1] for i in ids], settings.llm_chat_model
 
 
 def filing_start(previous: UserWatchlistReport | None, base_date: date, filing_date: date) -> date:

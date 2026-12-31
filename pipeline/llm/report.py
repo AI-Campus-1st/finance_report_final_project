@@ -4,6 +4,7 @@
 - 리포트마다 웹 검색으로 이슈를 1회 수집 (`report_issues.py`). 기본 문장 모드 또는 과거 날짜에는 수집하지 않음
 - 공시를 적재한 뒤 사건 추출이 끝나지 않았으면 생성하지 않고 예외로 중단. 추출하지 못한 사건을 0건으로 저장하지 않기 위함
 - 리포트를 쓰기 전에 24개 산업군의 판단 전체를 `rule_findings`에 저장 (`sector_rules.save_findings`). 리포트와 같은 계산 결과 사용
+- 10거래일 안으로 다가온 일정과 일정 전 움직임을 모든 리포트에 사용 (`financial_calendar.upcoming`). 실패하면 일정 없이 생성
 - 리포트마다 따로 저장하고, 실패하거나 기본 문장으로 저장한 리포트가 있으면 마지막에 예외로 올림
 - 모델: `.env`의 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` (비우면 같은 모델)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/llm/report.py`
@@ -18,6 +19,7 @@ from pathlib import Path
 PIPELINE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(PIPELINE / name) for name in ('collect', 'process', 'llm')]
 
+import financial_calendar  # noqa: E402
 import report_issues  # noqa: E402
 import report_market  # noqa: E402
 import report_sector  # noqa: E402
@@ -66,7 +68,7 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
         check_events(conn)
         client = None if data_only else client or make_client()
         result = sector_rules.compute(data)
-        result.update(report_date=report_date, filing_date=filing_date)
+        result.update(report_date=report_date, filing_date=filing_date, calendar=[])
         names = {'sectors': set(result['sectors']), 'companies': set(data['sectors']['stock_name'])}
         failed = []
         try:
@@ -75,6 +77,12 @@ def run(base_date=None, force=False, data_only=False, client=None, *, report_dat
             conn.rollback()
             failed.append('판단 저장')
             log(f'판단 저장 실패: {error}')
+        try:
+            result['calendar'] = financial_calendar.upcoming(conn, data, report_date)
+        except Exception as error:  # noqa: BLE001 - 일정 조회의 실패가 리포트 생성을 막지 않게 함
+            conn.rollback()
+            failed.append('일정')
+            log(f'일정 조회 실패: {error}')
         for sector in targets:
             name = sector or '시장'
             try:
