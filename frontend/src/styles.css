@@ -649,11 +649,20 @@ a.relation-node .relation-label { text-decoration: underline; text-decoration-co
 .calendar-day[aria-current='date'] .calendar-date { padding: 0 6px; border-radius: var(--radius-pill); background: var(--wine); color: var(--canvas); }
 .calendar-mark, .calendar-count { font-size: 0.75rem; line-height: 1.35; }
 .calendar-count { display: none; }
+.calendar-watch { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px; color: var(--wine); font-size: 0.75rem; font-weight: 700; line-height: 1.35; }
+.calendar-watch > svg { margin-top: 2px; }
+.calendar-watch > span { grid-column: 2; }
+.calendar-watch > svg + span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.calendar-watch > svg + span:not(:last-child) { display: block; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-watch-title > svg { color: var(--wine); vertical-align: -1px; }
 .calendar-companies { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--space-xs) var(--space-sm); margin: var(--space-xs) 0 0; padding: 0; list-style: none; }
 @media (max-width: 639px) {
   .calendar td { height: 60px; }
-  .calendar-day { justify-items: center; padding: 6px 0; }
+  .calendar-day { position: relative; justify-items: center; padding: 6px 0; }
   .calendar-mark { display: none; }
+  .calendar-watch { position: absolute; bottom: 1px; left: calc(50% - 5px); display: block; }
+  .calendar-watch > svg { display: block; width: 10px; height: 10px; margin: 0; }
+  .calendar-watch > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
   .calendar-count { display: block; }
 }
 

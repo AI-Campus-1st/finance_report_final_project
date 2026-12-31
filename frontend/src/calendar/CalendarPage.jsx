@@ -2,10 +2,13 @@
 // - 달력의 칸: 시장 일정은 이름, 실적발표와 배당락은 회사 수. 639px 이하는 일정 수만 표시
 // - 날짜를 누르면 그날의 일정과 공시 원문 링크 표시. 처음에는 오늘, 다른 달은 일정이 있는 첫 날
 // - 같은 날 같은 종류의 회사가 5개 이상이면 회사 목록을 접어서 표시
+// - 로그인한 회원의 관심 종목(WAT-01) 일정은 칸에 별과 이름으로 표시하고, 고른 날의 맨 위에 모음. 조회하지 못하면 강조 없이 표시
 // - 달과 날짜는 주소(?month=&day=)에 두어 다른 화면을 보고 돌아와도 유지
+import { Fragment } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
-import { IconBack, IconChevron } from '../components/icons.jsx'
+import { useAuth } from '../auth.jsx'
+import { IconBack, IconChevron, IconStar } from '../components/icons.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
 import useRequest from '../hooks/useRequest.js'
 import { SourceLink, dartUrl, shortDate, todayKst } from '../reports/common.jsx'
@@ -25,6 +28,8 @@ const SHORT_LABELS = {
 const COMPANY_LABELS = { earnings: '실적발표', ex_dividend: '배당락' }
 const FOLD_FROM = 5 // 이 수부터 회사 목록을 접음
 
+const nameOf = (event) => event.title.slice(0, -COMPANY_LABELS[event.kind].length).trim() // '삼성전자 배당락' → '삼성전자'
+const byTitle = (a, b) => a.title.localeCompare(b.title, 'ko')
 const iso = (date) => date.toISOString().slice(0, 10)
 const shiftMonth = (month, count) => {
   const [y, m] = month.split('-').map(Number)
@@ -41,16 +46,8 @@ function weeksOf(month) {
   return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7))
 }
 
-function marksOf(events) {
-  const companies = Object.entries(COMPANY_LABELS).map(([kind, label]) => [label, events.filter((e) => e.kind === kind).length])
-  return [
-    ...events.filter((e) => e.kind in SHORT_LABELS).map((e) => SHORT_LABELS[e.kind]),
-    ...companies.filter(([, count]) => count > 0).map(([label, count]) => `${label} ${count}`),
-  ]
-}
-
-function DayCell({ day, events, today, selected, onSelect }) {
-  const marks = marksOf(events)
+function DayCell({ day, events, watched, today, selected, onSelect }) {
+  const market = events.filter((e) => e.kind in SHORT_LABELS)
   return (
     <button
       type="button"
@@ -63,25 +60,70 @@ function DayCell({ day, events, today, selected, onSelect }) {
         {Number(day.slice(8))}
         <span className="visually-hidden">일</span>
       </span>
-      {marks.map((mark) => (
-        <span key={mark} className="calendar-mark">
-          {mark}
+      {market.map((e) => (
+        <span key={e.kind} className="calendar-mark">
+          {SHORT_LABELS[e.kind]}
         </span>
       ))}
+      {Object.entries(COMPANY_LABELS).map(([kind, label]) => {
+        const companies = events.filter((e) => e.kind === kind)
+        const mine = companies.filter((e) => watched.has(e.stock_code)).sort(byTitle)
+        return (
+          <Fragment key={kind}>
+            {companies.length > 0 && (
+              <span className="calendar-mark">
+                {label} {companies.length}
+              </span>
+            )}
+            {mine.length > 0 && (
+              <span className="calendar-watch">
+                <IconStar />
+                <span>
+                  <span className="visually-hidden">관심 종목 {label} </span>
+                  {nameOf(mine[0])}
+                </span>
+                {mine.length > 1 && <span> 외 {mine.length - 1}</span>}
+              </span>
+            )}
+          </Fragment>
+        )
+      })}
       {events.length > 0 && <span className="calendar-count">{events.length}건</span>}
     </button>
   )
 }
 
-function DayEvents({ day, events }) {
+function CompanyList({ events, text }) {
+  return (
+    <ul className="calendar-companies small">
+      {events.map((e) => (
+        <li key={`${e.kind}/${e.stock_code}`}>
+          <SourceLink url={dartUrl(e.rcept_no)}>{text(e)}</SourceLink>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function DayEvents({ day, events, watched }) {
   const weekday = WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]
   const market = events.filter((e) => e.kind in SHORT_LABELS)
+  const stocks = events.filter((e) => e.kind in COMPANY_LABELS).sort(byTitle)
+  const mine = stocks.filter((e) => watched.has(e.stock_code))
   return (
     <section className="section" aria-live="polite">
       <h2 className="section-title">
         {shortDate(day)} {weekday}요일
       </h2>
       {events.length === 0 && <p className="muted">등록된 일정이 없어요</p>}
+      {mine.length > 0 && (
+        <div>
+          <h3 className="eyebrow calendar-watch-title">
+            <IconStar /> 관심 종목 일정 {mine.length}건
+          </h3>
+          <CompanyList events={mine} text={(e) => e.title} />
+        </div>
+      )}
       {market.length > 0 && (
         <ul className="list">
           {market.map((e) => (
@@ -92,18 +134,10 @@ function DayEvents({ day, events }) {
         </ul>
       )}
       {Object.entries(COMPANY_LABELS).map(([kind, label]) => {
-        const companies = events.filter((e) => e.kind === kind).sort((a, b) => a.title.localeCompare(b.title, 'ko'))
+        const companies = stocks.filter((e) => e.kind === kind)
         if (companies.length === 0) return null
         const title = `${label} ${companies.length}개 회사`
-        const list = (
-          <ul className="calendar-companies small">
-            {companies.map((e) => (
-              <li key={e.stock_code}>
-                <SourceLink url={dartUrl(e.rcept_no)}>{e.title.slice(0, -label.length).trim()}</SourceLink>
-              </li>
-            ))}
-          </ul>
-        )
+        const list = <CompanyList events={companies} text={nameOf} />
         // 날짜를 바꾸면 다시 접힌 상태로 시작하도록 key에 날짜를 넣음
         return companies.length >= FOLD_FROM ? (
           <details key={`${day}/${kind}`} className="claim-evidence">
@@ -128,6 +162,9 @@ export default function CalendarPage() {
   const today = todayKst()
   const month = /^20\d\d-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '') ? params.get('month') : today.slice(0, 7)
   const { data, error, reload } = useRequest(() => api.calendar(month), month)
+  const { user } = useAuth()
+  const watchlist = useRequest(() => (user ? api.watchlist() : Promise.resolve(null)), user?.nickname)
+  const watched = new Set(watchlist.data?.items.map((item) => item.code))
 
   const byDay = {}
   for (const event of data ?? []) (byDay[event.event_date] ??= []).push(event)
@@ -142,6 +179,11 @@ export default function CalendarPage() {
         <div>
           <h1 className="page-title">금융 캘린더</h1>
           <p className="small muted">날짜는 한국 시간 기준이에요. 실적발표와 배당락은 공시로 날짜를 확인한 회사만 표시해요</p>
+          {watched.size > 0 && (
+            <p className="small muted calendar-watch-title">
+              <IconStar /> 별 표시가 있는 날에는 관심 종목의 일정이 있어요
+            </p>
+          )}
         </div>
         <div className="calendar-nav">
           <button type="button" className="icon-button" aria-label="이전 달" onClick={() => move(-1)}>
@@ -179,6 +221,7 @@ export default function CalendarPage() {
                         <DayCell
                           day={cell}
                           events={byDay[cell] ?? []}
+                          watched={watched}
                           today={today}
                           selected={cell === day}
                           onSelect={(value) => setParams({ month, day: value }, { replace: true })}
@@ -190,7 +233,7 @@ export default function CalendarPage() {
               ))}
             </tbody>
           </table>
-          {day ? <DayEvents day={day} events={byDay[day] ?? []} /> : <p className="muted">이 달에 등록된 일정이 없어요</p>}
+          {day ? <DayEvents day={day} events={byDay[day] ?? []} watched={watched} /> : <p className="muted">이 달에 등록된 일정이 없어요</p>}
         </div>
       )}
     </section>
