@@ -38,6 +38,7 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
+from app.chat.company_compare import answer_company_compare
 from app.chat.company_profit import answer_company_profit
 from app.chat.events import (DATED, LISTED, LISTED_WATCHED, OWN_PERIOD, WATCHED, EventAnswer, answer_events, answer_stock_events,
                              asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
@@ -68,6 +69,7 @@ THIS_STOCK = re.compile(r'(?<![가-힣])이\s*(?:종목|회사|기업|주식)(?!
 STOCK_TOPIC = re.compile(r'주가|종가|시세|등락|수익률|거래량|시가총액|공시|증자|사채|최대주주|감자|분할|배당|실적|매출|이익|부채|자본|재무|감사의견')
 # 열어 본 종목이 아니라 앞 대화의 회사를 이어서 묻는 말
 EARLIER_STOCK = re.compile(r'(?<![가-힣])그\s*(?:회사|종목|기업|주식|곳)|거기|아까|방금|(?:앞|위)의?\s*(?:회사|종목|기업)|그럼|그러면|그렇다면')
+COMPARED = re.compile('비교|보다|대비|차이')  # 회사를 1곳만 적었을 때 열어 본 종목과 비교하는 말
 WATCHLIST = re.compile(r'관심\s*종목')
 EARLIER_LIST = re.compile(r'그\s*중|거기서|그\s*(?:회사|종목|기업)들?')  # 앞 답변의 관심 종목을 이어서 묻는 말
 # 앞 답변의 회사 목록 안에서 다시 찾는 말. '집중', '이 산업 중'은 제외
@@ -251,7 +253,11 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         return list_result(burden, report)
     if report is not None and not route.advice:
         # 문서 검색보다 먼저, 계산해 둔 표로 답할 수 있는 질문
-        if route.stock is None and codes is None:
+        beside = stock_report is not None and not EARLIER_STOCK.search(question) and (THIS_STOCK.search(question) or COMPARED.search(question))
+        result = answer_company_compare(db, report, question, stock_report.stock_code if beside else None)
+        if result is not None:
+            pass
+        elif route.stock is None and codes is None:
             result = answer_event_returns(db, report, question)
         else:
             code = None
