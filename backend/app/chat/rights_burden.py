@@ -8,14 +8,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analyst import months_before
-from app.chat.events import EventAnswer, disclosure_source, pick_sector
+from app.chat.events import (EventAnswer, EventFilter, answer_stock_events, disclosure_source, known_words, pick_sector,
+                             report_filing_date, rest_line, sector_day)
 from app.chat.findings import DETAIL_LIMIT_BURDEN, TITLES, details
 from app.chat.guard import is_advice_text
-from app.models import Report, RuleFinding
+from app.models import Report, RuleFinding, StockSector
+from app.peers import FINANCIAL_SECTOR, annual_ratios
 
 BURDEN_MONTHS = 6
 BURDEN_TOP = 25
 BURDEN_RANK = 0.75
+COMPANY_MONTHS = 12  # 회사 하나를 물었을 때 유상증자 공시를 찾는 기간. 종목 리포트의 공시 질문과 같음
 # 산업군 이름에 들어 있지만 그 말만으로는 산업군을 뜻하지 않는 말
 COMMON_WORDS = {'및', '기업', '서비스', '제품', '장비', '부품', '전기', '기초', '복합'}
 WORD_END = r'(?=$|[^가-힣A-Za-z0-9]|에|의|은|는|이|가|과|와|나|도|랑|주|사|쪽|산업|업종|업계|섹터|분야|회사|기업|종목|관련)'
@@ -117,7 +120,7 @@ def rights_burden_snapshot(db: Session, report: Report) -> dict | None:
 
 def asked_sectors(question: str, names: list[str]) -> list[str] | None:
     '''질문에 적은 산업군. 적지 않았으면 빈 목록, 적었지만 하나로 정할 수 없으면 None'''
-    found, rest = [], question
+    found, rest = [], known_words(question)
     for name in names:
         rest, count = re.subn(r'\s*'.join(map(re.escape, ''.join(name.split()))), ' ', rest)
         if count:
@@ -138,7 +141,45 @@ def asked_sectors(question: str, names: list[str]) -> list[str] | None:
     return list(dict.fromkeys(found))
 
 
-def answer_rights_burden(db: Session, report: Report | None, question: str) -> EventAnswer | None:
+def names_company(db: Session, report: Report | None, question: str) -> bool:
+    '''질문에 회사 이름이 있는지. '대상'처럼 일반 낱말과 같은 이름도 있어 실제 회사인지는 분류 LLM이 판단'''
+    day = sector_day(db, report.base_date) if report is not None else None
+    if day is None:
+        return False
+    return any(len(name) > 1 and name in question
+               and re.search(rf'(?<![가-힣A-Za-z0-9]){re.escape(name)}(?:{WORD_END}|(?=유상증자|부채비율|재무))', question)
+               for name in db.scalars(select(StockSector.stock_name).where(StockSector.base_date == day)))
+
+
+def answer_company_burden(db: Session, report: Report, code: str, question: str) -> EventAnswer | None:
+    '''회사 하나의 유상증자 공시와 부채비율을 함께 묻는 질문. 문서 검색은 한쪽 자료만 찾는 경우가 많아 표에서 조회'''
+    compact = ''.join(question.split())
+    if ('유상증자' not in compact or '부채비율' not in compact
+            or re.search('전환사채|무상증자|때문|이유|왜|영향|뜻|이후|전후|변화|증가|감소|추이|산업|업종|평균|비교', compact)):
+        return None
+    day, last = sector_day(db, report.base_date), report_filing_date(report)
+    stock = db.get(StockSector, (day, code)) if day else None
+    if stock is None or last is None:
+        return None
+    rights = answer_stock_events(db, code, stock.stock_name, last, EventFilter(None, ('유상증자',), COMPANY_MONTHS))
+    ratios = annual_ratios(db, code)
+    ratio, receipt = ratios['debt_ratio'], ratios['rcept_no']
+    if ratio is None:
+        line = '부채비율은 계산할 사업보고서 자료가 없어요.'
+    else:
+        value = '자본총계가 0보다 작아 자본잠식이에요' if ratio < 0 else f'{ratio:,.1f}%예요'
+        line = f'부채비율은 {ratios["financial_year"]}년 사업보고서 기준 {value}.'
+        if stock.sector_name == FINANCIAL_SECTOR:
+            line += ' 금융업은 부채비율로 재무 부담을 판단하지 않아요.'
+    sources, keys = list(rights.sources), list(rights.keys)
+    if ratio is not None and receipt and receipt_date(receipt):
+        title = dict(db.execute(TITLES, {'keys': [receipt]}).all()).get(receipt) or '사업보고서'
+        sources.append(disclosure_source(len(sources) + 1, receipt, title.strip(), receipt_date(receipt).isoformat()))
+        keys.append(receipt)
+    return EventAnswer(f'{line}\n{rights.text}', sources, keys, rights.more)
+
+
+def answer_rights_burden(db: Session, report: Report | None, question: str, offset: int = 0) -> EventAnswer | None:
     compact = ''.join(question.split())
     if ('유상증자' not in compact or not re.search('재무부담|부채비율', compact)
             or not re.search('회사|기업|종목|어디|몇곳|몇개', compact)
@@ -198,11 +239,14 @@ def answer_rights_burden(db: Session, report: Report | None, question: str) -> E
         lines.append('자본총계가 0 이하인 회사는 기존 재무 부담 규칙에 따라 자본잠식으로 따로 표시해요.')
     if snapshot['incomplete_count']:
         lines.append(f'재무 근거를 연결하지 못한 {snapshot["incomplete_count"]}곳은 집계에서 제외했어요.')
-    if len(matches) > DETAIL_LIMIT_BURDEN:
-        lines.append(f'먼저 {DETAIL_LIMIT_BURDEN}곳의 근거를 표시했어요. 전체 근거는 리포트 관계 보기에서 확인할 수 있어요.')
+    shown = min(offset + DETAIL_LIMIT_BURDEN, len(matches))
+    if offset:
+        lines.append(f'이 중 {offset + 1}~{shown}번째 회사의 근거예요.')
+    elif len(matches) > shown:
+        lines.append(f'먼저 {shown}곳의 근거를 표시했어요. 전체 근거는 리포트 관계 보기에서 확인할 수 있어요.')
 
     sources, keys = [], []
-    for item in matches[:DETAIL_LIMIT_BURDEN]:
+    for item in matches[offset:shown]:
         [debt] = details('financial_burden', item)
         lines.append(f'- {item["stock_name"]} · {item["fiscal_year"]}년 {debt}')
         for evidence in item['evidence']:
@@ -213,4 +257,8 @@ def answer_rights_burden(db: Session, report: Report | None, question: str) -> E
             label = '유상증자 공시' if evidence['role'] == 'funding' else '재무제표 근거'
             card = disclosure_source(len(keys), receipt, evidence['title'], receipt_date(receipt).isoformat())
             sources.append({**card, 'label': label})
-    return EventAnswer('\n'.join(lines), sources, keys)
+    more = None
+    if len(matches) > shown:
+        lines.append(rest_line(len(matches) - shown, '곳'))
+        more = {'kind': 'rights_burden', 'offset': shown, 'question': question}
+    return EventAnswer('\n'.join(lines), sources, keys, more)

@@ -1,0 +1,241 @@
+'''관심 종목, 날짜 지정, 이어 보기, 회사 하나의 재무 질문, 공시 뒤 주가 답변 검증'''
+
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import text
+
+from app.chat import returns, service
+from app.chat.events import EventFilter, parse_event_filter, pick_sector
+from app.models import RawCorpCode, RawFinancial, Report, StockSector, UserWatchlist
+from tests.conftest import user_id_of
+from tests.test_chat import FakeRetriever, ask, chunk, use  # noqa: F401
+from tests.test_event_filter import BATTERY, BIO, filing, tables  # noqa: F401
+from tests.test_finding_filter import BASE, FILING, GOODS, audit, burden, save, turn
+from tests.test_report_chat import ReportLLM, with_facts
+
+RIGHTS = {'sector': None, 'event_types': ['유상증자'], 'months': 1}
+
+
+@pytest.fixture
+def market(db_session, tables):  # noqa: F811
+    '''시장 리포트 1건과 회사 40곳의 유상증자 공시 (12월에 35곳, 11월에 5곳)'''
+    rid = with_facts(db_session)
+    with db_session() as db:
+        report = db.get(Report, rid)
+        report.base_date = BASE
+        report.body = {**report.body, 'filing_date': FILING.isoformat(),
+                       'sectors': [{'sector_name': n} for n in (BATTERY, BIO, GOODS)]}
+        for n in range(1, 41):
+            code = f'{n:06d}'
+            db.add(StockSector(base_date=BASE, stock_code=code, stock_name=f'회사{code}', market='KOSPI',
+                               sector_name=BATTERY if n % 2 else BIO))
+            day = '2026-12-10' if n <= 35 else '2026-11-10'
+            filing(db, code, f'{day.replace("-", "")}{n:06d}', day, kind='유상증자')
+        db.commit()
+    return rid
+
+
+def watch(client, db_session, *codes):
+    user_id = user_id_of(client, db_session)
+    with db_session() as db:
+        db.add_all(UserWatchlist(user_id=user_id, stock_code=code, added_on=BASE) for code in codes)
+        db.commit()
+
+
+def chat(client, use, question, route=None, retriever=None):  # noqa: F811
+    llm = ReportLLM({'answer': '', 'citations': []})
+    llm.route = {'topic': 'finance', 'advice': False, 'kind': 'fact', 'stock': None, 'search_query': question, 'keywords': [], **(route or {})}
+    use(llm, retriever or FakeRetriever([]))
+    return ask(client, question).json(), llm
+
+
+def listed(answer):
+    return [line[2:].split(' · ')[0] for line in answer.split('\n') if line.startswith('- ')]
+
+
+# ---------- 이어 보기 ----------
+
+def test_next_pages_continue_without_llm(client, use, market):  # noqa: F811
+    first, _ = chat(client, use, '최근 한 달 유상증자 공시 낸 회사 알려 줘', {'event_filter': RIGHTS})
+    assert '35개 회사' in first['answer'] and '나머지 25곳' in first['answer']
+    second, llm = chat(client, use, '나머지 회사도 보여 줘')
+    third, _ = chat(client, use, '더 보여줘')
+    assert llm.calls == [] and second['answer_type'] == 'events'
+    assert '11~30번째' in second['answer'] and '나머지 5곳' in second['answer'] and '31~35번째' in third['answer']
+    names = [name for page in (first, second, third) for name in listed(page['answer'])]
+    assert len(names) == len(set(names)) == 35 and len(second['sources']) == 20
+    assert '모두 보여 드렸어요' in chat(client, use, '나머지 보여 줘')[0]['answer']
+
+
+def test_next_page_keeps_first_report(client, use, market, db_session):  # noqa: F811
+    '''이어 보기 전에 새 리포트가 나와도 처음 답변의 기준일로 조회'''
+    chat(client, use, '최근 한 달 유상증자 공시 낸 회사 알려 줘', {'event_filter': RIGHTS})
+    with db_session() as db:
+        old = db.get(Report, market)
+        db.add(Report(kind='market', report_date=date(2026, 12, 30), base_date=date(2026, 12, 30), headline='새 리포트', summary=[],
+                      body={'filing_date': '2026-12-30', 'facts': ['값']}, status='data_only', rule_version=old.rule_version))
+        db.commit()
+    assert f'~{FILING}' in chat(client, use, '나머지 보여 줘')[0]['answer']
+
+
+@pytest.mark.parametrize('question,matched', [
+    ('나머지 회사도 보여 줘', True), ('나머지는?', True), ('더 보여 줘', True), ('다음 20개 보여 줘', True), ('전부 다 보여 주세요', True),
+    ('그럼 나머지 종목은 뭐가 있어?', True), ('다른 회사는?', True), ('다 보여 줘', True),
+    ('나머지 전환사채 공시도 보여 줘', False), ('다음 달 금리는?', False), ('보여 줘', False), ('더 오를까?', False), ('반도체 회사도 더 보여 줘', False),
+])
+def test_only_plain_requests_continue(question, matched):
+    assert bool(service.MORE.fullmatch(''.join(question.split()))) == matched
+
+
+def test_more_words_without_list_use_existing_flow(client, use, market):  # noqa: F811
+    assert chat(client, use, '나머지도 보여 줘')[0]['answer_type'] == 'no_evidence'
+
+
+def test_next_page_of_findings(client, use, market, db_session):  # noqa: F811
+    with db_session() as db:
+        save(db, [(f'{n:06d}', GOODS, turn('흑자 전환')) for n in range(1, 16)])
+    route = {'finding_filter': {'sector': None, 'conditions': ['흑자 전환']}}
+    first, _ = chat(client, use, '흑자로 바뀐 회사는?', route)
+    second, _ = chat(client, use, '나머지도 알려 줘')
+    assert len(listed(first['answer'])) == 10 and listed(second['answer']) == [f'회사{n:06d}' for n in range(11, 16)]
+    assert '15곳' in second['answer'] and '나머지 보여' not in second['answer']
+
+
+# ---------- 날짜 지정 ----------
+
+@pytest.mark.parametrize('dates', [
+    {'start_date': '2026-13-01'}, {'start_date': '11월'}, {'end_date': '2026-11-30'}, {'start_date': 20261101},
+    {'start_date': '2026-11-30', 'end_date': '2026-11-01'}, {'start_date': '2021-11-30'},
+])
+def test_invalid_dates(dates):
+    assert parse_event_filter({**RIGHTS, 'months': None, **dates}) is None
+
+
+def test_filter_survives_saving():
+    filters = parse_event_filter({**RIGHTS, 'months': None, 'start_date': '2026-11-01', 'end_date': '2026-11-30'})
+    assert filters == EventFilter(None, ('유상증자',), 1, date(2026, 11, 1), date(2026, 11, 30))
+    assert parse_event_filter(filters.raw()) == filters
+
+
+def test_asked_month_is_counted(client, use, market, db_session):  # noqa: F811
+    with db_session() as db:
+        # 11월에 냈지만 지금은 철회한 공시는 제외
+        filing(db, '000001', '20261115000001', '2026-11-15', kind='유상증자', withdrawn='2026-12-05')
+        db.commit()
+    data, llm = chat(client, use, '11월 유상증자 공시 낸 회사 알려 줘',
+                     {'event_filter': {**RIGHTS, 'months': None, 'start_date': '2026-11-01', 'end_date': '2026-11-30'}})
+    assert '2026-11-01~2026-11-30' in data['answer'] and '총 5건, 5개 회사' in data['answer']
+    assert 'start_date' in llm.calls[0][0] and FILING.isoformat() in llm.calls[0][0]
+
+
+def test_period_after_report_is_not_zero(client, use, market):  # noqa: F811
+    data, _ = chat(client, use, '2027년 1월 유상증자 공시는?',
+                   {'event_filter': {**RIGHTS, 'months': None, 'start_date': '2027-01-01', 'end_date': '2027-01-31'}})
+    assert f'{FILING}까지의 공시만' in data['answer'] and '0건' not in data['answer']
+
+
+@pytest.mark.parametrize('question,dated', [
+    ('11월 유상증자', True), ('지난달 감자', True), ('올해 회사 분할', True), ('12월 1일부터 5일까지', True), ('3분기 전환사채', True),
+    ('최근 3개월 유상증자', False), ('최근 20일 동안 유상증자', False), ('최근 한 달 유상증자', False), ('오늘 시장 어땠어?', False),
+])
+def test_date_rules_only_for_dated_questions(client, use, market, question, dated):  # noqa: F811
+    _, llm = chat(client, use, question)
+    assert ('start_date' in llm.calls[0][0]) == dated and '관심 종목 중' not in llm.calls[0][0]
+
+
+# ---------- 관심 종목 ----------
+
+def test_watchlist_limits_findings_and_follow_up(client, use, market, db_session):  # noqa: F811
+    with db_session() as db:
+        save(db, [('000001', BATTERY, audit('의견거절')), ('000002', BIO, audit('한정')), ('000003', BATTERY, audit('한정')),
+                  ('000001', BATTERY, burden())])
+    watch(client, db_session, '000001', '000002', '000040')
+    data, llm = chat(client, use, '내 관심 종목 중 감사 위험 회사 알려 줘', {'finding_filter': {'sector': None, 'conditions': ['감사 위험']}})
+    assert '관심 종목 3개에서' in data['answer'] and listed(data['answer']) == ['회사000001', '회사000002']
+    assert '000001' not in llm.calls[0][0]  # 관심 종목은 LLM에 보내지 않음
+    data, _ = chat(client, use, '그중 재무 부담도 있는 회사는?',
+                   {'sectors': [BATTERY, BIO], 'finding_filter': {'sector': None, 'conditions': ['감사 위험', '재무 부담']}})
+    assert '관심 종목 3개에서' in data['answer'] and listed(data['answer']) == ['회사000001']
+
+
+def test_watchlist_limits_events(client, use, market, db_session):  # noqa: F811
+    watch(client, db_session, '000001', '000002', '000040')
+    route = {'topic': 'app_help', 'event_filter': RIGHTS}
+    data, _ = chat(client, use, '내 관심 종목 중 유상증자 공시 낸 회사 있어?', route)
+    assert '총 2건, 2개 회사' in data['answer'] and set(listed(data['answer'])) == {'회사000001', '회사000002'}
+    data, _ = chat(client, use, f'관심종목 중 {BIO} 산업군에서 유상증자 공시 낸 회사는?', route)
+    assert f'관심 종목 3개 중 {BIO}' in data['answer'] and listed(data['answer']) == ['회사000002']
+
+
+def test_empty_watchlist_is_explained(client, use, market):  # noqa: F811
+    data, _ = chat(client, use, '내 관심 종목 중 유상증자 공시 낸 회사는?', {'event_filter': RIGHTS})
+    assert '등록한 관심 종목이 없어요' in data['answer'] and data['sources'] == []
+
+
+def test_watchlist_help_is_unchanged(client, use, market):  # noqa: F811
+    assert '앱 사용법' in chat(client, use, '관심 종목은 어떻게 등록해?', {'topic': 'app_help'})[0]['answer']
+
+
+# ---------- 회사 하나의 유상증자와 부채비율 ----------
+
+@pytest.fixture
+def company(db_session, market):
+    with db_session() as db:
+        db.add(RawCorpCode(corp_code='00000001', corp_name='회사000001', stock_code='000001'))
+        for n, (name, amount) in enumerate((('부채총계', 300), ('자본총계', 200)), start=1):
+            db.add(RawFinancial(corp_code='00000001', bsns_year=2025, reprt_code='11011', fs_div='CFS', sj_div='BS', row_no=n,
+                                account_id='', account_nm=name, thstrm_amount=amount, rcept_no='20260320000001'))
+        db.commit()
+
+
+@pytest.mark.parametrize('question', ['회사000001 유상증자와 부채비율 알려 줘', '회사000001은 유상증자를 한 회사야? 부채비율은 얼마야?'])
+def test_company_question_is_not_asked_for_sector(client, use, company, question):  # noqa: F811
+    data, _ = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    assert '2025년 사업보고서 기준 150.0%' in data['answer'] and '총 1건' in data['answer'] and '산업군' not in data['answer']
+    assert [s['url'][-14:] for s in data['sources']] == ['20261210000001', '20260320000001']
+
+
+def test_company_like_word_still_finds_companies(client, use, market, db_session):  # noqa: F811
+    '''회사 이름과 같은 일반 낱말이 있어도 분류 결과에 회사가 없으면 산업군 질문으로 답함'''
+    with db_session() as db:
+        db.add(StockSector(base_date=BASE, stock_code='001680', stock_name='대상', market='KOSPI', sector_name='필수소비재'))
+        db.commit()
+    data, _ = chat(client, use, '대상 회사 중 유상증자 공시를 냈고 부채비율이 높은 곳은?')
+    assert '산업군 이름을 적거나' in data['answer']
+
+
+def test_battery_words_find_sector():
+    names = [BATTERY, BIO, '자동차 및 부품']
+    assert [pick_sector(names, asked) for asked in ('2차전지', '이차전지 산업', '2차 전지 업종', '우주 산업')] == [BATTERY] * 3 + [None]
+
+
+# ---------- 공시 뒤 주가 ----------
+
+@pytest.mark.parametrize('question,kinds', [
+    ('유상증자 공시 뒤에 주가는 보통 어떻게 됐어?', ['유상증자']), ('전환사채 발행 공시 후 주가 수익률은 어땠어?', ['전환사채']),
+    ('유상증자한 회사들은 그 뒤 주가가 올랐어 내렸어?', ['유상증자']), ('최대주주가 바뀐 뒤 주가는?', ['최대주주변경']),
+    ('무상감자 이후 주가는 어땠어?', ['감자']), ('유상증자하면 주가가 왜 떨어져?', []), ('유상증자 후 권리락 주가 계산 방법', []),
+    ('유상증자 공시 낸 회사는?', []), ('실적 발표 뒤 주가는 어땠어?', []), ('유상증자 뒤 주가가 오른 회사 알려 줘', []),
+])
+def test_asked_kinds(question, kinds):
+    assert returns.asked_kinds(question) == kinds
+
+
+def test_past_returns_replace_old_press(client, use, market, monkeypatch):  # noqa: F811
+    asked = []
+
+    def summary(db, kinds, cutoff):
+        asked.append((kinds, cutoff))
+        return {'유상증자': [SimpleNamespace(days=5, sample_count=1866, stock_median=-0.83, control_median=-0.47)]}
+
+    monkeypatch.setattr(returns, 'summarize_periods', summary)
+    question = '유상증자 공시 뒤에 주가는 보통 어떻게 됐어?'
+    data, _ = chat(client, use, question, {'kind': 'concept'})
+    assert '- 5거래일 뒤: 공시 종목 -0.83%, 같은 기간 비교 종목 -0.47% (1,866건)' in data['answer']
+    assert '앞으로의 주가를 뜻하지 않아요' in data['answer'] and asked == [(['유상증자'], BASE)]
+    # 회사 하나를 묻거나 매매를 묻는 질문은 전체 통계로 답하지 않음
+    for route in ({'stock': '회사000001'}, {'advice': True}):
+        chat(client, use, question, route, FakeRetriever([chunk(1, 'press')]))
+    assert len(asked) == 1

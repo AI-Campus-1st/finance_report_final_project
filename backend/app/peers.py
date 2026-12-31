@@ -148,7 +148,14 @@ def chart_of(dates: list[date], caps: dict[str, list], codes: list[str], days: i
 
 def financial_ratios(db: Session, code: str) -> dict:
     '''최근 사업보고서 재무비율(%). 재무제표가 없으면 모두 None'''
-    empty = {'financial_year': None, 'debt_ratio': None, 'op_margin': None, 'revenue_growth': None}
+    ratios = annual_ratios(db, code)
+    ratios.pop('rcept_no')
+    return ratios
+
+
+def annual_ratios(db: Session, code: str) -> dict:
+    '''financial_ratios와 같은 값에 원문 접수번호 추가'''
+    empty = {'financial_year': None, 'rcept_no': None, 'debt_ratio': None, 'op_margin': None, 'revenue_growth': None}
     corp = select(RawCorpCode.corp_code).where(RawCorpCode.stock_code == code)
     year = db.scalar(select(func.max(RawFinancial.bsns_year))
                      .where(RawFinancial.corp_code.in_(corp), RawFinancial.reprt_code == ANNUAL_REPORT))
@@ -158,9 +165,7 @@ def financial_ratios(db: Session, code: str) -> dict:
                       .where(RawFinancial.corp_code.in_(corp), RawFinancial.reprt_code == ANNUAL_REPORT,
                              RawFinancial.bsns_year == year)
                       .order_by(RawFinancial.sj_div, RawFinancial.row_no)).all()
-    ratios = ratios_from_rows(rows, year)
-    ratios.pop('rcept_no')
-    return ratios
+    return ratios_from_rows(rows, year)
 
 
 def ratios_from_rows(rows, year):
