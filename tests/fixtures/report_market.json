@@ -51,6 +51,36 @@
           "date": "2026-12-29"
         }
       ],
+      "investors": {
+        "foreign_daily": [
+          {
+            "code": "KOSPI_NET_FOREIGN",
+            "name": "KOSPI",
+            "value": -4228.0,
+            "date": "2026-12-29"
+          },
+          {
+            "code": "KOSDAQ_NET_FOREIGN",
+            "name": "KOSDAQ",
+            "value": 1739.0,
+            "date": "2026-12-29"
+          }
+        ],
+        "monthly": [
+          {
+            "month": "2026-10",
+            "individual": 33486.26,
+            "institution": 47296.82,
+            "foreign": -186756.95
+          },
+          {
+            "month": "2026-11",
+            "individual": -32721.99,
+            "institution": 55337.3,
+            "foreign": -116854.41
+          }
+        ]
+      },
       "median_1d": 0.15,
       "return_1m": -1.2,
       "return_3m": 2.1,

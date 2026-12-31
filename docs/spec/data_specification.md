@@ -98,7 +98,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
   - 월별 `obs_date`는 그 달의 마지막 날. 실제 공개일은 그 뒤이고 저장하지 않으므로, 지난 기준일로 조회하면 그때 아직 공개되지 않은 값이 나올 수 있음
   - 월별 원천에는 기타법인과 기타외국인도 있어 저장한 세 값의 합은 0이 아님
   - 금융감독원의 월별 외국인 증권투자 동향은 결제 기준, 한국거래소는 체결 기준이라 값과 방향이 다를 수 있음. 두 값을 섞지 않음
-  - 저장만 하고 조회하는 코드가 없음
+  - 시장 리포트의 `market.investors`에 사용 (7-3). 화면에는 아직 표시하지 않음
 - 공시 원문은 주요사항보고서 전체와, 제목에 위험 관련 단어가 있는 거래소 공시만 수집. 거래소 공시인 최대주주변경은 이 단어 목록에 포함
 - 재무제표는 연결을 먼저 요청하고, 없으면 별도를 저장
 - 재무제표와 감사의견은 한 번 받은 보고서를 다시 요청하지 않음. 정정된 값은 `refresh_corrected_reports` 단계(`pipeline/collect/dart_corrected.py`)가 반영
@@ -138,7 +138,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | DART | 개인 키 하루 20,000회 | 키마다 하루 19,000회에서 중단. 공시 제목과 원문 링크 표시 |
 | 공공데이터포털 시세·지수 | 한국거래소 자료. 공공누리 유형은 안내마다 달라 재확인 필요 | 지수 값, 계산한 수익률, 종목 리포트의 종가와 최근 2년 시세 차트 표시. 원본 시세는 외부에 배포하지 않음 |
-| 한국은행 ECOS | 인증키 필요. 통계별 이용 조건과 출처 표시 방법은 확인 필요 | 국고채 금리 값 표시. 투자자별 순매수는 표시하지 않음 |
+| 한국은행 ECOS | 재가공과 배포 가능. ECOS에서 제공한 정보임을 표시해야 함. 상업적 이용을 제한한 통계는 작성기관의 승인 필요. 인증키는 발급일부터 2년이고 연장 신청 가능 | 국고채 금리 값 표시. 투자자별 순매수(한국거래소 작성)는 화면에 표시하지 않음 |
+| 증권사 API (종목별 투자자 매매) | 키움증권은 시세를 본인 업무에만 쓰고 제3자에게 제공하지 못함. LS증권은 다른 서비스에 다시 쓰면 이용 제한 | 수집하지 않음 |
 | 미래에셋증권 게시판 | 자동 대량 수집 금지 고지 있음 | 하루 1회, 새 글의 제목만 수집. PDF 미수집, 목표주가 미저장 |
 | 한국거래소, KIND | 사전 동의 없는 복제·배포 금지 | 챗봇에 짧은 인용과 원문 링크만 표시 |
 | 금융감독원 | 비영리, 출처 표시. 원문 링크 사용 시 통지 필요 | 챗봇 출처 카드에 기관명과 링크 표시 |
@@ -352,7 +353,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|---|
 | `stock_sectors` | `stock_code`, `stock_name`, `market`, `sector_name` | `base_date` 이하의 가장 늦은 기준일. 없으면 가장 이른 기준일 | 전체 |
 | `raw_prices` | `close`, `volume`, `market_cap`, `listed_shares` | `source = 'krx'`, 최근 220일 | 흐름, 하루 움직임, 시가총액 순위 |
-| `raw_indicators` | `value` | `KS11`, `KQ11`, `KTB3Y`, `KTB10Y` | 시장 흐름, 의견과 흐름 비교 |
+| `raw_indicators` | `value` | `KS11`, `KQ11`, `KTB3Y`, `KTB10Y`, 투자자별 순매수 5종(3-1) | 시장 흐름, 의견과 흐름 비교, 투자자별 순매수 |
 | `events` | `event_type`, `event_date`, `withdrawn_on` | 최근 13개월, 철회 제외 | 사건 건수, 사건 집중, 재무 부담 |
 | `raw_disclosures` | `report_nm`, `rcept_dt` | 새 공시 기간의 주요사항보고서, 크게 움직인 종목의 직전 거래일 ~ `base_date` 공시, 근거로 쓴 접수번호 | 주요 사건, 종목 고유 움직임의 근거, 공시 제목 |
 | `raw_financials` | `fs_div`, `sj_div`, `account_id`, `account_nm`, `thstrm_amount`, `frmtrm_amount` | 사업보고서(`11011`), 최근 사업연도, 연결 우선 | 대표 기업, 재무 부담, 실적 전환 |
@@ -418,6 +419,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | `market.indices` | 목록 | `code`, `name`, `value`, `change`(%), `date`. `base_date`의 값이 있는 지수만 |
 | `market.rates` | 목록 | `code`, `name`, `value`(%), `change`(%p), `date`. 최근 14일 안의 마지막 두 발표일 비교 |
+| `market.investors.foreign_daily` | 목록 | 외국인 하루 순매수. `code`, `name`, `value`(억원), `date`. `base_date`의 값이 있는 시장만 |
+| `market.investors.monthly` | 목록 | KOSPI 월별 순매수(억원). `month`(`YYYY-MM`), `individual`, `institution`, `foreign`. `base_date`까지 끝난 최근 6개월, 오래된 달부터. 세 값이 모두 있는 달만 |
 | `market.median_1d`, `return_1m`, `return_3m`, `return_6m` | 숫자 | 전체 종목의 하루 중앙값, 시가총액 가중 수익률(%) |
 | `sectors` | 목록 24개 | `sector_name`, `median_1d`, `return_*`(%), `excess_*`(%p). `excess_1m`이 큰 순서 |
 | `events` | 목록 | `stock_code`, `stock_name`, `sector_name`, `rcept_no`, `title`, `date`(접수일). 시가총액이 큰 순서 |

@@ -29,6 +29,7 @@ def replace_queries(monkeypatch):
     monkeypatch.setattr(report_market, 'new_opinions', lambda *args: [])
     monkeypatch.setattr(report_market, 'indicators', lambda conn, base_date, codes: {
         c: [(BASE, 102.0), (BASE.replace(day=1), 100.0)] for c in codes})
+    monkeypatch.setattr(report_market, 'investor_flow', lambda *args: sample('market')['body']['market']['investors'])
 
 
 def sample(kind):
@@ -64,10 +65,35 @@ def test_new_events_order_and_format():
     assert events[0].keys() == sample('sector')['body']['new_events'][0].keys()
 
 
+def test_investor_flow_uses_base_date_and_complete_months():
+    rows = [('KOSPI_NET_FOREIGN', BASE, -4228.0)]
+    for month in range(4, 12):
+        rows += [(code, date(2026, month, 28), float(month)) for code in report_market.INVESTORS_MONTHLY]
+    rows.remove(('KOSPI_NET_FOREIGN_M', date(2026, 11, 28), 11.0))  # 한 투자자의 값이 없는 달은 제외
+    conn = SimpleNamespace(execute=lambda sql, params: rows)
+    flow = report_market.investor_flow(conn, '2026-12-02')
+    assert flow['foreign_daily'] == [{'code': 'KOSPI_NET_FOREIGN', 'name': 'KOSPI', 'value': -4228.0, 'date': '2026-12-02'}]
+    assert [m['month'] for m in flow['monthly']] == ['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10']
+    assert flow['monthly'][0] == {'month': '2026-05', 'individual': 5.0, 'institution': 5.0, 'foreign': 5.0}
+    assert report_market.investor_flow(SimpleNamespace(execute=lambda *args: []), '2026-12-02') == {'foreign_daily': [], 'monthly': []}
+    expected = sample('market')['body']['market']['investors']
+    assert flow['foreign_daily'][0].keys() == expected['foreign_daily'][0].keys()
+    assert flow['monthly'][0].keys() == expected['monthly'][0].keys()
+
+
+def test_investor_flow_is_not_used_in_sentences_or_chatbot_facts(monkeypatch):
+    replace_queries(monkeypatch)
+    draft = report_market.build(None, {**RESULT, 'filing_date': BASE, 'report_date': BASE})
+    before = report_common.report_facts(draft), report_common.default_written(draft)
+    assert draft['body']['market'].pop('investors')['foreign_daily']
+    assert (report_common.report_facts(draft), report_common.default_written(draft)) == before
+
+
 def test_market_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
     draft, expected = report_market.build(None, {**RESULT, 'filing_date': BASE, 'report_date': BASE}), sample('market')
     assert draft['body'].keys() == expected['body'].keys()
+    assert draft['body']['market'].keys() == expected['body']['market'].keys()
     for part in ('indices', 'rates'):
         assert draft['body']['market'][part][0].keys() == expected['body']['market'][part][0].keys()
     assert draft['body']['sectors'][0].keys() == expected['body']['sectors'][0].keys()
