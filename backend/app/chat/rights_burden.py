@@ -22,11 +22,6 @@ BURDEN_TOP = 25
 BURDEN_RANK = 0.75
 COMPANY_MONTHS = 12  # 회사 하나를 물었을 때 유상증자 공시를 찾는 기간. 종목 리포트의 공시 질문과 같음
 MIN_PEERS = 3  # 산업군 중앙값을 함께 표시할 최소 회사 수
-# 최근 사업보고서의 부채비율 하나로 답할 수 없는 말: 이유와 뜻, 변화, 다른 재무 항목, 다른 회사와의 비교
-NOT_ONE_RATIO = re.compile(r'때문|이유|왜|원인|영향|의미|뜻|계산|공식|어떻게(?!돼|되|됐)|높으면|낮으면|처럼|변화|변동|증가|감소|추이|추세|대비|개선|악화'
-                           r'|늘었|늘어|줄었|줄어|올랐|내렸|올라|내려|이후|전후|예상|전망|목표'
-                           r'|유상증자|무상증자|전환사채|공시|영업이익|순이익|매출|실적|이익률|유동비율|당좌|이자보상|차입|현금|배당|주가|시가총액|감사|PER|PBR|ROE'
-                           r'|연도별|매년|해마다|역대|과거|예전|(?<!\d)\d{1,2}년|경쟁사|계열사|자회사|모회사|다른|상위|순위|가장|별도', re.IGNORECASE)
 # 산업군 이름에 들어 있지만 그 말만으로는 산업군을 뜻하지 않는 말
 COMMON_WORDS = {'및', '기업', '서비스', '제품', '장비', '부품', '전기', '기초', '복합'}
 WORD_END = r'(?=$|[^가-힣A-Za-z0-9]|에|의|은|는|이|가|과|와|나|도|랑|주|사|쪽|산업|업종|업계|섹터|분야|회사|기업|종목|관련)'
@@ -181,30 +176,27 @@ def peer_line(stock: StockSector, metric: dict) -> str:
     return f'같은 {stock.market} {stock.sector_name} 회사 {metric["sample_count"]}곳의 중앙값은 {center:,.1f}%이고, {compared}.'
 
 
-def answer_company_burden(db: Session, report: Report, code: str, question: str) -> EventAnswer | None:
-    '''회사 하나의 부채비율만 묻거나 유상증자 공시와 함께 묻는 질문을 최근 사업보고서로 답변. 표현할 수 없는 조건이 있으면 None
+def asks_rights_and_debt(question: str) -> bool:
+    '''회사 하나의 유상증자 공시와 부채비율을 함께 묻는 질문인지. 표현할 수 없는 조건이 있으면 False'''
+    compact = ''.join(question.split())
+    return ('유상증자' in compact and '부채비율' in compact and not DATED.search(question)
+            and not re.search('전환사채|무상증자|때문|이유|왜|영향|뜻|이후|전후|변화|증가|감소|추이|산업|업종|평균|비교', compact))
+
+
+def answer_company_burden(db: Session, report: Report, code: str, with_rights: bool = False) -> EventAnswer | None:
+    '''회사 하나의 부채비율. with_rights이면 유상증자 공시도 표시. 자료가 없으면 None
 
     문서 검색은 예전 보도자료의 값을 찾거나 두 자료 중 한쪽만 찾는 경우가 많아 표에서 조회'''
-    compact = ''.join(question.split())
-    both = '유상증자' in compact
-    if both:
-        unsupported = re.search('전환사채|무상증자|때문|이유|왜|영향|뜻|이후|전후|변화|증가|감소|추이|산업|업종|평균|비교', compact) or DATED.search(question)
-    else:
-        unsupported = NOT_ONE_RATIO.search(compact)
-    if '부채비율' not in compact or unsupported:
-        return None
     day, last = sector_day(db, report.base_date), report_filing_date(report)
     stock = db.get(StockSector, (day, code)) if day else None
     if stock is None or last is None:
         return None
-    if not both and set(named_companies(db, report, question)) - {stock.stock_name}:
-        return None  # 회사를 2곳 이상 적은 비교 질문
 
     peers = [s.stock_code for s in ordered_sector(db, day, [stock.sector_name])[(stock.market, stock.sector_name)] if s.stock_code != code]
     found = financial_comparison(db, code, peers, last.strftime('%Y%m%d'))
     debt = found['metrics']['debt_ratio'] if found else None
     ratio = debt['value'] if debt else None
-    if not both and (ratio is None or asks_other_period(question, found['year'])):
+    if ratio is None and not with_rights:
         return None
 
     lines, sources, keys, more = [], [], [], None
@@ -218,7 +210,7 @@ def answer_company_burden(db: Session, report: Report, code: str, question: str)
             lines.append('금융업은 부채비율로 재무 부담을 판단하지 않아요.')
         elif ratio >= 0 and debt['sample_count'] >= MIN_PEERS:
             lines.append(peer_line(stock, debt))
-    if both:
+    if with_rights:
         rights = answer_stock_events(db, code, stock.stock_name, last, EventFilter(None, ('유상증자',), COMPANY_MONTHS))
         lines.append(rights.text)
         sources, keys, more = list(rights.sources), list(rights.keys), rights.more
