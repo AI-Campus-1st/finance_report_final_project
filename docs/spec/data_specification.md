@@ -408,7 +408,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `raw_indicators` | `value` | `KS11`, `KQ11`, `KTB3Y`, `KTB10Y`, 투자자별 순매수 5종(3-1) | 시장 흐름, 의견과 흐름 비교, 투자자별 순매수 |
 | `events` | `event_type`, `event_date`, `withdrawn_on` | 최근 13개월, 철회 제외 | 사건 건수, 사건 집중, 재무 부담 |
 | `raw_disclosures` | `report_nm`, `rcept_dt` | 새 공시 기간의 주요사항보고서, 크게 움직인 종목의 직전 거래일 ~ `base_date` 공시, 근거로 쓴 접수번호 | 주요 사건, 종목 고유 움직임의 근거, 공시 제목 |
-| `raw_disclosures` | `report_nm`, `rcept_dt`, `body` | `filing_date`까지 최근 12개월의 상장폐지, 회생절차, 횡령·배임, 불성실공시 공시. 고르는 방법은 기술 명세서 5-2 | 상장 위험 |
+| `raw_disclosures` | `report_nm`, `rcept_dt`, `body` | `filing_date`까지 최근 36개월의 상장폐지, 회생절차, 횡령·배임, 불성실공시 공시. 회사마다 사용하는 기간과 고르는 방법은 기술 명세서 5-2 | 상장 위험 |
 | `raw_financials` | `fs_div`, `sj_div`, `account_id`, `account_nm`, `thstrm_amount`, `frmtrm_amount` | 사업보고서(`11011`), 최근 사업연도, 연결 우선 | 대표 기업. 쓸 수 있는 분기·반기보고서가 없을 때의 재무 부담, 실적 전환 |
 | `raw_financials` | 위의 열과 `thstrm_add_amount`, `frmtrm_add_amount`, `frmtrm_q_amount` | 최근 분기·반기보고서(`11013`, `11012`, `11014`), 연결 우선. 선택 방법은 기술 명세서 5-2 | 재무 부담, 실적 전환 |
 | `raw_audit_opinions` | `opinion_group`, `emphasis` | 최근 사업연도, `term`이 `당기` 또는 `NULL` | 감사 위험, 확인 불가 회사 수 |
@@ -610,7 +610,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 표 | 저장하는 값 | 보관 |
 |---|---|---|
 | `users` | 닉네임, 비밀번호 해시(Argon2id), 상태 | 탈퇴할 때까지 |
-| `sessions` | 토큰 해시, 최근 대화 20개(질문, 답변, 출처, 시각, 마지막 답변의 목록을 이어 볼 조회 조건과 회사 종목코드) | 마지막 이용 뒤 30일. 로그아웃하면 삭제 |
+| `sessions` | 토큰 해시, 최근 대화 20개(질문, 답변, 출처, 시각, 마지막 답변의 목록을 이어 볼 조회 조건과 회사 종목코드) | 마지막 이용 뒤 30일. 로그아웃하면 삭제. 대화는 챗봇 창에서 따로 삭제 가능 |
 | `login_attempts` | 입력한 닉네임, IP, 실패 시각 | 로그인에 성공하면 그 닉네임의 기록 삭제. 나머지는 15분이 지난 뒤 누군가 가입하거나 로그인할 때 삭제 |
 | `llm_usage` | 회원 번호, 날짜, 질문 수 | 삭제 규칙 없음. 탈퇴해도 남음 |
 | `user_watchlist` | 종목코드, 등록일 | 탈퇴할 때까지 |
