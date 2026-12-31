@@ -1,4 +1,4 @@
-// 주요 메뉴 (COM-01): [홈] [산업군] [관심 종목]
+// 주요 메뉴 (COM-01): [홈] [산업군] [캘린더] [관심 종목]
 // - 데스크톱은 헤더 가운데, 1039px 이하는 헤더 둘째 줄 (같은 HTML, 위치는 styles.css에서만 바뀜)
 // - 메뉴가 화면 폭을 넘으면 현재 메뉴가 보이도록 가로 위치를 맞춤
 // - NavLink가 현재 주소와 비교해 현재 메뉴에 aria-current="page"를 붙임 (CSS로 강조)
@@ -11,6 +11,7 @@ import { IconLock } from '../components/icons.jsx'
 const TABS = [
   { to: '/home', label: '홈', open: true },
   { to: '/sectors', label: '산업군', open: true },
+  { to: '/calendar', label: '캘린더', open: true },
   { to: '/watchlist', label: '관심 종목' },
 ]
 const LOCK_MESSAGE = '로그인하면 열려요'

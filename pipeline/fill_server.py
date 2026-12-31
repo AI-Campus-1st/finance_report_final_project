@@ -49,6 +49,7 @@ GROUPS = [
     ('collect_disclosures', 'load_disclosures', 'refresh_corrected_reports', 'extract_disclosure_body', 'extract_events',
      'label_disclosures'),
     ('calculate_event_returns',),
+    ('update_calendar',),
     ('collect_analyst', 'load_analyst'),
 ]
 FRESHNESS = {

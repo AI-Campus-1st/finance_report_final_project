@@ -16,6 +16,9 @@ from test_sector_rules import BANK, BASE, CHIP, data, statements  # noqa: E402
 SOURCE = data(last={'A1': 3, 'A2': 3, 'A3': 3, 'A4': 3, 'B1': -12}, events=[('e1', 'A1', '유상증자', BASE)],
               financials=statements('A1', 300, 100, (5, -5)) + statements('A2', 50, 100), audits=[('A3', '의견거절', None, 'n1')])
 RESULT = sector_rules.compute(SOURCE)
+CALENDAR = [{'event': {'date': '2026-12-10', 'kind': 'rate_us', 'title': '미국 기준금리 결정', 'stock_code': None, 'rcept_no': None,
+                       'since': '2026-11-26', 'moves': [{'name': 'KOSPI', 'change': 1.2, 'unit': '%'}]},
+             'sectors': {CHIP: {'name': CHIP, 'change': -0.5, 'unit': '%'}}}]
 STOCKS = {s.stock_code: {'stock_name': s.stock_name, 'sector_name': s.sector_name, 'market_cap': 1} for s in SOURCE['sectors'].itertuples()}
 
 
@@ -38,7 +41,7 @@ def sample(kind):
 
 def test_sector_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
-    draft, expected = report_sector.build(None, {**RESULT, 'filing_date': BASE}, CHIP), sample('sector')
+    draft, expected = report_sector.build(None, {**RESULT, 'filing_date': BASE, 'calendar': CALENDAR}, CHIP), sample('sector')
     assert draft['body'].keys() == expected['body'].keys() | {'audit_unknown_companies'}
     assert [row['stock_code'] for row in draft['body']['audit_unknown_companies']] == ['A1', 'A2', 'A4']
     assert draft['body']['trend'].keys() >= expected['body']['trend'].keys()
@@ -47,6 +50,8 @@ def test_sector_draft_matches_sample_format(monkeypatch):
     assert all(c['evidence'] and c['values'].keys() >= {'rule_name', 'criteria', 'count', 'items'}
                for c in [*draft['claims'], *expected['claims'], *sample('market')['claims']])
     assert draft['body']['watch'][0].startswith('자금 조달 공시')
+    assert draft['body']['calendar'][0].keys() == expected['body']['calendar'][0].keys()
+    assert [m['name'] for m in draft['body']['calendar'][0]['moves']] == [CHIP, 'KOSPI']
     report_common.check(draft, report_common.default_written(draft))
 
 
@@ -83,7 +88,7 @@ def test_investor_flow_uses_base_date_and_complete_months():
 
 def test_investor_flow_is_not_used_in_sentences_or_chatbot_facts(monkeypatch):
     replace_queries(monkeypatch)
-    draft = report_market.build(None, {**RESULT, 'filing_date': BASE, 'report_date': BASE})
+    draft = report_market.build(None, {**RESULT, 'filing_date': BASE, 'report_date': BASE, 'calendar': CALENDAR})
     before = report_common.report_facts(draft), report_common.default_written(draft)
     assert draft['body']['market'].pop('investors')['foreign_daily']
     assert (report_common.report_facts(draft), report_common.default_written(draft)) == before
@@ -91,13 +96,14 @@ def test_investor_flow_is_not_used_in_sentences_or_chatbot_facts(monkeypatch):
 
 def test_market_draft_matches_sample_format(monkeypatch):
     replace_queries(monkeypatch)
-    draft, expected = report_market.build(None, {**RESULT, 'filing_date': BASE, 'report_date': BASE}), sample('market')
+    draft, expected = report_market.build(None, {**RESULT, 'filing_date': BASE, 'report_date': BASE, 'calendar': CALENDAR}), sample('market')
     assert draft['body'].keys() == expected['body'].keys()
     assert draft['body']['market'].keys() == expected['body']['market'].keys()
     for part in ('indices', 'rates'):
         assert draft['body']['market'][part][0].keys() == expected['body']['market'][part][0].keys()
     assert draft['body']['sectors'][0].keys() == expected['body']['sectors'][0].keys()
     assert draft['body']['market']['indices'][0]['change'] == 2.0
+    assert [m['name'] for m in draft['body']['calendar'][0]['moves']] == ['KOSPI']
     assert {c['rule'] for c in draft['claims']} == {'sector_move', 'stock_move'}
     assert {i['sector_name'] for c in draft['claims'] for i in c['values']['items']} == {CHIP, BANK}
     report_common.check(draft, report_common.default_written(draft))

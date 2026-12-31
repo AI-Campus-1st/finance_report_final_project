@@ -64,6 +64,7 @@ def batch(monkeypatch):
     monkeypatch.setattr(report.sector_rules, 'load', load)
     monkeypatch.setattr(report.sector_rules, 'compute', lambda _: {'sectors': {}})
     monkeypatch.setattr(report.sector_rules, 'save_findings', lambda conn, result, day: findings.append((day, len(saved))) or 1)
+    monkeypatch.setattr(report.financial_calendar, 'upcoming', lambda *args: [])
     monkeypatch.setattr(report.report_market, 'filing_date', filing)
     monkeypatch.setattr(report.report_market, 'build', draft)
     monkeypatch.setattr(report.report_sector, 'build', draft)
@@ -149,6 +150,13 @@ def test_findings_failure_keeps_reports_and_is_reported(batch, monkeypatch):
 
     monkeypatch.setattr(report.sector_rules, 'save_findings', fail)
     with pytest.raises(RuntimeError, match='판단 저장'):
+        report.run(data_only=True)
+    assert len(batch.saved) == len(TARGETS) and batch.rolled_back == [1]
+
+
+def test_calendar_failure_keeps_reports_and_is_reported(batch, monkeypatch):
+    monkeypatch.setattr(report.financial_calendar, 'upcoming', lambda *args: 1 / 0)
+    with pytest.raises(RuntimeError, match='일정'):
         report.run(data_only=True)
     assert len(batch.saved) == len(TARGETS) and batch.rolled_back == [1]
 
