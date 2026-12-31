@@ -454,8 +454,10 @@
 
 #### WAT-01 관심 종목 관리 (변경)
 
-- 관련 코드: `backend/app/watchlist.py`, `backend/app/stock_quote.py`, `frontend/src/watchlist/WatchlistPage.jsx`, `frontend/src/hooks/useQuote.js`
-- 종목명 일부나 종목코드 앞자리로 검색하고, 후보를 최대 10개 표시
+- 관련 코드: `backend/app/watchlist.py`, `backend/app/stock_quote.py`, `frontend/src/watchlist/WatchlistPage.jsx`, `frontend/src/watchlist/StockSearch.jsx`, `frontend/src/hooks/useQuote.js`
+- 검색창을 누르면 등록할 수 있는 전체 종목과 종목 수를 시가총액이 큰 순으로 표시. 목록을 내리면 이어서 표시
+  - 종목명 일부나 종목코드 앞자리를 입력하면 일치하는 종목만 표시
+  - 종목을 누르면 바로 등록하고 목록을 닫음. 이미 등록한 종목은 "등록됨"으로 표시하고 누를 수 없음
 - 최대 30종목 등록과 삭제. 보유 수량과 금액은 받지 않음
 - 종목마다 산업군, 등록일, 최근 1개월 비교 한 줄(산업군 대장주 대비, 산업군의 시장 대비) 표시
 - 종목마다 현재가와 전 거래일 대비 등락률 표시. 목록 위에 시세 시각, 장 상태, 출처 표시

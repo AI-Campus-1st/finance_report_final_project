@@ -46,7 +46,7 @@ export const api = {
   withdraw: () => request('/api/me', { method: 'DELETE' }),
 
   // 관심 종목 (WAT-01)
-  searchStocks: (q) => request(`/api/stocks/search?${new URLSearchParams({ q })}`),
+  searchStocks: (q, offset = 0) => request(`/api/stocks/search?${new URLSearchParams({ q, offset })}`),
   watchlist: () => request('/api/me/watchlist'),
   addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
   removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),

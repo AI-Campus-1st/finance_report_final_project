@@ -465,8 +465,10 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .bar-label { padding-bottom: var(--space-xs); font-size: 0.8125rem; white-space: nowrap; }
 
 /* 관심 종목 */
-.stock-search { display: grid; gap: var(--space-xs); max-width: 560px; }
-.stock-results { margin: 0; padding: 0; border-radius: var(--radius-md); box-shadow: var(--shadow-card); list-style: none; overflow: hidden; }
+.stock-search { position: relative; display: grid; gap: var(--space-xs); max-width: 560px; }
+.stock-results { position: absolute; z-index: 10; top: calc(100% + 8px); left: 0; right: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--canvas); box-shadow: var(--shadow-float); overflow: hidden; }
+.stock-results > p { padding: 10px 16px; }
+.stock-results ul { max-height: min(360px, 45dvh); margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; overflow-y: auto; overscroll-behavior: contain; }
 .stock-results li + li { border-top: 1px solid var(--line); }
 .stock-result { justify-content: flex-start; gap: var(--space-sm); width: 100%; padding: 10px 16px; border: none; border-radius: 0; font-weight: 400; text-align: left; }
 .stock-result .tag { margin-left: auto; }
