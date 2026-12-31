@@ -799,7 +799,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_sector_rules.py` | 규칙 7종, `filing_date`까지의 사건 집계, `audit_unknown`, 백엔드와 같은 상수 |
 | `tests/test_report_build.py` | `body`와 `values`의 항목이 예시 자료와 같은 형식, 새 사건의 순서 |
 | `tests/test_report_common.py` | 문장 검사, 기본 문장, 문장에 맞는 근거 선택, `facts`, `values`의 `rule_name`과 `criteria`. 기준 문장을 LLM에 보내지 않음 |
-| `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률 제외. 2회 실패하면 빈 목록 |
+| `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률, 조사 과정 설명 제외. 2회 실패하면 빈 목록 |
 | `tests/test_report_run.py` | 날짜 인자, 건너뛰기, 사건 추출 확인, 판단 저장 순서, 일부 실패 시 계속 진행 |
 | `tests/test_rule_findings.py` | 판단의 모든 대상과 근거 저장, 같은 기준일 교체, 저장 실패 시 이전 판단 유지. `RULE_FINDINGS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_ontology.py` | 온톨로지의 표, 키, 관계, 사건 종류가 DB 구조와 일치. 모든 규칙의 `criteria`가 `thresholds`의 항목을 빠짐없이 사용 |
