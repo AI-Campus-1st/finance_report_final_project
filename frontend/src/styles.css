@@ -413,6 +413,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .claim-main.has-chart { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .claim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); margin-bottom: 4px; }
 .claim-figure { min-width: 0; margin: 0; }
+.claim-figure > p { margin: var(--space-xs) 0 0; }
 @media (max-width: 1039px) { .claim-main.has-chart { grid-template-columns: minmax(0, 1fr); } }
 
 /* 분석 문장의 막대: 0에서 시작하고 비교하는 값은 세로선. 639px 이하는 막대를 이름과 값 아래에 배치 */

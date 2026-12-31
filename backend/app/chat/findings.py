@@ -73,9 +73,9 @@ def details(rule: str, values: dict) -> list[str]:
 
 
 def receipts(finding: RuleFinding) -> list[tuple[str, str]]:
-    '''(접수번호, 제목이 없을 때 쓸 이름). 재무 부담은 사업보고서와 가장 늦은 자금 조달 공시'''
+    '''(접수번호, 제목이 없을 때 쓸 이름). 재무 부담은 정기보고서와 가장 늦은 자금 조달 공시'''
     filed = [e for e in finding.evidence if e.get('type') == 'disclosure' and e.get('rcept_no')]
-    found = [(e['rcept_no'], '사업보고서') for e in filed if not e.get('event_type')][:1]
+    found = [(e['rcept_no'], finding.values.get('report_name') or '사업보고서') for e in filed if not e.get('event_type')][:1]
     funding = max((e for e in filed if e.get('event_type')), key=lambda e: e['rcept_no'], default=None)
     return found + ([(funding['rcept_no'], f'{funding["event_type"]} 공시')] if funding else [])
 
@@ -108,8 +108,9 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter) -> Even
         part = '' if RULE_NAMES[rule] in names else f' 중 {" 또는 ".join(names)}'
         criteria = next((row.criteria for row in snapshot if row.rule == rule), None)
         lines.append(f'조건: {RULE_NAMES[rule]}{part}' + (f' ({criteria})' if criteria else ''))
-    year = next((row.values.get('fiscal_year') for row in snapshot), None)
-    lines.append(f'기준: {f"{year}년 사업보고서, " if year else ""}시세 {report.base_date}, 공시 {filing}')
+    used = dict.fromkeys(row.values.get('report_name') or f'{row.values["fiscal_year"]}년 사업보고서'
+                         for row in snapshot if row.values.get('fiscal_year'))  # 규칙마다 사용한 보고서가 다를 수 있음
+    lines.append(f'기준: {"".join(f"{name}, " for name in used)}시세 {report.base_date}, 공시 {filing}')
     if 'audit_risk' in asked:
         lines.append('감사의견을 확인할 수 없는 회사는 세지 않았어요.')
     if not matched:
@@ -121,6 +122,12 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter) -> Even
         if len(counts) > 1:
             overlap = ' (한 회사가 여러 항목에 해당할 수 있어요)' if sum(counts.values()) > len(matched) else ''
             lines.append('구분: ' + ', '.join(f'{label} {n}곳' for label, n in counts.most_common()) + overlap)
+
+    changed = [rows['earnings_turn'].stock_name for rows in matched
+               if 'earnings_turn' in rows and rows['earnings_turn'].values.get('reclassified')]
+    if changed:
+        lines.append(f'손익 재분류 영향이 있는 {len(changed)}곳: {", ".join(changed)}. 비용이나 사업을 다시 분류하면서 '
+                     '흑자와 적자가 달라졌을 수 있어 공시 원문을 함께 확인해 주세요.')
 
     limit = DETAIL_LIMIT_BURDEN if 'financial_burden' in asked else DETAIL_LIMIT
     cited: dict[str, tuple[str, str]] = {}  # 접수번호: (회사 이름, 제목이 없을 때 쓸 이름)

@@ -84,7 +84,7 @@ STEPS = {
         ('load_investor_flow', partial(load_raw.run, ['investor_flow'])),
         ('collect_disclosures', partial(dart_disclosures_collect.run, wait_on_limit=False)),
         ('load_disclosures', partial(load_raw.run, ['disclosures'])),
-        ('refresh_corrected_reports', dart_corrected.run),  # 공시 목록 적재 뒤. 정정된 사업보고서만 다시 수집·적재
+        ('refresh_corrected_reports', dart_corrected.run),  # 공시 목록 적재 뒤. 정정된 정기보고서만 다시 수집·적재
         ('extract_disclosure_body', disclosure_body.run),
         ('extract_events', disclosure_events.run),  # 공시 본문 추출 뒤. 사건 5종을 events에 저장
         ('calculate_event_returns', event_returns.run),

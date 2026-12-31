@@ -210,6 +210,8 @@ def test_risk_sentence():
                          values={'fiscal_year': 2025, 'capital_impaired': False, 'debt_ratio': 312.4, 'rank_threshold': 0.75,
                                  'funding_months': 6})
     assert risk_text(burden) == '2025년 부채비율 312.40%로 산업군 상위 25%이고, 최근 6개월에 최대주주 변경 공시가 있어요'
+    burden.values = {**burden.values, 'fiscal_year': 2026, 'balance_date': '2026년 9월 말'}
+    assert risk_text(burden).startswith('2026년 9월 말 부채비율 312.40%로')
     audit = RuleFinding(rule='audit_risk', evidence=[], values={'fiscal_year': 2025, 'opinions': ['의견거절'], 'going_concern': True})
     assert risk_text(audit) == '2025년 감사의견이 의견거절이고 감사보고서에 계속기업 불확실성이 적혀 있어요'
     audit.values = {'fiscal_year': 2025, 'opinions': ['한정'], 'going_concern': False}

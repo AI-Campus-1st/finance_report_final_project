@@ -103,7 +103,8 @@ def rights_burden_snapshot(db: Session, report: Report) -> dict | None:
             incomplete += 1
             continue
         matches.append({'stock_code': row.stock_code, 'stock_name': row.stock_name,
-                        'fiscal_year': row.values['fiscal_year'], 'debt_ratio': row.values['debt_ratio'],
+                        'fiscal_year': row.values['fiscal_year'], 'balance_date': row.values.get('balance_date'),
+                        'debt_ratio': row.values['debt_ratio'],
                         'capital_impaired': row.values['capital_impaired'], 'debt_inputs': row.values['debt_inputs'],
                         'evidence': evidence})
 
@@ -146,7 +147,7 @@ def answer_rights_burden(db: Session, report: Report | None, question: str) -> E
             or is_advice_text(question)):
         return None
     if re.search(r'유상증자(?:공시)?(?:이후|후|이전|전)|부채비율(?:의)?(?:변화|증가|감소|추이)', compact):
-        return EventAnswer('이 조회는 유상증자 공시 여부와 기준 사업연도의 부채비율 조건을 함께 확인해요. 유상증자 전후의 부채비율 변화는 확인할 수 없어요.', [], [])
+        return EventAnswer('이 조회는 유상증자 공시 여부와 최근 정기보고서의 부채비율 조건을 함께 확인해요. 유상증자 전후의 부채비율 변화는 확인할 수 없어요.', [], [])
     if report is None or report.kind == 'stock':
         return EventAnswer('이 질문은 산업군 리포트에서 확인할 수 있어요. 산업군을 선택해 주세요.', [], [])
 
@@ -204,7 +205,7 @@ def answer_rights_burden(db: Session, report: Report | None, question: str) -> E
     sources, keys = [], []
     for item in matches[:DETAIL_LIMIT_BURDEN]:
         [debt] = details('financial_burden', item)
-        lines.append(f'- {item["stock_name"]} · {item["fiscal_year"]}년 {debt}')
+        lines.append(f'- {item["stock_name"]} · {item["balance_date"] or f'{item["fiscal_year"]}년'} {debt}')
         for evidence in item['evidence']:
             receipt = evidence['rcept_no']
             if receipt in keys:
