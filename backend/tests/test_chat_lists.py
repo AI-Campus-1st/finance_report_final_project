@@ -11,7 +11,7 @@ from app.chat import returns, rights_burden, service
 from app.chat.company_financials import Company, FinancialFilter, find_listed, parse_financial_filter, with_open_stock
 from app.chat.company_profit import amount_text
 from app.chat.page_links import parse_open_pages
-from app.chat.events import EventFilter, parse_event_filter, pick_sector
+from app.chat.events import EventFilter, named_sectors, parse_event_filter, pick_sector
 from app.models import RawCorpCode, RawFinancial, Report, ServerSession, StockSector, UserWatchlist
 from tests.conftest import user_id_of
 from tests.test_chat import FakeRetriever, ask, chunk, use  # noqa: F401
@@ -671,7 +671,7 @@ def test_past_returns_replace_old_press(client, use, market, monkeypatch):  # no
 # ---------- 종목·산업군 화면 링크 ----------
 
 def open_pages(stocks=(), sectors=()):
-    return {'open_pages': {'stocks': [{'name': name, 'official': None, 'code': None} for name in stocks], 'sectors': list(sectors)}}
+    return {'open_pages': {'stocks': [{'name': name, 'official': None, 'code': None} for name in stocks], 'sectors': [s if isinstance(s, dict) else {'name': s, 'companies': []} for s in sectors]}}
 
 
 def test_page_links_are_saved_with_the_turn(client, use, market):  # noqa: F811
@@ -682,6 +682,36 @@ def test_page_links_are_saved_with_the_turn(client, use, market):  # noqa: F811
     assert client.get('/api/chat/history').json()[-1]['links'] == data['links']
 
 
+@pytest.fixture
+def industries(db_session, market):
+    '''회사 5곳의 산업군: 배터리 2곳, 제약 2곳, 나머지 1곳'''
+    with db_session() as db:
+        for code, name, sector in (('900001', '갑조선', BATTERY), ('900002', '을조선', BATTERY), ('900003', '갑약품', BIO), ('900004', '을약품', BIO), ('900005', '병상사', GOODS)):
+            db.add(StockSector(base_date=BASE, stock_code=code, stock_name=name, market='KOSPI', sector_name=sector))
+        db.commit()
+
+
+@pytest.mark.parametrize('companies,expected', [
+    (['갑조선', '을조선', '병상사'], [BATTERY]), (['갑조선', '을조선', '갑약품', '을약품'], [BATTERY, BIO]),  # 반씩 나뉘면 둘 다
+    (['갑조선', '을조선', '갑조선', '없는회사'], [BATTERY]),
+    (['갑조선'], []), (['갑조선', '갑약품', '병상사'], []), (['없는회사', '다른회사'], []), ([], [])])
+def test_industry_is_linked_through_its_companies(client, use, industries, companies, expected):  # noqa: F811
+    data, _ = chat(client, use, '선박 업종 띄워 줘', open_pages(sectors=[{'name': '선박', 'companies': companies}]), FakeRetriever([], corp={}))
+    assert [link['label'] for link in data['links']] == [f'{name} 산업군' for name in expected]
+    assert (f'선박: 대표 상장사가 {", ".join(expected)} 산업군에 속해 있어요.' if expected else '선박 화면은 찾지 못했어요') in data['answer']
+
+
+def test_sector_name_is_used_before_companies(client, use, industries):  # noqa: F811
+    data, _ = chat(client, use, '배터리 산업 띄워 줘', open_pages(sectors=[{'name': '배터리 산업', 'companies': ['갑약품', '을약품']}]))
+    assert [link['label'] for link in data['links']] == [f'{BATTERY} 산업군'] and '대표 상장사' not in data['answer']
+
+
+def test_name_in_several_sectors():
+    names = ['IT 서비스', 'IT 하드웨어', '통신 서비스']
+    assert named_sectors(names, 'IT 산업') == ['IT 서비스', 'IT 하드웨어'] and pick_sector(names, 'IT 산업') is None
+    assert named_sectors(names, '산업') == [] and named_sectors(names, '통신') == ['통신 서비스']
+
+
 def test_unknown_page_is_reported(client, use, market):  # noqa: F811
     data, _ = chat(client, use, '테슬라랑 회사000001 띄워 줘', open_pages(['테슬라', '회사000001']), FakeRetriever([], corp={}))
     assert '테슬라 화면은 찾지 못했어요' in data['answer'] and [link['label'] for link in data['links']] == ['회사000001 종목 리포트']
@@ -689,7 +719,7 @@ def test_unknown_page_is_reported(client, use, market):  # noqa: F811
     assert data['links'] == [] and data['answer'].startswith('테슬라 화면은 찾지 못했어요')
 
 
-@pytest.mark.parametrize('raw', [None, [], {}, {'stocks': None, 'sectors': [' ', 3]}, {'stocks': ['회사000001']}])
+@pytest.mark.parametrize('raw', [None, [], {}, {'stocks': None, 'sectors': [' ', 3, {'name': ' '}, {'companies': ['회사000001']}]}, {'stocks': ['회사000001']}])
 def test_invalid_open_pages_is_ignored(raw):
     assert parse_open_pages(raw) is None
 
