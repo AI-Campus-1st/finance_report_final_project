@@ -1,6 +1,6 @@
 // 리포트 상세 (/reports/:id, RPT-01·RPT-02·RPT-03). GET /api/reports/{id}
 // - 공통: 날짜, 제목, 요약, 분석 문장과 근거. 문장 작성에 실패해 기본 문장으로 저장된 리포트(data_only)도 같은 화면
-// - 본문: 시장은 MarketSections, 산업군은 SectorSections. 예정된 일정(UpcomingEvents)은 모든 종류에 표시
+// - 본문: 시장은 MarketSections, 산업군은 SectorSections. 예정된 일정(UpcomingEvents)은 모든 종류에 표시. 직전 리포트와 달라진 회사(Changes)는 시장과 산업군에 표시
 // - 비로그인으로 산업군 리포트를 열면(401) 로그인 안내, 없는 리포트(404)는 홈으로 가는 안내
 // - [챗봇에게 질문하기]는 이 리포트로 챗봇 창 열기
 import { useCallback, useEffect, useState } from 'react'
@@ -9,6 +9,7 @@ import { api } from '../api.js'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import AskButton from './AskButton.jsx'
+import Changes from './Changes.jsx'
 import ClaimList from './ClaimList.jsx'
 import EvidenceList from './EvidenceList.jsx'
 import MarketSections from './MarketSections.jsx'
@@ -103,6 +104,7 @@ export default function ReportPage() {
         <StockProfile profile={report.body.profile} />
         <SimilarCases key={report.report_id} reportId={report.report_id} />
       </>}
+      <Changes changes={report.body.changes} isMarket={isMarket} />
       <UpcomingEvents events={report.body.calendar} />
       <ClaimList claims={report.claims} isMarket={isMarket} />
       <WatchPoints items={report.body.watch} />

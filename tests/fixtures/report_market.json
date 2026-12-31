@@ -186,6 +186,30 @@
       }
     ],
     "analyst_headline": "반도체 업종에 비중확대 의견이 나왔어요",
+    "changes": {
+      "since": "2026-12-28",
+      "rule_changed": false,
+      "skipped": [
+        "재무 부담",
+        "실적 전환"
+      ],
+      "dropped": 2,
+      "items": [
+        {
+          "rule": "listing_risk",
+          "rule_name": "상장 위험",
+          "stock_code": "900001",
+          "stock_name": "표본전자",
+          "sector_name": "반도체 및 디스플레이",
+          "change": "stage",
+          "before": "상장폐지 이의신청",
+          "after": "상장폐지 결정",
+          "date": "2026-12-29",
+          "rcept_no": "20261229000101",
+          "title": "기타시장안내 (상장폐지 결정 안내)"
+        }
+      ]
+    },
     "calendar": [
       {
         "date": "2027-01-01",
