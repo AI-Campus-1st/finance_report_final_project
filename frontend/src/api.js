@@ -25,6 +25,7 @@ async function request(path, options = {}) {
 
 export const api = {
   dataStatus: () => request('/api/data-status'),
+  marketIndices: () => request('/api/market/indices'),
 
   // 관심 종목의 애널리스트 의견 (WAT-02)
   analystStock: (code) => request(`/api/analyst/stocks/${encodeURIComponent(code)}`),

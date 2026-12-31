@@ -1,5 +1,5 @@
 // 공통 레이아웃 (COM-01, docs/spec/functions.md 4-6)
-// - 헤더(서비스명, 주요 메뉴, 계정 설정 톱니바퀴 버튼), 로그인 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
+// - 헤더(서비스명, 주요 메뉴, 코스피·코스닥, 계정 설정 톱니바퀴 버튼), 로그인 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
 // - 데스크톱 기준 배치. 1039px 이하에서는 주요 메뉴가 헤더 둘째 줄로 내려감 (styles.css 6-3)
 // - 본문 폭: 계정은 좁게(is-narrow)
 // - 오프라인이면 헤더와 메뉴는 유지하고 본문에 오프라인 안내(Offline)
@@ -14,6 +14,7 @@ import { Offline } from '../components/StatusView.jsx'
 import useDataStatus from '../hooks/useDataStatus.js'
 import useOnline from '../hooks/useOnline.js'
 import ChatbotButton from './ChatbotButton.jsx'
+import IndexTicker from './IndexTicker.jsx'
 import SectorPickModal from '../news/SectorPickModal.jsx'
 import TabBar from './TabBar.jsx'
 
@@ -37,6 +38,7 @@ export default function AppLayout() {
         </Link>
         <TabBar />
         <div className="header-right">
+          <IndexTicker />
           <Link to="/account" className="button icon-button" aria-label="계정 설정">
             <IconSettings />
           </Link>

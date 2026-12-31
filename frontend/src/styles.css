@@ -342,6 +342,26 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .toggle { display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; margin-top: var(--space-sm); font-weight: 550; }
 .icon-chevron { flex: none; color: var(--gray); }
 
+/* 헤더의 코스피·코스닥 */
+.index-ticker { display: flex; gap: var(--space-md); margin: 0 var(--space-xs) 0 0; padding: 0; list-style: none; white-space: nowrap; font-size: 0.8125rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.index-ticker > li { display: flex; align-items: center; gap: var(--space-xs); }
+.index-text { display: grid; }
+.index-name { font-weight: 650; }
+.index-name .muted { font-size: 0.75rem; font-weight: 400; }
+.index-ticker .change { font-weight: 650; }
+.index-graph { flex: none; width: 64px; height: 28px; }
+.index-graph line { stroke: var(--gray); stroke-width: 1.8; stroke-linecap: round; }
+.index-graph .is-up { stroke: var(--up); }
+.index-graph .is-down { stroke: var(--down); }
+@media (max-width: 639px) {
+  .index-ticker { display: grid; gap: 0; margin-right: 0; font-size: 0.75rem; }
+  .index-text { display: flex; gap: 4px; }
+  .index-ticker > li { justify-content: space-between; gap: 6px; }
+  .index-detail { display: none; }
+  .index-graph { width: 41px; height: 18px; }
+}
+@media (max-width: 359px) { .index-graph { display: none; } } /* 서비스명과 겹치지 않게 변화율만 표시 */
+
 /* 로그인 안내 바, 푸터 */
 .login-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 0 var(--space-md); flex-wrap: wrap;
