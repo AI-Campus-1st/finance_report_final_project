@@ -20,7 +20,7 @@
 | 11 | 철회한 공시가 진행 중으로 집계됨 | 표본에서 찾은 누락 3건 수정 | [9](https://github.com/AI-Campus-1st/finance_report_final_project/pull/9) |
 | 12 | DB가 끊기면 130초 동안 응답이 없음 | 약 5초 안에 안내 문구 표시 | [86](https://github.com/AI-Campus-1st/finance_report_final_project/pull/86) |
 | 13 | 분석 문장과 근거 공시가 서로 다름 | 근거 5개 중 1개만 맞음 → 5개 모두 맞음 | [93](https://github.com/AI-Campus-1st/finance_report_final_project/pull/93) |
-| 14 | 배포해도 새로고침해야 화면이 바뀜 | 화면을 옮길 때 자동으로 새 버전 표시 | @@PR@@ |
+| 14 | 배포해도 새로고침해야 화면이 바뀜 | 화면을 옮길 때 자동으로 새 버전 표시 | [171](https://github.com/AI-Campus-1st/finance_report_final_project/pull/171) |
 
 ## 챗봇
 
