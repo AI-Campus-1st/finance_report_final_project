@@ -163,18 +163,23 @@ def financial_ratios(db: Session, code: str) -> dict:
     return ratios
 
 
+def main_statements(rows):
+    '''연결재무제표의 행. 없으면 별도재무제표의 행'''
+    fs_div = 'CFS' if any(r.fs_div == 'CFS' for r in rows) else 'OFS'
+    return [r for r in rows if r.fs_div == fs_div]
+
+
+def find_account(rows, account):
+    ids, names, statements = account
+    return next((r for r in rows if (r.account_id in ids or r.account_nm in names) and r.sj_div in statements
+                 and r.thstrm_amount is not None), None)
+
+
 def ratios_from_rows(rows, year):
     '''같은 사업연도 계정에서 기존 재무비율과 원문 번호 계산'''
-    fs_div = 'CFS' if any(r.fs_div == 'CFS' for r in rows) else 'OFS'
-    rows = [r for r in rows if r.fs_div == fs_div]
-
-    def find(account):
-        ids, names, statements = account
-        return next((r for r in rows if (r.account_id in ids or r.account_nm in names) and r.sj_div in statements
-                     and r.thstrm_amount is not None), None)
-
-    liabilities, equity = find(LIABILITIES), find(EQUITY)
-    revenue, operating = find(REVENUE), find(OPERATING_INCOME)
+    rows = main_statements(rows)
+    liabilities, equity = find_account(rows, LIABILITIES), find_account(rows, EQUITY)
+    revenue, operating = find_account(rows, REVENUE), find_account(rows, OPERATING_INCOME)
 
     def ratio(a: Decimal | None, b: Decimal | None) -> float | None:
         return None if a is None or not b else round1(float(a / b) * 100)

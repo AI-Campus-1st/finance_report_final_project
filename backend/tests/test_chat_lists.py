@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.chat import returns, rights_burden, service
+from app.chat.company_profit import amount_text
 from app.chat.events import EventFilter, parse_event_filter, pick_sector
 from app.models import RawCorpCode, RawFinancial, Report, ServerSession, StockSector, UserWatchlist
 from tests.conftest import user_id_of
@@ -366,6 +367,94 @@ def test_capital_impaired_company_is_not_compared(client, use, compared, db_sess
         db.commit()
     data, _ = chat(client, use, '회사000001 부채비율은?', {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
     assert '자본잠식' in data['answer'] and '중앙값' not in data['answer'] and '%' not in data['answer']
+
+
+# ---------- 회사 하나의 영업이익 ----------
+
+@pytest.fixture
+def profit(db_session, company, monkeypatch):
+    '''회사000001의 2025년 연결 영업이익. 전년 206억 원 흑자'''
+    monkeypatch.setattr(rights_burden, 'today_kst', lambda: date(2026, 12, 31))
+
+    def save_profit(now, before=20_600_000_000, year=2025, **values):
+        with db_session() as db:
+            db.add(RawFinancial(**{'corp_code': '00000001', 'bsns_year': year, 'reprt_code': '11011', 'fs_div': 'CFS', 'sj_div': 'IS', 'row_no': 9,
+                                   'account_id': 'dart_OperatingIncomeLoss', 'account_nm': '영업이익(손실)', 'thstrm_amount': now,
+                                   'frmtrm_amount': before, 'currency': 'KRW', 'rcept_no': f'{year + 1}0320000001', **values}))
+            db.commit()
+    return save_profit
+
+
+@pytest.mark.parametrize('question', [
+    '회사000001 영업이익은?', '회사000001 영업 이익 알려 줘', '그 회사 영업이익은?', '회사000001 작년 영업이익은?', '회사000001 2025년 영업이익은?',
+    '회사000001 영업이익 흑자야?', '회사000001 영업이익이 전년보다 늘었어?', '회사000001 최근 영업이익은?'])
+def test_company_profit_uses_annual_report(client, use, profit, question):  # noqa: F811
+    profit(-404_531_815_195, year=2023)
+    profit(52_789_167_779)
+    profit(1_000_000_000, fs_div='OFS')
+    data, llm = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([chunk(1, 'press')], corp='00000001'))
+    assert data['answer'].split('\n') == ['회사000001의 영업이익은 2025년 사업보고서(연결) 기준 527억 8,917만 원 흑자예요.',
+                                          '전년(2024년)에는 206억 원 흑자였고, 156.3% 늘었어요.']
+    assert [s['url'][-14:] for s in data['sources']] == ['20260320000001'] and len(llm.calls) == 1
+
+
+@pytest.mark.parametrize('question', [
+    '회사000001 영업이익이 왜 늘었어?', '회사000001 2023년 영업이익은?', '회사000001 재작년 영업이익은?', '회사000001 3분기 영업이익은?',
+    '회사000001 최근 3년 영업이익은?', '회사000001 영업이익률은?', '회사000001 매출과 영업이익은?', '회사000001 영업이익 전망은?',
+    '회사000001과 회사000003 영업이익 비교해 줘', '회사000001 반도체 부문 영업이익은?', '회사000001 영업이익이 업종 평균보다 높아?'])
+def test_other_profit_questions_use_existing_flow(client, use, profit, question):  # noqa: F811
+    profit(52_789_167_779)
+    data, _ = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    assert '사업보고서(' not in data['answer']
+
+
+@pytest.mark.parametrize('now,before,expected', [
+    (-300_000_000, 500_000_000, ['3억 원 적자예요', '5억 원 흑자였고, 적자로 바뀌었어요']),
+    (300_000_000, -500_000_000, ['3억 원 흑자예요', '5억 원 적자였고, 흑자로 바뀌었어요']),
+    (-300_000_000, -500_000_000, ['3억 원 적자예요', '5억 원 적자였고, 적자가 줄었어요']),
+    (300_000_000, None, ['3억 원 흑자예요']),
+])
+def test_profit_change_sentence(client, use, profit, now, before, expected):  # noqa: F811
+    profit(now, before)
+    data, _ = chat(client, use, '회사000001 영업이익은?', {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    lines = data['answer'].split('\n')
+    assert len(lines) == len(expected) and all(text in line for text, line in zip(expected, lines))
+
+
+def test_profit_uses_only_reports_filed_by_report_date(client, use, profit):  # noqa: F811
+    '''리포트의 공시 기준일 뒤에 접수된 사업보고서는 쓰지 않음'''
+    profit(52_789_167_779)
+    profit(99_000_000_000, year=2026)
+    data, _ = chat(client, use, '회사000001 영업이익은?', {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    assert '2025년 사업보고서' in data['answer']
+
+
+@pytest.mark.parametrize('question,companies', [
+    ('두산에너빌리티 영업이익은?', {'두산에너빌리티'}), ('KT&G 부채비율은?', {'KT&G'}), ('두산과 두산에너빌리티 영업이익 비교', {'두산', '두산에너빌리티'}),
+    ('두산 영업이익은?', {'두산'}), ('KT영업이익은?', {'KT'}), ('KT와 KT&G 중 어디가 높아?', {'KT', 'KT&G'})])
+def test_name_inside_longer_name_is_not_another_company(db_session, market, question, companies):
+    with db_session() as db:
+        for n, name in enumerate(('두산', '두산에너빌리티', 'KT', 'KT&G')):
+            db.add(StockSector(base_date=BASE, stock_code=f'90000{n}', stock_name=name, market='KOSPI', sector_name=GOODS))
+        db.commit()
+        assert set(rights_burden.named_companies(db, db.get(Report, market), question)) == companies
+
+
+def test_company_name_with_excluded_word(client, use, profit, db_session):  # noqa: F811
+    profit(52_789_167_779)
+    with db_session() as db:
+        db.get(StockSector, (BASE, '000001')).stock_name = '미래산업'
+        db.commit()
+    data, _ = chat(client, use, '미래산업 영업이익은?', {'stock': '미래산업'}, FakeRetriever([], corp='00000001'))
+    assert '미래산업의 영업이익은 2025년' in data['answer']
+
+
+@pytest.mark.parametrize('amount,currency,text', [
+    (43_601_051_000_000, 'KRW', '43조 6,011억 원'), (999_999_999_999, 'KRW', '1조 원'), (4_492_321, None, '449만 원'),
+    (482_437_000, 'USD', '4억 8,244만 달러'), (-9_245_487, 'KRW', '925만 원'), (5_000, 'KRW', '5,000원'), (2_000_000, 'JPY', '200만 JPY'),
+])
+def test_amount_text(amount, currency, text):
+    assert amount_text(amount, currency) == text
 
 
 def test_company_like_word_still_finds_companies(client, use, market, db_session):  # noqa: F811

@@ -38,6 +38,7 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
+from app.chat.company_profit import answer_company_profit
 from app.chat.events import (DATED, LISTED, LISTED_WATCHED, OWN_PERIOD, WATCHED, EventAnswer, answer_events, answer_stock_events,
                              asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
 from app.chat.findings import answer_findings, parse_finding_filter
@@ -253,9 +254,9 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
             result = answer_event_returns(db, report, question)
         else:
             code = None
-            if '부채비율' in ''.join(question.split()):
+            if re.search('부채비율|영업이익', ''.join(question.split())):
                 code = stock_report.stock_code if about_report_stock else _stock_code(db, retriever, route)
-            result = answer_company_burden(db, report, code, question) if code else None
+            result = (answer_company_burden(db, report, code, question) or answer_company_profit(db, report, code, question)) if code else None
         if result is not None:
             return list_result(result, report)
 
