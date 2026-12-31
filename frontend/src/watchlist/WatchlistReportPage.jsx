@@ -246,7 +246,9 @@ function Report({ report, changed }) {
       <Risks risks={body.risks} />
       {body.unchanged.length > 0 && (
         <Section title="변화 없는 종목">
-          <p>{body.unchanged.join(', ')}</p>
+          <ul className="stock-boxes">
+            {body.unchanged.map((name) => <li key={name} className="list-title">{name}</li>)}
+          </ul>
           <p className="small muted">새 공시와 관련 소식이 없고 하루 등락률이 ±5% 안이에요</p>
         </Section>
       )}
