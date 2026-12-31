@@ -577,6 +577,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 날짜, 시장 일정, 회사 일정 순서. `kind`는 데이터 명세서 12장. 회사 일정만 `stock_code`와 `rcept_no`가 있음
 - `month`의 형식이 다르거나 없으면 422
+- 응답은 로그인과 관계없이 같음. 관심 종목은 화면이 `GET /api/me/watchlist`의 `code`와 `stock_code`를 비교해 강조
 
 ### 7-7. 현재가와 핵심 지표
 
@@ -826,7 +827,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
 | `reports/AskButton.jsx` | [챗봇에게 질문하기] |
 | `reports/common.jsx` | 날짜와 값 표시, 등락 색(`Change`), 원문 링크, 요약, 흐름 표 |
-| `calendar/CalendarPage.jsx` | 월별 달력과 고른 날의 일정. 회사 일정은 DART 원문으로 연결 |
+| `calendar/CalendarPage.jsx` | 월별 달력과 고른 날의 일정. 회사 일정은 DART 원문으로 연결. 관심 종목은 일정과 따로 조회하므로 늦거나 실패해도 달력을 표시 |
 | `sectors/SectorsPage.jsx` | 24개 산업군 목록, 전체와 즐겨찾기 전환, 기간 버튼, 정렬, "리포트 있음" 표시 |
 | `sectors/SectorFolder.jsx` | 즐겨찾기의 조회와 추가·삭제 버튼. 목록과 산업군 1개 화면에서 사용 |
 | `sectors/SectorPage.jsx` | 흐름, 최신 리포트([자세히 보기], [챗봇에게 질문하기]), 지난 리포트. 리포트는 `RequireLogin`으로 보호 |
@@ -962,7 +963,6 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | 쓰지 않는 코드 제거 | 10장 | - |
 | 분기 누적 금액의 서버 적재 | 서버 DB의 `thstrm_add_amount`, `frmtrm_add_amount`가 채워져 있는지 확인하고, 비어 있으면 원본 파일로 적재. 명령은 [데이터 수집](../ops/data_collection.md) 2장 | 새 코드를 배포하고 값을 확인하기 전까지 서버의 재무 부담과 실적 전환은 2025년 사업보고서로 판단할 수 있음 |
 | 상장 위험 공시의 서버 확인 | 서버의 `raw_disclosures`에 최근 12개월의 해당 공시와 `body`가 있는지 확인 | 공시가 없는 기간의 상장폐지·회생절차 회사가 빠지고, `body`가 비어 있으면 횡령·배임과 불성실공시를 판단하지 못함 |
-| 금융 캘린더의 서버 반영 | EC2에 마이그레이션 `0011`과 새 코드 배포. 첫 `update_calendar`는 최근 60일 공시 약 1,100건을 읽어 10분 안팎 추가 | 배포 전까지 서버의 화면과 리포트에 일정이 없음 |
 | 장 중과 장외 시간의 실시간 시세 확인 | `stock_quote.py`의 `parse_quote`. 2026-12-31 휴장일의 응답과 가짜 응답으로만 확인 | 2027-01-04 장 중에 장 상태와 10초 갱신, 16:00 ~ 20:00에 현재가와 시각을 확인해야 함 |
 | 서버 운영 검증 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) | EC2에서 `daily` 뒤에 이어서 실행하는 `news`, 일요일 `weekly`의 첫 예약 실행 | `daily`의 첫 예약 실행은 2026-12-30 06:00 ~ 06:06에 모두 성공. `news`는 12-31, `weekly`는 2027-01-03이 첫 실행 |
 

@@ -113,6 +113,15 @@ export function IconCheck(props) {
   )
 }
 
+// 관심 종목의 일정. 작게 쓰므로 안을 채움
+export function IconStar(props) {
+  return (
+    <svg {...base} width={12} height={12} fill="currentColor" {...props}>
+      <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z" />
+    </svg>
+  )
+}
+
 // 뒤로가기의 왼쪽 꺾쇠
 export function IconBack(props) {
   return (
