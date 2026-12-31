@@ -102,6 +102,12 @@ docker compose --profile batch run --rm pipeline python pipeline/run_all.py --sc
 docker compose --profile batch run --rm pipeline python pipeline/llm/report.py --force
 ```
 
+### 금융 캘린더 일정 추가
+
+- 매년 12월에 데이터 명세서 3-5의 출처에서 다음 해 날짜를 확인해 `shared/financial_calendar.csv`에 추가하고 배포. 다음 `daily`부터 반영
+- 추가하지 않으면 12월 초부터 `update_calendar` 단계가 실패로 기록됨. 이때도 저장된 일정은 계속 표시
+- 새 서버나 원본 파일이 없는 컴퓨터의 첫 실행은 최근 60일 공시 약 1,100건을 읽어 10분 안팎 걸림. 그 뒤에는 새 공시만 읽음
+
 ## 3. EC2가 받지 못하는 자료 채우기
 
 EC2가 받지 못하는 자료는 아래 3종. 화면에 필요한 것은 KRICS 업종 파일뿐. 사용하는 기능은 데이터 명세서 3-2

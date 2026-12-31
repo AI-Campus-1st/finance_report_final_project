@@ -26,6 +26,7 @@ async function request(path, options = {}) {
 export const api = {
   dataStatus: () => request('/api/data-status'),
   marketIndices: () => request('/api/market/indices'),
+  calendar: (month) => request(`/api/calendar?${new URLSearchParams({ month })}`), // 금융 캘린더 (CAL-01)
 
   // 관심 종목의 애널리스트 의견 (WAT-02)
   analystStock: (code) => request(`/api/analyst/stocks/${encodeURIComponent(code)}`),

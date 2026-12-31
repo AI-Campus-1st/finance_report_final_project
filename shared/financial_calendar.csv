@@ -1,0 +1,77 @@
+event_date,kind,title,source
+2026-12-31,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2026-12-31,holiday_kr,한국 증시 휴장 (연말 휴장일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-01-01,holiday_kr,한국 증시 휴장 (신정),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-01-01,holiday_us,미국 증시 휴장 (신정),https://www.nyse.com/markets/hours-calendars
+2027-01-13,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-01-14,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-01-18,holiday_us,미국 증시 휴장 (마틴 루서 킹의 날),https://www.nyse.com/markets/hours-calendars
+2027-01-22,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-01-28,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-02-02,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-02-08,holiday_kr,한국 증시 휴장 (설날),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-02-09,holiday_kr,한국 증시 휴장 (설날 대체휴일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-02-11,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-02-15,holiday_us,미국 증시 휴장 (워싱턴 탄생일),https://www.nyse.com/markets/hours-calendars
+2027-02-25,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-03-01,holiday_kr,한국 증시 휴장 (삼일절),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-03-05,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-03-10,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-03-18,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-03-18,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-03-26,holiday_us,미국 증시 휴장 (성금요일),https://www.nyse.com/markets/hours-calendars
+2027-04-02,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-04-09,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-04-13,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-04-28,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-04-29,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-05-03,holiday_kr,한국 증시 휴장 (노동절 대체휴일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-05-04,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-05-05,holiday_kr,한국 증시 휴장 (어린이날),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-05-12,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-05-13,holiday_kr,한국 증시 휴장 (석가탄신일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-05-27,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-05-31,holiday_us,미국 증시 휴장 (메모리얼 데이),https://www.nyse.com/markets/hours-calendars
+2027-06-02,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-06-10,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-06-10,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-06-11,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-06-18,holiday_us,미국 증시 휴장 (준틴스 대체휴일),https://www.nyse.com/markets/hours-calendars
+2027-07-02,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-07-05,holiday_us,미국 증시 휴장 (독립기념일 대체휴일),https://www.nyse.com/markets/hours-calendars
+2027-07-14,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-07-15,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-07-19,holiday_kr,한국 증시 휴장 (제헌절 대체휴일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-07-22,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-07-29,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-08-03,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-08-11,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-08-16,holiday_kr,한국 증시 휴장 (광복절 대체휴일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-08-26,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-09-02,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-09-06,holiday_us,미국 증시 휴장 (노동절),https://www.nyse.com/markets/hours-calendars
+2027-09-14,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-09-14,holiday_kr,한국 증시 휴장 (추석),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-09-15,holiday_kr,한국 증시 휴장 (추석),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-09-16,holiday_kr,한국 증시 휴장 (추석),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-09-16,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-09-22,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-10-04,holiday_kr,한국 증시 휴장 (개천절 대체휴일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-10-05,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-10-11,holiday_kr,한국 증시 휴장 (한글날 대체휴일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-10-14,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-10-15,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-10-28,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-10-29,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-11-02,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-11-10,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-11-18,rate_us,미국 기준금리 결정,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-11-25,holiday_us,미국 증시 휴장 (추수감사절),https://www.nyse.com/markets/hours-calendars
+2027-11-25,rate_kr,한국 기준금리 결정,https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?mtgSe=A&menuNo=200755
+2027-12-02,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-12-10,cpi_us,미국 소비자물가지수 발표,https://www.bls.gov/schedule/news_release/cpi.htm
+2027-12-17,rate_jp,일본 기준금리 결정,https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+2027-12-24,holiday_us,미국 증시 휴장 (성탄절 대체휴일),https://www.nyse.com/markets/hours-calendars
+2027-12-27,holiday_kr,한국 증시 휴장 (성탄절 대체휴일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp
+2027-12-31,cpi_kr,한국 소비자물가지수 발표,https://mods.go.kr/newsPln.es?mid=a10305000000
+2027-12-31,holiday_kr,한국 증시 휴장 (연말 휴장일),https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp

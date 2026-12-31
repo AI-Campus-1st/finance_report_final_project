@@ -20,6 +20,7 @@
 | 안현우 | RPT-06, CHT-01 ~ CHT-06, GEN-03, GEN-06, DAT-04, DAT-06, DAT-07 |
 | 한규호 | RPT-02, WAT-01, GEN-01, GEN-02, GEN-04, GEN-05, DAT-03 |
 | 한도윤 | HOM-01, HOM-02, RPT-01, RPT-03 ~ RPT-05, RPT-07, WAT-02, ACC-01 ~ ACC-03, COM-01, COM-03, COM-04, DAT-01, DAT-02, DAT-05 |
+| 미정 | CAL-01, GEN-07, DAT-08 |
 
 기능 번호가 없는 작업
 
