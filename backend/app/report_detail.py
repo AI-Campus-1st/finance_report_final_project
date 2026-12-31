@@ -88,6 +88,7 @@ def suggested_questions(report: Report, rules: set[str], *, has_rights_burden: b
              '이 산업에서 자금 조달 공시를 낸 회사는 어디야?'),
             ('earnings_turn' in rules, '영업이익이 흑자나 적자로 바뀐 회사는 몇 개야?'),
             ('audit_risk' in rules, '감사의견을 확인해야 하는 회사가 있어?'),
+            ('listing_risk' in rules, '상장폐지 사유나 회생절차가 있는 회사는 어디야?'),
             (body.get('trend', {}).get('excess_1m') is not None, '이 산업은 시장보다 강했어?'),
             (sum(s.get('debt_ratio') is not None for s in body.get('leaders', [])) >= 2,
              '대표 기업의 부채비율을 비교해 줘'),
