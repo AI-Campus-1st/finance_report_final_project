@@ -4,13 +4,17 @@
 // - 본문 폭: 계정은 좁게(is-narrow)
 // - 오프라인이면 헤더와 메뉴는 유지하고 본문에 오프라인 안내(Offline)
 // - 새 비밀번호 설정이 필요하면 계정 화면으로 이동 (다른 API가 403 PASSWORD_CHANGE_REQUIRED라 다른 화면은 쓸 수 없음)
+// - 새 버전이 배포되면 화면을 옮길 때 새로고침하고, 머무는 화면에는 UpdateNotice 표시
+//   - 챗봇 창이 열려 있거나 쓰던 질문·기다리는 답변이 있을 때, 완료 안내가 떠 있을 때, 새 비밀번호를 정하는 중에는 미룸
 // - 관심 업종을 고르지 않은 회원은 닫기 없는 SectorPickModal을 화면 위에 표시 (가입·로그인 직후)
 //   - 계정 화면에서는 표시하지 않음: 로그인·가입 직후 홈 탭으로 이동한 뒤 표시
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import useAccountActions from '../account/useAccountActions.jsx'
 import { useAuth } from '../auth.jsx'
 import { APP_NAME } from '../brand.js'
+import { useChat } from '../chat/chatContext.jsx'
 import { Offline } from '../components/StatusView.jsx'
+import useAppUpdate from '../hooks/useAppUpdate.js'
 import useDataStatus from '../hooks/useDataStatus.js'
 import useOnline from '../hooks/useOnline.js'
 import ChatbotButton from './ChatbotButton.jsx'
@@ -18,6 +22,8 @@ import IndexTicker from './IndexTicker.jsx'
 import SectorPickModal from '../news/SectorPickModal.jsx'
 import SettingsMenu from './SettingsMenu.jsx'
 import TabBar from './TabBar.jsx'
+import UpdateNotice from './UpdateNotice.jsx'
+import { useToast } from '../toast.jsx'
 
 const DISCLAIMER = '공개 자료를 정리해 보여 주는 서비스이며 매수·매도나 종목을 권하지 않아요. 최종 판단은 본인에게 있어요.'
 
@@ -27,6 +33,9 @@ export default function AppLayout() {
   const online = useOnline()
   const dataStatus = useDataStatus()
   const location = useLocation()
+  const { open: chatOpen, draftRef } = useChat()
+  const { toastRef } = useToast()
+  const update = useAppUpdate(chatOpen || draftRef.current || toastRef.current || mustChangePassword)
 
   const isAccount = location.pathname === '/account'
 
@@ -56,7 +65,7 @@ export default function AppLayout() {
         </div>
       )}
 
-      <main className={isAccount ? 'content is-narrow' : 'content'}>{online ? <Outlet /> : <Offline />}</main>
+      <main className={isAccount ? 'content is-narrow' : 'content'}>{!update.reloading && (online ? <Outlet /> : <Offline />)}</main>
 
       <footer className="footer">
         {/* 데이터 기준 시점 (COM-03). 수집이 늦어지면 기준일 강조 + "갱신 지연" */}
@@ -73,6 +82,7 @@ export default function AppLayout() {
 
       {accountActions.modals}
 
+      <UpdateNotice ready={update.ready} />
       <ChatbotButton />
     </div>
   )
