@@ -1,7 +1,7 @@
 // 비밀번호 변경 (ACC-02)
 // - 현재 비밀번호, 새 비밀번호·확인 입력. 현재 비밀번호와 같은 새 비밀번호는 화면에서 먼저 거절
 // - 현재 비밀번호 틀림·시도 횟수 초과 문구는 서버가 보낸 message를 그대로 표시
-// - 성공하면 onDone 호출 (닫기와 토스트는 계정 화면에서 처리)
+// - 성공하면 onDone 호출 (닫기와 토스트는 useAccountActions에서 처리)
 import { useState } from 'react'
 import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'

@@ -342,6 +342,16 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .toggle { display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; margin-top: var(--space-sm); font-weight: 550; }
 .icon-chevron { flex: none; color: var(--gray); }
 
+/* 헤더의 설정 메뉴. 버튼과 메뉴 사이 8px도 메뉴 영역(::before)이라 마우스가 지나가도 닫히지 않음 */
+.settings { position: relative; }
+.settings-menu { position: absolute; top: calc(100% + 8px); right: 0; width: 240px; padding: 16px 8px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--canvas); box-shadow: var(--shadow-float); }
+.settings-menu::before { content: ''; position: absolute; left: 0; right: 0; top: -9px; height: 9px; }
+.settings-menu > :first-child { padding: 0 12px 12px; border-bottom: 1px solid var(--line); }
+.settings-menu ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.settings-menu li > * { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 44px; padding: 8px 12px; border: none; border-radius: var(--radius-sm); background: none; font-size: 0.9375rem; font-weight: 600; text-align: left; text-decoration: none; }
+.settings-menu .is-danger { color: var(--orange); }
+@media (hover: hover) { .settings-menu li > :not(:disabled):hover { background: var(--surface-2); } }
+
 /* 헤더의 코스피·코스닥 */
 .index-ticker { display: flex; gap: var(--space-md); margin: 0 var(--space-xs) 0 0; padding: 0; list-style: none; white-space: nowrap; font-size: 0.8125rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .index-ticker > li { display: flex; align-items: center; gap: var(--space-xs); }
