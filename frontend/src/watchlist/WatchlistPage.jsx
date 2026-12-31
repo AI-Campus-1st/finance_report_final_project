@@ -1,7 +1,7 @@
 // 관심 종목 관리 (WAT-01, docs/spec/functions.md 4-4)
 // - 주요 메뉴 [관심 종목]. 로그인 사용자만
 // - 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
-// - 종목 목록: 종목명, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](WAT-02), 휴지통 아이콘(삭제), "N / 30종목"
+// - 종목 목록: 종목명, 현재가와 등락률, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](WAT-02), 휴지통 아이콘(삭제), "N / 30종목"
 // - 개인정보 안내
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -10,7 +10,10 @@ import { api } from '../api.js'
 import { IconTrash } from '../components/icons.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
 import useDebounced from '../hooks/useDebounced.js'
+import useQuote from '../hooks/useQuote.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import { STATUS, quoteTime, won } from '../reports/StockQuote.jsx'
+import { Change } from '../reports/common.jsx'
 import { trendLine } from './watchSummary.js'
 
 const WATCHLIST_LIMIT = 30 // 서버(backend/app/watchlist.py)와 같은 값
@@ -86,13 +89,32 @@ function StockSearch({ inputRef, registered, full, onPick }) {
 
 /* ---------- 종목 목록 ---------- */
 
-function WatchRow({ stock, trend, onRemove, onOpinion, busy }) {
+const isMarketOpen = (quotes) => Object.values(quotes).some((q) => q.status === 'open')
+
+// 목록의 현재가가 언제 값인지 안내. 종목마다 마지막 거래 시각이 달라 가장 늦은 시각 표시
+function QuoteStatus({ data, error }) {
+  const asOf = Object.values(data ?? {}).map((q) => q.as_of).sort().at(-1)
+  if (!asOf) return <p className="small muted">{error ? '실시간 시세를 불러오지 못했어요' : '실시간 시세를 불러오는 중이에요'}</p>
+  return (
+    <p className="meta">
+      <span>현재가 {quoteTime(asOf)}</span>
+      <span>{isMarketOpen(data) ? STATUS.open : STATUS.closed}</span>
+      <span>네이버페이 증권</span>
+    </p>
+  )
+}
+
+function WatchRow({ stock, quote, trend, onRemove, onOpinion, busy }) {
   const lacking = stock.data_status === 'insufficient'
   return (
     <li className="list-row watch-row">
       <div>
         <p className="list-title">
           {stock.name} {lacking && <span className="tag">데이터 부족</span>}
+        </p>
+        <p>
+          <strong>{won(quote?.price)}</strong> {quote && <Change value={quote.change_pct} unit="%" />}{' '}
+          {quote?.status === 'halted' && <span className="tag">{STATUS.halted}</span>}
         </p>
         <p className="meta">
           <span>{stock.code}</span>
@@ -155,6 +177,8 @@ function WatchlistBody() {
       alive = false
     }
   }, [count])
+
+  const quotes = useQuote(api.watchlistQuotes, items?.map((s) => s.code).join(), isMarketOpen)
 
   // 등록 종목이 없으면 검색창에 포커스
   useEffect(() => {
@@ -219,14 +243,16 @@ function WatchlistBody() {
             {items.length} / {WATCHLIST_LIMIT}종목
           </span>
         </div>
+        {count > 0 && <QuoteStatus {...quotes} />}
         {items.length === 0 ? (
-          <p className="notice">관심 종목을 등록하면 최근 1개월 비교와 애널리스트 의견을 볼 수 있어요</p>
+          <p className="notice">관심 종목을 등록하면 현재가, 최근 1개월 비교, 애널리스트 의견을 볼 수 있어요</p>
         ) : (
           <ul className="list">
             {items.map((s) => (
               <WatchRow
                 key={s.code}
                 stock={s}
+                quote={quotes.data?.[s.code]}
                 trend={trends[s.code]}
                 onRemove={remove}
                 onOpinion={setOpinion}
@@ -237,7 +263,7 @@ function WatchlistBody() {
         )}
       </section>
 
-      <p className="small muted">관심 종목은 최근 1개월 비교와 애널리스트 의견 보기에만 쓰여요. 보유 수량과 금액은 받지 않아요</p>
+      <p className="small muted">관심 종목은 현재가, 최근 1개월 비교, 애널리스트 의견 보기에만 쓰여요. 보유 수량과 금액은 받지 않아요</p>
       {opinion && <AnalystStockModal stock={opinion} onClose={() => setOpinion(null)} />}
     </>
   )

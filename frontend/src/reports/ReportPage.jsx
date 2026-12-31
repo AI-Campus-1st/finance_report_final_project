@@ -15,6 +15,7 @@ import MarketSections from './MarketSections.jsx'
 import SectorSections, { WatchPoints } from './SectorSections.jsx'
 import StockTimeline from './StockTimeline.jsx'
 import StockProfile from './StockProfile.jsx'
+import { LivePrice, StockMetrics, useStockQuote } from './StockQuote.jsx'
 import SimilarCases from './SimilarCases.jsx'
 import UpcomingEvents from './UpcomingEvents.jsx'
 import { ReportMeta, Summary } from './common.jsx'
@@ -72,6 +73,7 @@ export function ReportStatus({ error, reload }) {
 export default function ReportPage() {
   const { id } = useParams()
   const { report, error, reload } = useReport(id)
+  const quote = useStockQuote(report?.kind === 'stock' ? report.report_id : null)
   if (!report) return <ReportStatus error={error} reload={reload} />
 
   const isMarket = report.kind === 'market'
@@ -81,6 +83,7 @@ export default function ReportPage() {
         <div className="hero-text">
           <ReportMeta name={isMarket ? '오늘의 리포트' : report.sector_name ?? report.body.stock_name} report={report} />
           <h1 className="hero-title">{report.headline}</h1>
+          {report.kind === 'stock' && <LivePrice quote={quote} />}
           <Summary lines={report.summary} />
         </div>
         <div className="hero-actions">
@@ -96,6 +99,7 @@ export default function ReportPage() {
       {report.kind === 'sector' && <SectorSections report={report} />}
       {report.kind === 'stock' && <>
         <StockTimeline timeline={report.timeline} />
+        <StockMetrics quote={quote} />
         <StockProfile profile={report.body.profile} />
         <SimilarCases key={report.report_id} reportId={report.report_id} />
       </>}

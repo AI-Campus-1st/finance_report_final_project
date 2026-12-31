@@ -50,6 +50,7 @@ export const api = {
   watchlist: () => request('/api/me/watchlist'),
   addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
   removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
+  watchlistQuotes: () => request('/api/me/watchlist/quotes'), // 종목코드별 현재가와 등락률
   watchlistSectorTrends: () => request('/api/me/watchlist/sector-trends'),
 
   // 챗봇 (CHT-01~CHT-05)
@@ -64,6 +65,7 @@ export const api = {
     request('/api/reports/stocks/' + encodeURIComponent(code), { method: 'POST', signal }),
   reportsToday: () => request('/api/reports/today'),
   report: (reportId) => request(`/api/reports/${reportId}`),
+  stockQuote: (reportId) => request(`/api/reports/${reportId}/quote`), // 종목 리포트의 실시간 시세와 핵심 지표 (RPT-06)
   similarCases: (reportId, signal) => request(`/api/reports/${reportId}/similar-cases`, { signal }),
   // 산업군 화면 (RPT-04·RPT-05)
   sectorsOverview: () => request('/api/sectors/overview'),
