@@ -1,10 +1,10 @@
-'''회사 2곳의 부채비율, 영업이익, 영업이익률을 최근 사업보고서로 비교'''
+'''회사 2곳의 부채비율, 매출, 영업이익, 영업이익률, 순이익을 최근 사업보고서로 비교'''
 
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.chat.company_profit import amount_text, annual_rows, percent, rounded
+from app.chat.company_profit import AMOUNTS, NO_REVENUE, amount_text, annual_rows, percent, rounded
 from app.chat.events import EventAnswer, disclosure_source
 from app.chat.findings import TITLES
 from app.chat.rights_burden import receipt_date
@@ -48,14 +48,19 @@ def ratio_lines(metric: str, pair: list[Annual], marks: list[str]) -> list[str]:
     return lines
 
 
-def amount_lines(pair: list[Annual], marks: list[str]) -> list[str] | None:
-    found = [find_account(item.rows, OPERATING_INCOME) for item in pair]
-    if None in found:
+def amount_lines(metric: str, pair: list[Annual], marks: list[str]) -> list[str] | None:
+    '''금액의 비교. 이익 자료가 없으면 None'''
+    found = [find_account(item.rows, AMOUNTS[metric]) for item in pair]
+    if None in found and metric != '매출':
         return None
     lines = []
     for item, row, mark in zip(pair, found, marks):
-        state = f'{amount_text(row.thstrm_amount, row.currency)} {"흑자" if row.thstrm_amount > 0 else "적자"}' if row.thstrm_amount else '0원'
+        state = NO_REVENUE if row is None else amount_text(row.thstrm_amount, row.currency)
+        if metric != '매출' and row.thstrm_amount:
+            state += ' 흑자' if row.thstrm_amount > 0 else ' 적자'
         lines.append(f'- {item.stock.stock_name}: {state}{mark}')
+    if None in found:
+        return lines
     if len({row.currency or 'KRW' for row in found}) > 1:
         return [*lines, '두 회사가 사업보고서에 쓴 통화가 달라 금액의 크기는 비교할 수 없어요.']
     (low, _), (high, name) = values = sorted((rounded(row.thstrm_amount), item.stock.stock_name) for item, row in zip(pair, found))
@@ -64,7 +69,7 @@ def amount_lines(pair: list[Annual], marks: list[str]) -> list[str] | None:
         lines.append('두 회사가 같아요.')
     elif low >= 0:
         lines.append(f'{name} 쪽이 {gap} 더 많아요.')
-    elif high <= 0:
+    elif high <= 0:  # 매출은 0 이상이라 이익만 해당
         lines.append(f'{values[0][1]} 쪽의 적자가 {gap} 더 커요.')
     else:
         lines.append(f'{name} 쪽만 흑자예요.')
@@ -72,7 +77,7 @@ def amount_lines(pair: list[Annual], marks: list[str]) -> list[str] | None:
 
 
 def compare_companies(db: Session, stocks: list[StockSector], metrics: tuple[str, ...], cutoff: str) -> EventAnswer | None:
-    '''회사 2곳의 최근 사업보고서 값을 비교. 영업이익 자료가 없으면 None'''
+    '''회사 2곳의 최근 사업보고서 값을 비교. 이익 자료가 없으면 None'''
     pair = [Annual(stock, *annual_rows(db, stock.stock_code, cutoff)) for stock in stocks]
     same = len({(item.year, item.basis) for item in pair}) == 1
     marks = ['' if same else f' ({item.year}년 {item.basis})' for item in pair]
@@ -80,7 +85,7 @@ def compare_companies(db: Session, stocks: list[StockSector], metrics: tuple[str
 
     lines = []
     for metric in metrics:
-        compared = amount_lines(pair, marks) if metric == '영업이익' else ratio_lines(metric, pair, marks)
+        compared = amount_lines(metric, pair, marks) if metric in AMOUNTS else ratio_lines(metric, pair, marks)
         if compared is None:
             return None
         lines += [f'{title}의 {metric}을 비교했어요.', *compared]

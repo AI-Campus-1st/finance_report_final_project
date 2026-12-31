@@ -556,6 +556,68 @@ def test_comparison_without_ratio(client, use, margin, db_session):  # noqa: F81
     assert '더 높아요' not in data['answer']
 
 
+REVENUE_ROW = {'sj_div': 'IS', 'row_no': 1, 'account_id': 'ifrs-full_Revenue', 'account_nm': '매출액'}
+NET_ROW = {'sj_div': 'IS', 'row_no': 20, 'account_id': 'ifrs-full_ProfitLoss', 'account_nm': '당기순이익(손실)'}
+
+
+@pytest.mark.parametrize('now,before,expected', [
+    (150_000_000_000, 100_000_000_000, ['1,500억 원이에요.', '전년(2024년) 1,000억 원보다 50.0% 늘었어요.']),
+    (80_000_000_000, 100_000_000_000, ['800억 원이에요.', '전년(2024년) 1,000억 원보다 20.0% 줄었어요.']),
+    (5, 0, ['5원이에요.', '전년(2024년) 0원보다 늘었어요.']), (5, 5, ['5원이에요.', '전년(2024년) 5원과 같았어요.']),
+    (0, None, ['0원이에요.'])])
+def test_company_revenue_uses_annual_report(client, use, profit, now, before, expected):  # noqa: F811
+    profit(now, before, **REVENUE_ROW)
+    profit(1, 1, **{**REVENUE_ROW, 'fs_div': 'OFS'})
+    data, llm = chat(client, use, '회사000001은 얼마나 팔았어?', financial('매출'), FakeRetriever([chunk(1, 'press')], corp='00000001'))
+    assert data['answer'].split('\n') == [f'회사000001의 매출은 2025년 사업보고서(연결) 기준 {expected[0]}', *expected[1:]]
+    assert [s['url'][-14:] for s in data['sources']] == ['20260320000001'] and len(llm.calls) == 1
+
+
+def test_operating_revenue_name_and_currency_are_shown(client, use, profit):  # noqa: F811
+    profit(50_000, None, **{**REVENUE_ROW, 'account_id': '', 'account_nm': '영업수익', 'currency': 'USD'})
+    data, _ = chat(client, use, '회사000001 매출은?', financial('매출'))
+    assert data['answer'] == '회사000001의 매출(영업수익)은 2025년 사업보고서(연결) 기준 5만 달러예요.'
+
+
+def test_company_net_income_uses_annual_report(client, use, profit):  # noqa: F811
+    profit(-300_000_000, 200_000_000, **NET_ROW)
+    profit(900_000_000, 200_000_000, **{**NET_ROW, 'row_no': 21, 'account_id': 'ifrs-full_ProfitLossBeforeTax', 'account_nm': '법인세비용차감전순이익(손실)'})
+    data, _ = chat(client, use, '회사000001은 결국 얼마 남겼어?', financial('순이익'))
+    assert data['answer'].split('\n') == ['회사000001의 순이익은 2025년 사업보고서(연결) 기준 3억 원 적자예요.',
+                                          '전년(2024년)에는 2억 원 흑자였고, 적자로 바뀌었어요.']
+
+
+def test_amounts_are_answered_in_statement_order(client, use, margin, profit):  # noqa: F811
+    profit(7_000_000_000, None, **NET_ROW)
+    data, _ = chat(client, use, '회사000001 순이익, 영업이익, 매출은?', financial('순이익', '영업이익', '매출'))
+    assert [line.split(' 2025년')[0] for line in data['answer'].split('\n') if '사업보고서(연결)' in line] == ['회사000001의 매출은', '영업이익은', '순이익은']
+    assert len(data['sources']) == 1
+
+
+def test_missing_accounts(client, use, profit):  # noqa: F811
+    '''매출액 항목이 없는 회사는 알려 주고, 순이익을 찾지 못하면 기존 순서로 진행'''
+    profit(5)
+    data, _ = chat(client, use, '회사000001 매출은?', financial('매출'), FakeRetriever([], corp='00000001'))
+    assert data['answer'] == '회사000001의 매출은 확인할 수 없어요. 2025년 사업보고서에 매출액 항목이 없어요.'
+    data, _ = chat(client, use, '회사000001 순이익은?', financial('순이익'), FakeRetriever([], corp='00000001'))
+    assert '사업보고서' not in data['answer']
+
+
+def test_two_companies_revenue_and_net_income(client, use, margin, profit):  # noqa: F811
+    profit(-7, None, **NET_ROW)
+    profit(-3, None, corp_code='00000003', **NET_ROW)
+    data, _ = chat(client, use, '회사000001과 회사000003 매출이랑 순이익 비교', financial('매출', '순이익', names=PAIR))
+    assert data['answer'].split('\n') == [
+        '2025년 사업보고서(연결)의 매출을 비교했어요.', '- 회사000001: 2,000억 원', '- 회사000003: 100원', '회사000001 쪽이 2,000억 원 더 많아요.',
+        '2025년 사업보고서(연결)의 순이익을 비교했어요.', '- 회사000001: 7원 적자', '- 회사000003: 3원 적자', '회사000001 쪽의 적자가 4원 더 커요.']
+
+
+def test_compared_company_without_revenue(client, use, profit, compared):  # noqa: F811
+    profit(100, None, **REVENUE_ROW)
+    data, _ = chat(client, use, '회사000001과 회사000003 매출 비교', financial('매출', names=PAIR))
+    assert data['answer'].split('\n')[1:] == ['- 회사000001: 100원', '- 회사000003: 사업보고서에 매출액 항목이 없어요']
+
+
 def test_debt_ratio_and_margin_share_one_source(client, use, margin):  # noqa: F811
     data, _ = chat(client, use, '회사000001 부채비율과 영업이익률은?', financial('부채비율', '영업이익률'))
     assert '부채비율은 2025년 사업보고서 기준 150.0%' in data['answer'] and MARGIN[0] in data['answer'] and [s['n'] for s in data['sources']] == [1]
@@ -564,7 +626,7 @@ def test_debt_ratio_and_margin_share_one_source(client, use, margin):  # noqa: F
 # ---------- 분류 LLM이 고른 회사와 항목 ----------
 
 @pytest.mark.parametrize('raw', [
-    None, [], {}, {'companies': [], 'metrics': ['영업이익']}, {'companies': [{'name': '가나'}], 'metrics': []}, {'companies': [{'name': '가나'}], 'metrics': ['매출']},
+    None, [], {}, {'companies': [], 'metrics': ['영업이익']}, {'companies': [{'name': '가나'}], 'metrics': []}, {'companies': [{'name': '가나'}], 'metrics': ['배당']},
     {'companies': ['가나'], 'metrics': ['영업이익']}, {'companies': [{'name': ' '}], 'metrics': ['영업이익']}, {'companies': [{'name': '가나'}, None], 'metrics': ['영업이익']}])
 def test_invalid_financial_filter_is_ignored(raw):
     assert parse_financial_filter(raw) is None
