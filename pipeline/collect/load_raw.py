@@ -9,6 +9,7 @@
   - `glossary`: `shared/glossary_terms.csv` (챗봇·툴팁용 용어 사전, 키는 (용어, 분류))
   - `raw_press_releases`: `data/raw/fss/press/list.jsonl` + 첨부 PDF 본문 `.txt` (금감원 보도자료, source `fss`)
   - `raw_indicators`: `data/raw/ecos/ktb_daily.csv` (국고채 금리, source `ecos`)
+  - `raw_indicators`: `data/raw/ecos/investor_net_buying.csv` (투자자별 순매수, source `ecos`, 대상 `investor_flow`)
   - `raw_corp_info`: `data/raw/fsc/corp_outline.jsonl` (금융위 기업개요, 회사별 최신 이력 행)
   - `raw_prices`: `data/raw/krx/daily/*.csv` (한국거래소 일별 시세, KRX Open API 열 형식, source `krx`)
     - 2026-12-02까지 KRX Open API, 이후 공공데이터포털 금융위원회_주식시세정보 (`krx_daily_prices.py`)
@@ -23,7 +24,7 @@
   - 재무제표·감사의견은 보고서 단위로 교체. 정정된 보고서의 행 수가 줄어도 이전 행이 남지 않음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news, glossary, press, indicators, corp_info, prices, pykrx_prices, pykrx_indicators, market_index, analyst (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, glossary, press, indicators, investor_flow, corp_info, prices, pykrx_prices, pykrx_indicators, market_index, analyst (생략 시 전체)
 """
 import argparse
 import csv
@@ -52,6 +53,7 @@ DISC_DIR = DART_DIR / 'disclosures'
 NEWS_DIR = ROOT / 'data' / 'raw' / 'bigkinds'
 GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
 ECOS_PATH = ROOT / 'data' / 'raw' / 'ecos' / 'ktb_daily.csv'
+INVESTOR_PATH = ECOS_PATH.with_name('investor_net_buying.csv')
 CORP_INFO_PATH = ROOT / 'data' / 'raw' / 'fsc' / 'corp_outline.jsonl'
 KRX_PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 PYKRX_DIR = ROOT / 'data' / 'raw' / 'pykrx'
@@ -371,14 +373,24 @@ def load_press(conn):
     load_batches(conn, 'raw_press_releases', columns, ['source', 'source_key'], rows())
 
 
-def load_indicators(conn):
-    columns = ['indicator_code', 'obs_date', 'value', 'unit', 'frequency', 'source']
+def ecos_indicator_rows(path):
+    '''한국은행 CSV를 raw_indicators 행으로. frequency 열이 없는 파일(금리)은 일별'''
+    with open(path, encoding='utf-8', newline='') as f:
+        for r in csv.DictReader(f):
+            yield (r['indicator_code'], to_date(r['obs_date'], '%Y%m%d'), Decimal(r['value']), blank(r['unit']),
+                   r.get('frequency') or 'D', 'ecos')
 
-    def rows():
-        with open(ECOS_PATH, encoding='utf-8', newline='') as f:
-            for r in csv.DictReader(f):
-                yield (r['indicator_code'], to_date(r['obs_date'], '%Y%m%d'), Decimal(r['value']), blank(r['unit']), 'D', 'ecos')
-    load_batches(conn, 'raw_indicators', columns, ['indicator_code', 'obs_date'], rows())
+
+def load_indicators(conn, path=ECOS_PATH):
+    columns = ['indicator_code', 'obs_date', 'value', 'unit', 'frequency', 'source']
+    load_batches(conn, 'raw_indicators', columns, ['indicator_code', 'obs_date'], ecos_indicator_rows(path))
+
+
+def load_investor_flow(conn):
+    if not INVESTOR_PATH.exists():  # 아직 수집하지 않은 PC에서 전체 적재가 멈추지 않게 함
+        log('투자자별 순매수 파일이 없어 건너뜀')
+        return
+    load_indicators(conn, INVESTOR_PATH)
 
 
 MARKETS = {'유가': 'KOSPI', '코스닥': 'KOSDAQ', '코넥스': 'KONEX'}  # 그 밖(기타)은 NULL
@@ -543,7 +555,8 @@ def load_analyst(conn):
 LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
     'disclosures': load_disclosures, 'news': load_news, 'glossary': load_glossary,
-    'press': load_press, 'indicators': load_indicators, 'corp_info': load_corp_info, 'prices': load_prices,
+    'press': load_press, 'indicators': load_indicators, 'investor_flow': load_investor_flow,
+    'corp_info': load_corp_info, 'prices': load_prices,
     'pykrx_prices': load_pykrx_prices, 'pykrx_indicators': load_pykrx_indicators, 'market_index': load_market_index,
     'analyst': load_analyst,
 }

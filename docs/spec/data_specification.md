@@ -79,6 +79,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 일별 시세 | 공공데이터포털 금융위원회_주식시세정보 | `collect_prices` / `load_prices` | `krx/daily/*.csv` | `raw_prices` (`krx`) | 매일 |
 | KOSPI·KOSDAQ 지수 | 공공데이터포털 금융위원회_지수시세정보 | `collect_index` / `load_index` | `fsc/index/*.csv` | `raw_indicators` (`fsc`) | 매일 |
 | 국고채 금리 8종 | 한국은행 ECOS `817Y002` | `collect_rates` / `load_rates` | `ecos/ktb_daily.csv` | `raw_indicators` (`ecos`) | 매일 |
+| 외국인 일별 순매수 (KOSPI, KOSDAQ) | 한국은행 ECOS `802Y001` | `collect_investor_flow` / `load_investor_flow` | `ecos/investor_net_buying.csv` | `raw_indicators` (`ecos`) | 매일 |
+| 개인·기관·외국인 월별 순매수 (KOSPI) | 한국은행 ECOS `901Y055` | 위와 같음 | 위와 같음 | `raw_indicators` (`ecos`, `frequency = 'M'`) | 매일 |
 | 공시 목록 | DART `list.json` | `collect_disclosures` / `load_disclosures` | `dart/disclosures/list.jsonl` | `raw_disclosures` | 매일 |
 | 공시 원문 | DART `document.xml` | `collect_disclosures` / `extract_disclosure_body` | `dart/disclosures/documents/` | `raw_disclosures.body` | 매일 |
 | 애널리스트 의견 | 미래에셋증권 리서치 게시판 목록 | `collect_analyst` / `load_analyst` | `mirae/report_list.jsonl` | `raw_analyst_opinions` | 매일 |
@@ -90,6 +92,13 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 정정된 사업보고서의 재무제표, 감사의견 | 위와 같음 | `refresh_corrected_reports` | 위와 같음 | 위와 같음 | 매일 |
 
 - 시세와 지수는 다음 영업일 13시 이후 공개. 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
+- 투자자별 순매수는 시장 전체의 값. 종목별·산업군별 값, KOSDAQ의 개인·기관 값, 개인·기관의 일별 값은 없음
+  - 코드: 일별 `KOSPI_NET_FOREIGN`, `KOSDAQ_NET_FOREIGN`. 월별 `KOSPI_NET_INDIVIDUAL_M`, `KOSPI_NET_INSTITUTION_M`, `KOSPI_NET_FOREIGN_M`
+  - 단위는 모두 억원, 음수는 순매도. 월별은 백만원으로 받아 억원으로 바꿔 저장
+  - 월별 `obs_date`는 그 달의 마지막 날. 실제 공개일은 그 뒤이고 저장하지 않으므로, 지난 기준일로 조회하면 그때 아직 공개되지 않은 값이 나올 수 있음
+  - 월별 원천에는 기타법인과 기타외국인도 있어 저장한 세 값의 합은 0이 아님
+  - 금융감독원의 월별 외국인 증권투자 동향은 결제 기준, 한국거래소는 체결 기준이라 값과 방향이 다를 수 있음. 두 값을 섞지 않음
+  - 저장만 하고 조회하는 코드가 없음
 - 공시 원문은 주요사항보고서 전체와, 제목에 위험 관련 단어가 있는 거래소 공시만 수집. 거래소 공시인 최대주주변경은 이 단어 목록에 포함
 - 재무제표는 연결을 먼저 요청하고, 없으면 별도를 저장
 - 재무제표와 감사의견은 한 번 받은 보고서를 다시 요청하지 않음. 정정된 값은 `refresh_corrected_reports` 단계(`pipeline/collect/dart_corrected.py`)가 반영
@@ -129,6 +138,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | DART | 개인 키 하루 20,000회 | 키마다 하루 19,000회에서 중단. 공시 제목과 원문 링크 표시 |
 | 공공데이터포털 시세·지수 | 한국거래소 자료. 공공누리 유형은 안내마다 달라 재확인 필요 | 지수 값, 계산한 수익률, 종목 리포트의 종가와 최근 2년 시세 차트 표시. 원본 시세는 외부에 배포하지 않음 |
+| 한국은행 ECOS | 인증키 필요. 통계별 이용 조건과 출처 표시 방법은 확인 필요 | 국고채 금리 값 표시. 투자자별 순매수는 표시하지 않음 |
 | 미래에셋증권 게시판 | 자동 대량 수집 금지 고지 있음 | 하루 1회, 새 글의 제목만 수집. PDF 미수집, 목표주가 미저장 |
 | 한국거래소, KIND | 사전 동의 없는 복제·배포 금지 | 챗봇에 짧은 인용과 원문 링크만 표시 |
 | 금융감독원 | 비영리, 출처 표시. 원문 링크 사용 시 통지 필요 | 챗봇 출처 카드에 기관명과 링크 표시 |
