@@ -20,6 +20,14 @@ const todayKst = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/
 // +1.23% / -3.45%p / 값 없음은 "-". 저장된 값이 소수 2자리라 그대로 표시해 제목, 요약의 숫자와 같게 함
 export const signed = (x, unit, digits = 2) => (x == null ? '-' : `${x > 0 ? '+' : ''}${x.toFixed(digits)}${unit}`)
 
+// 등락률과 시장 대비 차이: 부호와 함께 오르면 빨강, 내리면 파랑. 0과 값 없음은 글자색 그대로
+// - 색은 화면에 보이는 자릿수로 반올림한 값 기준. 0.00%에 색이 붙지 않게 함
+export function Change({ value, unit, digits = 2 }) {
+  const shown = Number((value ?? 0).toFixed(digits))
+  const tone = shown > 0 ? ' is-up' : shown < 0 ? ' is-down' : ''
+  return <span className={`change${tone}`}>{signed(value, unit, digits)}</span>
+}
+
 // 공시 원문 주소와 접수일(앞 8자리)은 접수번호로 만듦 (docs/spec/technical_spec.md 7-2). 번호 형식이 아니면 null
 const isReceipt = (no) => /^\d{14}$/.test(no ?? '')
 export const dartUrl = (no) => (isReceipt(no) ? `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}` : null)
@@ -87,8 +95,8 @@ export function TrendTable({ trend }) {
         {PERIODS.map(([key, label]) => (
           <tr key={key}>
             <th scope="row">최근 {label}</th>
-            <td>{signed(trend[`return_${key}`], '%')}</td>
-            <td>{signed(trend[`excess_${key}`], '%p')}</td>
+            <td><Change value={trend[`return_${key}`]} unit="%" /></td>
+            <td><Change value={trend[`excess_${key}`]} unit="%p" /></td>
           </tr>
         ))}
       </tbody>

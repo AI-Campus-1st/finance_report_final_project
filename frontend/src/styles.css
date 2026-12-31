@@ -35,6 +35,10 @@
   --amber-tint: #faf2e1;
   --scrim: rgb(20 12 14 / 0.5);
 
+  /* 값의 방향: 국내 증권 화면과 같이 오르면 빨강, 내리면 파랑 */
+  --up: #c8213a;
+  --down: #2066bd;
+
   /* 간격 */
   --space-xxs: 4px;
   --space-xs: 8px;
@@ -256,6 +260,8 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .tabs button[aria-selected='true'] { color: var(--ink); font-weight: 750; }
 .tabs button[aria-selected='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--wine); }
 @media (hover: hover) { .tabs button:not(:disabled):hover { background: none; color: var(--ink); } }
+.sort-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
+.sort-bar .plain-select { flex: none; }
 .plain-select { min-height: 44px; padding: 4px 2px; border: none; font-size: 0.875rem; font-weight: 650; cursor: pointer; }
 @media (max-width: 639px) {
   .chips { flex-wrap: nowrap; margin: -4px calc(var(--gutter) * -1); padding: 4px var(--gutter); overflow-x: auto; scrollbar-width: none; }
@@ -361,6 +367,8 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .stats dd, .claim-evidence dd { margin: 0; }
 .stat-value { font-size: 1.5rem; font-weight: 750; line-height: 1.35; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .ranks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg) var(--space-2xl); }
+.change.is-up { color: var(--up); }
+.change.is-down { color: var(--down); }
 .rank-value { display: grid; justify-items: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .source-row { display: grid; justify-items: start; gap: 4px; padding: 16px 0; }
 .claim { padding: 16px 0 8px; }

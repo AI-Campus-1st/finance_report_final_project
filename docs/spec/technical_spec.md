@@ -374,6 +374,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `GET /api/reports/{report_id}/similar-cases` | 필요 | 종목 리포트의 비슷한 사례 (7-5) |
 | `GET /api/reports/event-returns?event_type=&as_of=` | 필요 | 사건 종류 1개의 기간별 수익률 (7-5). 화면에서는 호출하지 않음 |
 | `GET /api/sectors/overview` | 불필요 | 24개 산업군의 흐름 |
+| `GET /api/sectors/news-counts` | 불필요 | 산업군별 최근 1개월 뉴스 수 |
 | `POST /api/chat` | 필요 | 답변. 요청은 `question`, `report_id`, `web_search` |
 
 스톡냥이에서 가져온 API. 응답 형식은 같고, 수료한 회원만 쓰던 관심 종목 API를 로그인한 회원이 모두 사용
@@ -418,6 +419,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 응답: `report_date`, `base_date`, `sectors`. 산업군마다 `sector_trend`와 같은 값에 최신 리포트 번호 `report_id`(없으면 `null`) 추가
 - 최신 시장 리포트의 `body.sectors`를 사용하고 다시 계산하지 않음
+- `GET /api/sectors/news-counts`: `{news_from, news_to, counts: {산업군 이름: 기사 수}}`. `raw_news`의 최신 날짜부터 1개월 안의 기사 중 기관명에 그 산업군 종목 이름이 있는 기사 수. 한 기사에 같은 산업군 종목이 여러 개 나와도 1건. 화면에서 최근 관심순을 골랐을 때만 호출
 
 ### 7-4. 오류
 
@@ -611,8 +613,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/SimilarCases.jsx` | 종목 리포트의 비슷한 사례 표. 상세와 따로 조회하고, 실패하면 이 자리에만 [다시 시도] 표시 |
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
 | `reports/AskButton.jsx` | [챗봇에게 질문하기] |
-| `reports/common.jsx` | 날짜와 값 표시, 원문 링크, 요약, 흐름 표 |
-| `sectors/SectorsPage.jsx` | 24개 산업군 목록, 기간 버튼, "리포트 있음" 표시 |
+| `reports/common.jsx` | 날짜와 값 표시, 등락 색(`Change`), 원문 링크, 요약, 흐름 표 |
+| `sectors/SectorsPage.jsx` | 24개 산업군 목록, 기간 버튼, 정렬, "리포트 있음" 표시 |
 | `sectors/SectorPage.jsx` | 흐름, 최신 리포트([자세히 보기], [챗봇에게 질문하기]), 지난 리포트. 리포트는 `RequireLogin`으로 보호 |
 | `chat/chatContext.jsx` | 챗봇 창의 열림 상태와 질문 중인 리포트 |
 
@@ -643,7 +645,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 대상 | 제거할 부분 | 유지할 부분 | 함께 고칠 테스트 |
 |---|---|---|---|
 | `backend/app/news.py` | 파일 전체 (`GET /api/news/today`, `/api/news/{brief_id}`) | - | `test_news.py`. 업종 선택과 관심 신호 테스트는 유지 |
-| `backend/app/interest.py` | 파일 전체 (`GET /api/sectors/interest`) | `ANALYST_SECTOR_MAP`은 `sector_rules.py`의 값 사용 | `test_interest.py`, `test_sector_rules.py`의 백엔드 비교 |
+| `backend/app/interest.py` | `GET /api/sectors/interest`, `sector_interest`, `market_caps`, `cap_change`, `analyst_counts` | `GET /api/sectors/news-counts`와 그 계산 함수. `ANALYST_SECTOR_MAP`은 `sector_rules.py`의 값 사용 | `test_interest.py`, `test_sector_rules.py`의 백엔드 비교 |
 | `backend/app/peers.py` | `GET /api/stocks/{code}/peers`, `peers`, `chart_of`, `financial_ratios`, `stock_exists` | `sector_trends`와 그 계산 함수. `stock_profile.py`가 쓰는 `ordered_sector`, `ratios_from_rows`, 재무 계정 상수 | `test_peers.py` |
 | `backend/app/analyst.py` | `GET /api/analyst/sectors`, `sector_opinions` | `stock_opinions`, `months_before` | `test_analyst.py` |
 | `backend/app/glossary.py` | 파일 전체 (`GET /api/glossary`) | `glossary` 표와 챗봇의 `chat/glossary.py` | `test_glossary.py` |

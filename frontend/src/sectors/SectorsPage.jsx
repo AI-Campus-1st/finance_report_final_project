@@ -1,29 +1,48 @@
 // 산업군 목록과 흐름 (/sectors, RPT-04). GET /api/sectors/overview. 비로그인 포함 누구나
-// - 선택한 기간의 시장 대비 차이가 큰 순서. 값이 없는 산업군은 맨 뒤
-// - 기간은 주소(?period=)에 두어 산업군을 보고 돌아와도 유지
+// - 정렬: 수익률순(선택한 기간), 최근 관심순(최근 1개월 뉴스 수, GET /api/sectors/news-counts), 가나다순
+//   - 수익률순은 시장 대비 차이로 정렬. 모든 산업군에서 같은 시장 수익률을 뺀 값이라 수익률과 순서가 같음. 값이 없는 산업군은 맨 뒤
+//   - 뉴스 수는 최근 관심순을 골랐을 때만 조회
+// - 기간과 정렬은 주소(?period=&sort=)에 두어 산업군을 보고 돌아와도 유지
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { IconChevron } from '../components/icons.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import useRequest from '../hooks/useRequest.js'
-import { PERIODS, shortDate, signed } from '../reports/common.jsx'
+import { Change, PERIODS, shortDate } from '../reports/common.jsx'
 import { sectorPath } from './paths.js'
 
-function SectorRow({ sector, period }) {
+const SORTS = [
+  ['return', '수익률순'],
+  ['interest', '최근 관심순'],
+  ['name', '가나다순'],
+]
+
+const byName = (a, b) => a.sector_name.localeCompare(b.sector_name, 'ko')
+const byValue = (value) => (a, b) => (value(a) === value(b) ? byName(a, b) : value(b) - value(a))
+
+function sortNote(sort, news) {
+  if (sort === 'name') return '산업군 이름 순서예요'
+  if (sort === 'return') return '수익률이 높은 순서예요. 큰 숫자는 산업군 수익률에서 시장 수익률을 뺀 값이에요'
+  if (!news.news_to) return '수집한 뉴스가 없어 이름 순서로 보여 드려요'
+  return `소속 종목이 나온 뉴스가 많은 순서예요. ${shortDate(news.news_from)}부터 ${shortDate(news.news_to)}까지의 기사예요`
+}
+
+function SectorRow({ sector, period, newsCount }) {
   return (
     <li>
       <Link to={sectorPath(sector.sector_name)} className="list-row">
         <span>
           <span className="list-title">{sector.sector_name}</span>
-          {sector.report_id && (
-            <span>
-              <span className="tag">리포트 있음</span>
+          {(sector.report_id || newsCount != null) && (
+            <span className="meta">
+              {sector.report_id && <span className="tag">리포트 있음</span>}
+              {newsCount != null && <span>뉴스 {newsCount.toLocaleString('ko-KR')}건</span>}
             </span>
           )}
         </span>
         <span className="rank-value">
-          <strong>{signed(sector[`excess_${period}`], '%p')}</strong>
-          <span className="small muted">수익률 {signed(sector[`return_${period}`], '%')}</span>
+          <strong><Change value={sector[`excess_${period}`]} unit="%p" /></strong>
+          <span className="small muted">수익률 <Change value={sector[`return_${period}`]} unit="%" /></span>
         </span>
         <IconChevron />
       </Link>
@@ -36,8 +55,19 @@ export default function SectorsPage() {
   const [params, setParams] = useSearchParams()
   const period = PERIODS.some(([key]) => key === params.get('period')) ? params.get('period') : PERIODS[0][0]
 
-  const excess = (s) => s[`excess_${period}`] ?? -Infinity
-  const sectors = data && [...data.sectors].sort((a, b) => (excess(a) === excess(b) ? 0 : excess(b) - excess(a)))
+  const sort = SORTS.some(([key]) => key === params.get('sort')) ? params.get('sort') : SORTS[0][0]
+  const change = (name, value) => setParams({ period, sort, [name]: value }, { replace: true })
+
+  const isInterest = sort === 'interest'
+  const news = useRequest(() => (isInterest ? api.sectorNewsCounts() : Promise.resolve({})), String(isInterest))
+  const counts = isInterest ? news.data?.counts : null
+  const order = {
+    return: byValue((s) => s[`excess_${period}`] ?? -Infinity),
+    interest: byValue((s) => counts?.[s.sector_name] ?? 0),
+    name: byName,
+  }
+  const sectors = data && [...data.sectors].sort(order[sort])
+  const isReady = !isInterest || counts != null
 
   return (
     <section className="page">
@@ -54,17 +84,32 @@ export default function SectorsPage() {
         <div className="section">
           <div className="chips" role="group" aria-label="기간">
             {PERIODS.map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={key === period} onClick={() => setParams({ period: key }, { replace: true })}>
+              <button key={key} type="button" aria-pressed={key === period} onClick={() => change('period', key)}>
                 최근 {label}
               </button>
             ))}
           </div>
-          <p className="small muted">시장 대비 차이가 큰 순서예요. 산업군 수익률에서 시장 수익률을 뺀 값이에요</p>
-          <ol className="list">
-            {sectors.map((s) => (
-              <SectorRow key={s.sector_name} sector={s} period={period} />
-            ))}
-          </ol>
+          <div className="sort-bar">
+            <p className="small muted">{isReady && sortNote(sort, news.data)}</p>
+            <select className="plain-select" aria-label="정렬" value={sort} onChange={(e) => change('sort', e.target.value)}>
+              {SORTS.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {!isReady && news.error && (
+            <ErrorState message={`뉴스 수를 불러오지 못했어요. ${news.error.message}`} onRetry={news.reload} />
+          )}
+          {!isReady && !news.error && <Loading lines={5} label="뉴스 수를 불러오는 중이에요" />}
+          {isReady && (
+            <ol className="list">
+              {sectors.map((s) => (
+                <SectorRow key={s.sector_name} sector={s} period={period} newsCount={counts?.[s.sector_name]} />
+              ))}
+            </ol>
+          )}
         </div>
       )}
     </section>
