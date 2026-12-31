@@ -378,7 +378,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 등락률 | 종목 리포트와 같은 `price_facts`. 마지막 거래일이 `base_date`가 아니면 거래 없음 |
 | 지수, 산업군 중앙값, 이슈 | 시장 리포트와 같은 날의 산업군 리포트의 `body`. 다시 계산하지 않음 |
 | 새 공시 | `raw_corp_codes`의 고유번호로 찾은 `raw_disclosures`. 사건 여부는 `events`이고 철회된 사건은 제외 |
-| 감사 위험, 재무 부담 | `base_date`와 `filing_date`가 같은 `rule_findings`. 그날 판단이 하나도 없으면 "이 날짜의 판단 자료가 아직 없어요" 표시 |
+| 감사 위험, 재무 부담, 실적 전환 | `base_date`와 `filing_date`가 같은 `rule_findings`. 그날 판단이 하나도 없으면 "이 날짜의 판단 자료가 아직 없어요" 표시 |
 
 - 제목과 요약 3줄은 코드가 작성. LLM을 호출하지 않음
 - 같은 보도자료인지는 기호, 공백, 부제를 뺀 제목으로 비교. 표현이 다르면 2건으로 표시됨

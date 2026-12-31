@@ -191,6 +191,33 @@ def risk_text(finding: RuleFinding) -> str:
     return f"{values.get('balance_date') or year} {debt}로 산업군 상위 {top}%이고, 최근 {values['funding_months']}개월에 {events} 공시가 있어요"
 
 
+def won(amount: float) -> str:
+    '''부호를 뺀 금액. 1억원 미만은 만원 단위'''
+    amount = abs(amount)
+    return f'{amount / 1e8:,.0f}억원' if amount >= 1e8 else f'{amount / 1e4:,.0f}만원'
+
+
+def earnings(db: Session, stocks: list[WatchItem], market: Report, filing_date: date) -> list[dict]:
+    '''같은 기준일에 저장된 실적 전환 판단. 기간이 없는 이전 판단은 사업연도로 표시'''
+    rows = db.scalars(select(RuleFinding).where(
+        RuleFinding.base_date == market.base_date, RuleFinding.filing_date == filing_date,
+        RuleFinding.stock_code.in_([s.code for s in stocks]), RuleFinding.rule == 'earnings_turn').order_by(RuleFinding.seq))
+    items = []
+    for row in rows:
+        values, year = row.values, row.values['fiscal_year']
+        period, previous = values.get('period') or f'{year}년', values.get('previous_period') or f'{year - 1}년'
+        before, now = ('손실', '이익') if values['operating_income'] > 0 else ('이익', '손실')
+        items.append({
+            'stock_code': row.stock_code, 'stock_name': row.stock_name, 'turn': values['turn'],
+            'short': f"{period} 영업이익이 {values['turn'].split()[0]}로 바뀌었어요",
+            'text': f"{previous} 영업{before} {won(values['previous_operating_income'])}에서 "
+                    f"{period} 영업{now} {won(values['operating_income'])}으로 바뀌었어요",
+            'reclassified': bool(values.get('reclassified')),
+            'report_name': values.get('report_name') or f'{year}년 사업보고서',
+            'rcept_no': next((e['rcept_no'] for e in row.evidence if e.get('rcept_no')), None)})
+    return items
+
+
 def risks(db: Session, stocks: list[WatchItem], market: Report, filing_date: date) -> dict:
     '''같은 기준일의 저장된 판단. 판단 자체가 없으면 checked가 거짓'''
     snapshot = (RuleFinding.base_date == market.base_date, RuleFinding.filing_date == filing_date)
@@ -208,8 +235,10 @@ def risks(db: Session, stocks: list[WatchItem], market: Report, filing_date: dat
     return {'checked': checked, 'items': items, 'audit_unknown': [s.name for s in stocks if s.code in unknown]}
 
 
-def first_checks(moves: list[dict], filings: dict, press: dict, risk_names: dict[str, list[str]]) -> list[dict]:
-    '''먼저 확인할 종목. 새로운 일이 있는 종목만 고르고 순서는 기능 명세서 WAT-03의 표'''
+def first_checks(moves: list[dict], filings: dict, press: dict, risk_names: dict[str, list[str]],
+                 turns: dict[str, dict]) -> list[dict]:
+    '''먼저 확인할 종목. 새로운 일이 있는 종목만 고르고 순서는 기능 명세서 WAT-03의 표
+    - 실적 전환은 고른 이유에만 덧붙이고, 고르거나 순서를 정할 때는 사용하지 않음'''
     found = []
     for move in moves:
         code, change = move['stock_code'], move['change']
@@ -233,6 +262,8 @@ def first_checks(moves: list[dict], filings: dict, press: dict, risk_names: dict
             order, label, short, reasons = 5, '새 공시', f'새 공시 {len(rows)}건', [f'새 공시가 {len(rows)}건 나왔어요']
         else:
             continue
+        if turn := turns.get(code):
+            reasons.append(turn['short'] + (' (손익 재분류 영향 있음)' if turn['reclassified'] else ''))
         names = risk_names.get(code, [])
         if names:
             reasons.append(f"{'·'.join(names)}에도 해당해요")
@@ -293,7 +324,8 @@ def build(db: Session, user_id: int, entries: list[UserWatchlist], market: Repor
     risk_names = defaultdict(list)
     for item in risk['items']:
         risk_names[item['stock_code']].append(item['name'])
-    first = first_checks(moves, filings, press, risk_names)
+    turned = earnings(db, stocks, market, filing_date)
+    first = first_checks(moves, filings, press, risk_names, {t['stock_code']: t for t in turned})
     different = [m for m in moves if m['sector_gap'] is not None and m['change'] * m['sector_median'] < 0
                  and abs(m['sector_gap']) >= SECTOR_GAP]
     unchanged = [m['stock_name'] for m in moves if m['change'] is not None and abs(m['change']) < BIG_MOVE
@@ -308,7 +340,7 @@ def build(db: Session, user_id: int, entries: list[UserWatchlist], market: Repor
             'indices': [{'name': i['name'], 'change': i['change']} for i in market.body.get('market', {}).get('indices', [])],
             'filings': [{'stock_name': m['stock_name'], 'total': len(filings[m['stock_code']]),
                          'items': filings[m['stock_code']][:MAX_FILINGS]} for m in moves if m['stock_code'] in filings],
-            'news': news, 'different': different, 'risks': risk, 'unchanged': unchanged,
+            'news': news, 'different': different, 'earnings': turned, 'risks': risk, 'unchanged': unchanged,
         })
 
 

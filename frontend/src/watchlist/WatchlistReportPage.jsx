@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
-import { Change, SignedText, SourceLink, Summary, dartUrl, shortDate, todayKst } from '../reports/common.jsx'
+import { Change, RECLASSIFIED, SignedText, SourceLink, Summary, dartUrl, shortDate, todayKst } from '../reports/common.jsx'
 
 const stockPath = (code) => `/reports/stocks/${encodeURIComponent(code)}`
 const NO_CHANGE = { no_trade: '기준일에 거래가 없었어요', unknown: '등락률을 확인할 수 없어요' }
@@ -197,6 +197,28 @@ function DifferentMoves({ items }) {
   )
 }
 
+function Earnings({ items }) {
+  if (items.length === 0) return null
+  return (
+    <Section title="영업이익이 흑자나 적자로 바뀐 종목">
+      <ul className="list">
+        {items.map((s) => (
+          <li key={s.stock_code} className="source-row">
+            <p className="list-title">{s.stock_name} <span className="tag">{s.turn}</span></p>
+            <p>{s.text}</p>
+            {s.reclassified && (
+              <p className="small muted">
+                {RECLASSIFIED}이 있어요. 비용이나 사업을 다시 분류하면서 흑자와 적자가 달라졌을 수 있어 공시 원문을 함께 확인해 주세요
+              </p>
+            )}
+            {s.rcept_no && <SourceLink url={dartUrl(s.rcept_no)}>{s.report_name}</SourceLink>}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
 function Risks({ risks }) {
   const { checked, items, audit_unknown: unknown } = risks
   return (
@@ -222,6 +244,7 @@ function Risks({ risks }) {
 
 function Report({ report, changed }) {
   const { body } = report
+  const earnings = body.earnings ?? [] // 이전에 저장한 리포트에는 값이 없음
   return (
     <article className="page report">
       <header className="hero">
@@ -243,6 +266,7 @@ function Report({ report, changed }) {
       <Filings groups={body.filings} />
       <News groups={body.news} />
       <DifferentMoves items={body.different} />
+      <Earnings items={earnings} />
       <Risks risks={body.risks} />
       {body.unchanged.length > 0 && (
         <Section title="변화 없는 종목">

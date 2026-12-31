@@ -13,11 +13,14 @@ from app import watchlist_report
 from app.db import get_db
 from app.main import app
 from app.models import RawCorpCode, RawPrice, Report, RuleFinding, StockSector, UserWatchlistReport
-from app.watchlist_report import filing_start, first_checks, headline_of, risk_text, summary_lines, title_key, title_pattern
+from app.watchlist_report import filing_start, first_checks, headline_of, risk_text, summary_lines, title_key, title_pattern, won
 
 URL = '/api/me/watchlist/report'
 BASE, FILING, DAY = date(2026, 12, 29), date(2026, 12, 30), date(2026, 12, 31)
 SECTOR = '제약 및 바이오'
+TURN = {'fiscal_year': 2026, 'period': '2026년 1~3분기', 'previous_period': '2025년 1~3분기', 'report_name': '2026년 3분기보고서',
+        'operating_income': 14_680_000_000.0, 'previous_operating_income': -4_710_000_000.0, 'turn': '흑자 전환',
+        'reclassified': False}
 STOCKS = {'000001': ('가나전자', 'KOSPI', SECTOR, 1.24), '000002': ('다라바이오', 'KOSDAQ', SECTOR, -6.82),
           '000003': ('마바유통', 'KOSPI', '필수소비재', 0.42), '000004': ('사아소재', 'KOSDAQ', '소재', None),
           '000005': ('자차금융', 'KOSPI', '금융', -0.31)}
@@ -60,6 +63,14 @@ def add_market(db, day, base, filing, issues=()):
                       'filing_date': filing.isoformat(), 'issues': list(issues),
                       'market': {'indices': [{'name': 'KOSPI', 'change': 0.35}, {'name': 'KOSDAQ', 'change': -0.42}]},
                       'sectors': [{'sector_name': SECTOR, 'median_1d': 0.5}, {'sector_name': '금융', 'median_1d': None}]}))
+
+
+def add_findings(factory, *rows):
+    with factory.begin() as db:
+        for seq, (code, rule, values) in enumerate(rows):
+            db.add(RuleFinding(base_date=BASE, filing_date=FILING, seq=seq, rule=rule, sector_name=STOCKS[code][2], stock_code=code,
+                               stock_name=STOCKS[code][0], values=values, evidence=[{'type': 'disclosure', 'rcept_no': f'20261114{code}'}],
+                               criteria='기준', rule_version='v'))
 
 
 def add_filing(factory, receipt, code, title, day, event=None, withdrawn=None):
@@ -117,12 +128,9 @@ def test_report_content(client, factory):
     add_filing(factory, '20261230000003', '000003', '불성실공시법인지정예고       (공시번복)', FILING)
     add_filing(factory, '20261229000004', '000001', '기준일 이전 공시', BASE)
     add_press(factory, '1', '가나전자 하도급법 위반 제재')
+    add_findings(factory, ('000003', 'audit_risk', {'fiscal_year': 2025, 'opinions': [], 'going_concern': True}),
+                 ('000003', 'earnings_turn', TURN))
     with factory.begin() as db:
-        for seq, (code, rule, values) in enumerate([
-                ('000003', 'audit_risk', {'fiscal_year': 2025, 'opinions': [], 'going_concern': True}),
-                ('000003', 'earnings_turn', {})]):
-            db.add(RuleFinding(base_date=BASE, filing_date=FILING, seq=seq, rule=rule, sector_name='필수소비재', stock_code=code,
-                               stock_name=STOCKS[code][0], values=values, evidence=[], criteria='기준', rule_version='v'))
         db.add(Report(report_date=DAY, base_date=BASE, kind='sector', sector_name='금융', headline='금융', summary=[],
                       status='generated', rule_version='v', body={
                           'issues': [{'text': '금융 소식이에요', 'sectors': ['금융'], 'companies': [], 'sources': [
@@ -138,7 +146,7 @@ def test_report_content(client, factory):
                                  '먼저 확인할 종목: 마바유통, 다라바이오, 가나전자', '새 공시 3건, 관련 소식 2건이 있어요']
     assert [(f['stock_name'], f['label']) for f in body['first']] == [
         ('마바유통', '주요 공시'), ('다라바이오', '사건 공시'), ('가나전자', '보도자료')]
-    assert body['first'][0]['reason'].endswith('감사 위험에도 해당해요')
+    assert body['first'][0]['reason'].endswith('2026년 1~3분기 영업이익이 흑자로 바뀌었어요. 감사 위험에도 해당해요')
     assert body['first'][1]['reason'] == '유상증자 결정 공시가 나왔어요. 시세 기준일에 -6.82% 움직였어요'
     # 등록한 종목은 모두 표시. 많이 움직인 순서이고 거래가 없던 종목은 마지막
     assert [(m['stock_code'], m['change'], m['index_gap']) for m in body['moves']] == [
@@ -151,6 +159,19 @@ def test_report_content(client, factory):
     assert [(r['stock_code'], r['name']) for r in body['risks']['items']] == [('000003', '감사 위험')]
     assert body['risks']['checked'] and body['risks']['audit_unknown'] == ['자차금융']
     assert body['unchanged'] == ['자차금융']  # 산업군 소식만 있는 종목은 변화 없는 종목
+
+
+def test_earnings_turn_listed_but_does_not_pick_stock(client, factory):
+    old = {'fiscal_year': 2025, 'operating_income': -32_000_000.0, 'previous_operating_income': 210_000_000_000.0, 'turn': '적자 전환'}
+    add_findings(factory, ('000001', 'earnings_turn', {**TURN, 'reclassified': True}), ('000005', 'earnings_turn', old))
+    watch(client)
+    report = opened(client)['report']
+    assert [(e['stock_name'], e['turn'], e['text'], e['reclassified'], e['report_name']) for e in report['body']['earnings']] == [
+        ('가나전자', '흑자 전환', '2025년 1~3분기 영업손실 47억원에서 2026년 1~3분기 영업이익 147억원으로 바뀌었어요', True, '2026년 3분기보고서'),
+        ('자차금융', '적자 전환', '2024년 영업이익 2,100억원에서 2025년 영업손실 3,200만원으로 바뀌었어요', False, '2025년 사업보고서')]
+    assert report['body']['earnings'][0]['rcept_no'].startswith('20261114')
+    assert [f['stock_name'] for f in report['body']['first']] == ['다라바이오']  # 큰 움직임만 있고 실적 전환은 고르지 않음
+    assert report['body']['risks']['items'] == [] and '가나전자' in report['body']['unchanged']
 
 
 def test_withdrawn_event_is_ordinary_filing(client, factory):
@@ -184,12 +205,22 @@ def filing(title='분기보고서', event=None, notable=False):
 def test_order_of_first_checks():
     moves = [move('a', 9.0), move('b'), move('c', -7.0), move('d', 1.0), move('e'), move('f', 4.99)]
     filings = {'b': [filing()], 'd': [filing(event='감자')], 'e': [filing('횡령ㆍ배임혐의발생', notable=True)]}
-    order = [f['stock_code'] for f in first_checks(moves, filings, {}, {})]
+    order = [f['stock_code'] for f in first_checks(moves, filings, {}, {}, {})]
     assert order == ['e', 'd', 'a']
     # 같은 순서면 위험 판단이 있는 종목이 먼저. 판단만 있는 f는 선정하지 않음
-    order = [f['stock_code'] for f in first_checks(moves, {}, {}, {'c': ['재무 부담'], 'f': ['감사 위험']})]
+    order = [f['stock_code'] for f in first_checks(moves, {}, {}, {'c': ['재무 부담'], 'f': ['감사 위험']}, {})]
     assert order == ['c', 'a']
-    assert first_checks([move('f', 4.99)], {}, {}, {}) == []
+    # 실적 전환은 이유에만 덧붙이고 순서와 선정에는 영향 없음
+    turn = {'short': '2026년 1~3분기 영업이익이 적자로 바뀌었어요', 'reclassified': True}
+    found = first_checks(moves, {}, {}, {}, {'c': turn, 'f': turn})
+    assert [f['stock_code'] for f in found] == ['a', 'c']
+    assert found[1]['reason'] == '시세 기준일에 -7.00% 움직였어요. 2026년 1~3분기 영업이익이 적자로 바뀌었어요 (손익 재분류 영향 있음)'
+    assert first_checks([move('f', 4.99)], {}, {}, {}, {}) == []
+
+
+def test_amount_unit():
+    assert [won(x) for x in (-4_710_000_000, 100_000_000, -99_990_000, 1_234_500_000_000)] == [
+        '47억원', '1억원', '9,999만원', '12,345억원']
 
 
 def test_headline_length_and_empty():
