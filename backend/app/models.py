@@ -238,6 +238,7 @@ class RawFinancial(Base):
     account_nm: Mapped[str] = mapped_column(Text, nullable=False)
     thstrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     frmtrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    currency: Mapped[str | None] = mapped_column(String(5))
     rcept_no: Mapped[str] = mapped_column(String(14), nullable=False)
 
 
