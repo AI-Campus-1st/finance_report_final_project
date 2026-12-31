@@ -458,7 +458,9 @@ SECTOR_NAMES = ['IT 서비스', 'IT 하드웨어', '기업 서비스', '반도�
     ('이 산업군에서', []),
     ('해당 업종의 기업 중', []),
     ('', []),
-    ('2차전지 산업에서', None),   # 이름에 없는 말
+    ('2차전지 산업에서', ['배터리 및 전기 장비']),
+    ('이차 전지 업종에서', ['배터리 및 전기 장비']),
+    ('우주 산업에서', None),      # 이름에 없는 말
     ('IT 산업에서', None),        # 둘 이상에 들어 있는 말
     ('소비재 업종에서', None),
     ('전체 산업군에서', None),
@@ -484,6 +486,6 @@ def test_rights_burden_does_not_answer_with_opened_sector(client, use, db_sessio
     use(ReportLLM({}), FakeRetriever([]))
     question = ' 유상증자 공시를 냈고 부채비율이 높은 회사는?'
     assert '표본회사' in ask_report(client, rid, '이 산업군에서' + question).json()['answer']
-    for asked, expected in [(other.split()[0] + ' 산업에서', other), ('2차전지 산업에서', '어느 산업군인지')]:
+    for asked, expected in [(other.split()[0] + ' 산업에서', other), ('우주 산업에서', '어느 산업군인지')]:
         answer = ask_report(client, rid, asked + question).json()['answer']
         assert expected in answer and '표본회사' not in answer

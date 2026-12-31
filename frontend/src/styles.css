@@ -667,6 +667,8 @@ a.relation-node .relation-label { text-decoration: underline; text-decoration-co
 .stock-group:last-child { padding-bottom: 0; }
 .stock-group h3 { margin: 0; font-size: 1rem; }
 .stock-group .source-row { padding: 12px 0; }
+.stock-boxes { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.stock-boxes li { padding: 10px 14px; border-radius: var(--radius-sm); background: var(--surface-2); }
 @media (max-width: 639px) {
   .entry-card { grid-template-columns: 1fr; }
   .pick-list .list-row { flex-direction: column; align-items: stretch; }

@@ -12,7 +12,7 @@ from datetime import date
 from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.orm import Session
 
-from app.chat.events import EventAnswer, disclosure_source, match_sector
+from app.chat.events import NEXT_PAGE, WATCHED, EventAnswer, disclosure_source, match_sector, rest_line, scope_name
 from app.models import Report, RuleFinding
 
 WHOLE = '전체'
@@ -39,6 +39,9 @@ TITLES = text('SELECT rcept_no, report_nm FROM raw_disclosures WHERE rcept_no IN
 class FindingFilter:
     sector: str | None  # None이면 열어 본 리포트의 산업군
     conditions: tuple[str, ...]
+
+    def raw(self) -> dict:
+        return {'sector': self.sector, 'conditions': list(self.conditions)}
 
 
 def parse_finding_filter(raw) -> FindingFilter | None:
@@ -80,12 +83,15 @@ def receipts(finding: RuleFinding) -> list[tuple[str, str]]:
     return found + ([(funding['rcept_no'], f'{funding["event_type"]} 공시')] if funding else [])
 
 
-def answer_findings(db: Session, report: Report, filters: FindingFilter) -> EventAnswer | None:
-    '''조건에 맞는 회사의 수, 목록, 출처. 리포트 기준일의 판단이 저장돼 있지 않으면 None'''
+def answer_findings(db: Session, report: Report, filters: FindingFilter, offset: int = 0,
+                    codes: list[str] | None = None, group: str = WATCHED) -> EventAnswer | None:
+    '''조건에 맞는 회사의 수, 목록, 출처. 리포트 기준일의 판단이 저장돼 있지 않으면 None
+
+    offset은 이어 보기의 시작 위치, codes는 관심 종목이나 앞 답변의 회사로 좁힐 때만 사용'''
     filing = snapshot_filing_date(db, report)
     if filing is None:
         return None
-    sector = None if filters.sector == WHOLE else filters.sector or report.sector_name
+    sector = None if filters.sector == WHOLE else filters.sector or (report.sector_name if codes is None else None)
     if sector is not None and (sector := match_sector(db, report.base_date, sector)) is None:
         return None
 
@@ -98,12 +104,15 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter) -> Even
     companies: dict[str, dict[str, RuleFinding]] = {}
     for row in snapshot:
         tests = [CONDITIONS[name][1] for name in asked[row.rule]]
+        if codes is not None and row.stock_code not in codes:
+            continue
         if (sector is None or row.sector_name == sector) and any(test is None or test(row.values) for test in tests):
             companies.setdefault(row.stock_code, {})[row.rule] = row
     matched = [rows for rows in companies.values() if len(rows) == len(asked)]
+    stocks = [code for code, rows in companies.items() if len(rows) == len(asked)]
 
     every = ' 모두' if len(asked) > 1 else ''
-    lines = [f'{sector or "전체 산업군"}에서 아래 조건에{every} 해당하는 회사는 {len(matched)}곳이에요.']
+    lines = [f'{scope_name(sector, codes, group)}에서 아래 조건에{every} 해당하는 회사는 {len(matched)}곳이에요.']
     for rule, names in asked.items():
         part = '' if RULE_NAMES[rule] in names else f' 중 {" 또는 ".join(names)}'
         criteria = next((row.criteria for row in snapshot if row.rule == rule), None)
@@ -114,9 +123,9 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter) -> Even
     if 'audit_risk' in asked:
         lines.append('감사의견을 확인할 수 없는 회사는 세지 않았어요.')
     if not matched:
-        return EventAnswer('\n'.join(lines), [], [])
+        return EventAnswer('\n'.join(lines), [], [], stocks=[])
 
-    if len(asked) == 1:
+    if len(asked) == 1 and not offset:
         [rule] = asked
         counts = Counter(label for rows in matched for label in details(rule, rows[rule].values)) if rule != 'financial_burden' else {}
         if len(counts) > 1:
@@ -125,30 +134,39 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter) -> Even
 
     changed = [rows['earnings_turn'].stock_name for rows in matched
                if 'earnings_turn' in rows and rows['earnings_turn'].values.get('reclassified')]
-    if changed:
+    if changed and not offset:
         lines.append(f'손익 재분류 영향이 있는 {len(changed)}곳: {", ".join(changed)}. 비용이나 사업을 다시 분류하면서 '
                      '흑자와 적자가 달라졌을 수 있어 공시 원문을 함께 확인해 주세요.')
 
-    limit = DETAIL_LIMIT_BURDEN if 'financial_burden' in asked else DETAIL_LIMIT
+    limit = NEXT_PAGE if offset else DETAIL_LIMIT_BURDEN if 'financial_burden' in asked else DETAIL_LIMIT
+    shown = min(offset + limit, len(matched))
+    if offset:
+        lines.append(f'이 중 {offset + 1}~{shown}번째 회사예요.')
     cited: dict[str, tuple[str, str]] = {}  # 접수번호: (회사 이름, 제목이 없을 때 쓸 이름)
-    for rows in matched[:limit]:
+    for rows in matched[offset:shown]:
         first = next(iter(rows.values()))
         place = [first.sector_name] if sector is None else []
         lines.append('- ' + ' · '.join([first.stock_name, *place, *(d for rule in asked for d in details(rule, rows[rule].values))]))
         for rule in asked:
             for receipt, title in receipts(rows[rule]):
                 cited.setdefault(receipt, (first.stock_name, title))
-    rest = [next(iter(rows.values())) for rows in matched[limit:]]
-    if rest and (sector is not None or len(matched) <= NAME_LIMIT):
+    rest = [next(iter(rows.values())) for rows in matched[shown:]]
+    if offset:
+        pass  # 이름 목록과 산업군별 회사 수는 첫 답변에 표시
+    elif rest and (sector is not None or len(matched) <= NAME_LIMIT):
         lines.append(f'그 밖의 {len(rest)}곳: ' + ', '.join(row.stock_name for row in rest))
     elif rest:
         by_sector = Counter(next(iter(rows.values())).sector_name for rows in matched)
         lines.append('산업군별 회사 수: ' + ', '.join(f'{name} {n}곳' for name, n in by_sector.most_common()))
         lines.append('산업군을 지정하면 회사 이름을 모두 볼 수 있어요.')
+    if rest:
+        named = not offset and (sector is not None or len(matched) <= NAME_LIMIT)
+        lines.append('이름만 적은 회사의 자세한 값은 "나머지 보여 줘"라고 물으면 이어서 볼 수 있어요.' if named else rest_line(len(rest), '곳'))
     if asked.keys() & {'audit_risk', 'financial_burden'}:
         lines.append('조건에 해당하는지만 확인한 결과이고, 매매 판단은 아니에요.')
 
     titles = {row.rcept_no: row.report_nm for row in db.execute(TITLES, {'keys': list(cited)})} if cited else {}
     sources = [disclosure_source(n, key, f'{name} · {(titles.get(key) or title).strip()}', f'{key[:4]}-{key[4:6]}-{key[6:8]}')
                for n, (key, (name, title)) in enumerate(cited.items(), start=1)]
-    return EventAnswer('\n'.join(lines), sources, list(cited))
+    more = {'kind': 'findings', 'offset': shown, 'filter': filters.raw(), 'codes': codes, 'group': group} if rest else None
+    return EventAnswer('\n'.join(lines), sources, list(cited), more, stocks)
