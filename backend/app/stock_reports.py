@@ -44,7 +44,7 @@ def make_report(db, code, prices, today):
     name = stock.stock_name if stock else code
     close = float(current.close)
     facts, claims, complete = price_facts(prices, name, code)
-    summary, basis = stock_summary(db, code, name, current.trade_date, facts, claims)
+    summary, basis = stock_summary(db, code, name, current.trade_date, facts, claims, prices, today)
     report = Report(report_date=today, base_date=current.trade_date, kind='stock', stock_code=code,
                     headline=f'{name[:51]} 종목 리포트', summary=summary,
                     body={'stock_name': name, 'close': close, **basis,

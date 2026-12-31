@@ -17,6 +17,7 @@
 | 챗봇 수정 | [기술 명세서](spec/technical_spec.md) 8장 | [기능 명세서](spec/functions.md) 4-3, [챗봇 평가](eval/chatbot_eval.md) |
 | DB 표, 저장 형식 확인 | [데이터 명세서](spec/data_specification.md) 4 ~ 7장 | `migrations/versions/` |
 | 외부 자료의 이용 조건 확인 | [데이터 명세서](spec/data_specification.md) 3-4 | - |
+| 금융 캘린더의 다음 해 일정 추가 | [데이터 명세서](spec/data_specification.md) 3-5 | `shared/financial_calendar.csv` |
 | 남은 작업, 알려진 문제 확인 | [기술 명세서](spec/technical_spec.md) 14, 15장 | [작업분담](plan/task_assignment.md) |
 | 서버 배포 | [배포](ops/deploy.md) | [데이터 수집](ops/data_collection.md) 1, 2장 |
 | 서버의 수집 실패, 빠진 자료 처리 | [데이터 수집](ops/data_collection.md) 2, 3장 | [문제 해결 기록](ops/troubleshooting.md) |
@@ -129,7 +130,7 @@ flowchart TD
 
 | 연결 | 방식 |
 |---|---|
-| 기능 번호 (`HOM`, `RPT`, `CHT`, `WAT`, `ACC`, `COM`, `GEN`, `DAT`) | 기능 명세서 2장에서 정하고, 기술 명세서, 데이터 명세서, 작업분담, 코드 주석이 같은 번호 사용 |
+| 기능 번호 (`HOM`, `RPT`, `CAL`, `CHT`, `WAT`, `ACC`, `COM`, `GEN`, `DAT`) | 기능 명세서 2장에서 정하고, 기술 명세서, 데이터 명세서, 작업분담, 코드 주석이 같은 번호 사용 |
 | 규칙의 이름과 기준값 | `shared/ontology.json`이 기준. 정한 이유는 기획안 3-3, 계산 방법은 기술 명세서 5-2 |
 | 디자인 명세서와 `frontend/src/styles.css` | 명세서 2, 6-3, 7-1 ~ 7-9장과 `styles.css`의 구역 주석이 같은 번호 사용. 값은 `styles.css`가 기준 |
 | 문제 해결 기록과 챗봇 평가 | 원인과 해결은 문제 해결 기록, 회차별 시험 결과는 챗봇 평가 |

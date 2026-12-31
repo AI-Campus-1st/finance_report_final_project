@@ -41,7 +41,7 @@ def make_draft(findings=FINDINGS):
     return {'kind': 'sector', 'sector_name': SECTOR, 'base_date': '2026-12-02', 'claims': common.group_claims(findings, STOCKS),
             'names': ['가나전자', '다라화학', '마바3S', '레이', '바사제약', SECTOR],
             'body': {'filing_date': '2026-12-04', 'trend': trend, 'events': {'전환사채': {'recent': 8, 'monthly_average': 2.58}},
-                     'new_events': [], 'fiscal_year': 2025, 'audit_unknown': 0, 'watch': ['증권사 의견의 변경 여부'],
+                     'new_events': [], 'fiscal_year': 2025, 'audit_unknown': 0, 'watch': ['증권사 의견의 변경 여부'], 'calendar': [],
                      'leaders': [{'stock_name': '가나전자', 'revenue_growth': 10.88, 'op_margin': None, 'debt_ratio': 29.94}]}}
 
 
@@ -369,3 +369,24 @@ def test_report_facts_add_sector_facts(events, recent, new_events, lines):
     draft['body'] |= {'events': events, 'new_events': new_events}
     added = [f'최근 1개월 사건 공시 {recent}건', *lines, '2025년 사업연도 감사의견을 확인할 수 없는 회사 0개', '확인할 점: 증권사 의견의 변경 여부']
     assert common.report_facts(draft) == [*common.body_lines(draft), *added, *(line for c in draft['claims'] for line in common.claim_lines(c))]
+
+
+EVENT = {'date': '2027-01-14', 'kind': 'rate_kr', 'title': '한국 기준금리 결정', 'stock_code': None, 'rcept_no': None, 'since': '2026-12-29',
+         'moves': [{'name': 'KOSPI', 'change': 1.2, 'unit': '%'}, {'name': '국고채 3년 금리', 'change': -0.012, 'unit': '%p'}]}
+
+
+@pytest.mark.parametrize('text, allowed', [
+    ('1월 14일 한국 기준금리 결정을 앞두고 KOSPI는 12월 29일부터 +1.20% 움직였어요', True),
+    ('1월 14일 한국 기준금리 결정을 앞두고 KOSPI가 1.20% 내렸어요', False),      # 방향이 다름
+    ('1월 15일 한국 기준금리 결정을 앞두고 KOSPI는 +1.20% 움직였어요', False),     # 날짜가 다름
+    ('기준금리 결정이 KOSPI에 +1.20% 선반영됐어요', False),                       # 움직임의 해석
+    ('1월 14일 기준금리 인하가 예상돼 KOSPI는 +1.20% 움직였어요', False),
+])
+def test_summary_about_upcoming_event_is_checked(text, allowed):
+    draft = make_draft()
+    draft['body']['calendar'] = [EVENT]
+    assert common.calendar_line(EVENT) in common.report_facts(draft)
+    if allowed:
+        return common.check(draft, written(summary=[text]))
+    with pytest.raises(ValueError):
+        common.check(draft, written(summary=[text]))

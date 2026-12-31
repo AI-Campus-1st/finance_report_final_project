@@ -69,6 +69,53 @@
     "watch": [
       "전환사채 발행 조건의 정정 공시와 납입 결과",
       "다음 정기보고서의 부채비율"
+    ],
+    "calendar": [
+      {
+        "date": "2027-01-01",
+        "kind": "holiday_kr",
+        "title": "한국 증시 휴장 (신정)",
+        "stock_code": null,
+        "rcept_no": null,
+        "since": "2026-12-16",
+        "moves": [
+          {
+            "name": "배터리 및 전기 장비",
+            "change": -0.8,
+            "unit": "%"
+          },
+          {
+            "name": "KOSPI",
+            "change": 1.24,
+            "unit": "%"
+          },
+          {
+            "name": "KOSDAQ",
+            "change": -0.35,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "date": "2027-01-08",
+        "kind": "earnings",
+        "title": "가상전지 실적발표",
+        "stock_code": "000001",
+        "rcept_no": "20261229000009",
+        "since": "2026-12-22",
+        "moves": [
+          {
+            "name": "가상전지",
+            "change": 3.1,
+            "unit": "%"
+          },
+          {
+            "name": "KOSPI",
+            "change": 0.42,
+            "unit": "%"
+          }
+        ]
+      }
     ]
   },
   "claims": [

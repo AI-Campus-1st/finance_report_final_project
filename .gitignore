@@ -9,6 +9,7 @@ data/**
 !data/**/.gitkeep
 *.csv
 !shared/glossary_terms.csv
+!shared/financial_calendar.csv
 *.parquet
 *.pkl
 *.joblib

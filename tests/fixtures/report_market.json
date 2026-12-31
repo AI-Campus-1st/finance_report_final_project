@@ -185,7 +185,74 @@
         "post_id": "1"
       }
     ],
-    "analyst_headline": "반도체 업종에 비중확대 의견이 나왔어요"
+    "analyst_headline": "반도체 업종에 비중확대 의견이 나왔어요",
+    "calendar": [
+      {
+        "date": "2027-01-01",
+        "kind": "holiday_kr",
+        "title": "한국 증시 휴장 (신정)",
+        "stock_code": null,
+        "rcept_no": null,
+        "since": "2026-12-16",
+        "moves": [
+          {
+            "name": "KOSPI",
+            "change": 1.24,
+            "unit": "%"
+          },
+          {
+            "name": "KOSDAQ",
+            "change": -0.35,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "date": "2027-01-08",
+        "kind": "earnings",
+        "title": "가상전지 실적발표",
+        "stock_code": "000001",
+        "rcept_no": "20261229000009",
+        "since": "2026-12-22",
+        "moves": [
+          {
+            "name": "가상전지",
+            "change": 3.1,
+            "unit": "%"
+          },
+          {
+            "name": "KOSPI",
+            "change": 0.42,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "date": "2027-01-13",
+        "kind": "cpi_us",
+        "title": "미국 소비자물가지수 발표",
+        "stock_code": null,
+        "rcept_no": null,
+        "since": "2026-12-28",
+        "moves": [
+          {
+            "name": "KOSPI",
+            "change": 0.42,
+            "unit": "%"
+          },
+          {
+            "name": "KOSDAQ",
+            "change": -0.18,
+            "unit": "%"
+          },
+          {
+            "name": "국고채 3년 금리",
+            "change": -0.012,
+            "unit": "%p"
+          }
+        ]
+      }
+    ]
   },
   "claims": [
     {

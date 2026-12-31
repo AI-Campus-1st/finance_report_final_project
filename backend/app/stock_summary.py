@@ -3,14 +3,17 @@
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.financial_calendar import event_fact, stock_events
 from app.models import Report, StockSector
 
 
-def stock_summary(db: Session, code, name, base_date, facts, claims):
+def stock_summary(db: Session, code, name, base_date, facts, claims, prices, report_date):
     '''요약과 `body`에 저장할 값. 시장 리포트가 없으면 종가와 등락률 문장만 사용'''
-    sector = db.scalar(select(StockSector.sector_name).where(
+    stock = db.scalar(select(StockSector).where(
         StockSector.stock_code == code, StockSector.base_date <= base_date,
     ).order_by(StockSector.base_date.desc()).limit(1))
+    sector = stock.sector_name if stock else None
+    calendar = stock_events(db, code, name, stock.market if stock else None, prices, base_date, report_date)
     reports = db.scalars(select(Report).where(
         Report.base_date == base_date,
         or_(Report.kind == 'market', (Report.kind == 'sector') & (Report.sector_name == sector)),
@@ -55,6 +58,6 @@ def stock_summary(db: Session, code, name, base_date, facts, claims):
         rest = facts[:1]
     return [*summary, *rest][:3], {
         # 이슈는 출처와 함께 `issues`로 챗봇에 전달
-        'facts': [*lines, *facts], 'issues': issues,
+        'facts': [*lines, *facts, *map(event_fact, calendar)], 'issues': issues, 'calendar': calendar,
         'market_basis_complete': bool(market and (sector_report or sector is None)),
     }
