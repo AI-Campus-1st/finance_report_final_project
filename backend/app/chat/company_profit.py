@@ -24,13 +24,19 @@ THAN_LAST_YEAR = re.compile(r'전년\s*도?\s*(?:대비|보다|에\s*비해)')  
 CURRENCIES = {None: '원', 'KRW': '원', 'USD': '달러'}
 
 
-def amount_text(amount: Decimal, currency: str | None) -> str:
-    '''금액의 크기. 1조 이상은 억, 1만 이상은 만 단위로 반올림'''
-    n, unit = abs(int(amount)), CURRENCIES.get(currency, currency)
+def rounded(amount: Decimal | int) -> int:
+    '''화면에 표시할 단위로 반올림. 1조 이상은 억, 1만 이상은 만 단위'''
+    n = abs(int(amount))
+    step = 10 ** 8 if n >= 10 ** 12 else 10 ** 4 if n >= 10 ** 4 else 1
+    n = (n + step // 2) // step * step
+    return n if amount >= 0 else -n
+
+
+def amount_text(amount: Decimal | int, currency: str | None) -> str:
+    '''금액의 크기'''
+    n, unit, parts = abs(rounded(amount)), CURRENCIES.get(currency, currency), []
     if n < 10 ** 4:
         return f'{n:,}{unit}'
-    step = 10 ** 8 if n >= 10 ** 12 else 10 ** 4
-    n, parts = (n + step // 2) // step * step, []
     for name, size in (('조', 10 ** 12), ('억', 10 ** 8), ('만', 10 ** 4)):
         if n >= size:
             parts.append(f'{n // size:,}{name}')
@@ -55,17 +61,31 @@ def change_line(now: Decimal, before: Decimal, year: int, currency: str | None) 
     return f'{past}였고, {abs(float(now / before) - 1) * 100:,.1f}% {"늘었어요" if grew else "줄었어요"}.'
 
 
+def percent(part: Decimal | None, whole: Decimal | None) -> float | None:
+    return None if part is None or not whole else round(float(part / whole) * 100, 1)
+
+
+def annual_rows(db: Session, code: str, cutoff: str) -> tuple[int | None, list[RawFinancial]]:
+    '''cutoff까지 접수된 가장 최근 사업보고서의 (사업연도, 재무제표 행)'''
+    annual = (RawCorpCode.stock_code == code, RawFinancial.reprt_code == ANNUAL_REPORT,
+              func.substr(RawFinancial.rcept_no, 1, 8) <= cutoff)
+    year = db.scalar(select(func.max(RawFinancial.bsns_year))
+                     .join(RawCorpCode, RawCorpCode.corp_code == RawFinancial.corp_code).where(*annual))
+    if year is None:
+        return None, []
+    return year, main_statements(db.scalars(
+        select(RawFinancial).join(RawCorpCode, RawCorpCode.corp_code == RawFinancial.corp_code)
+        .where(*annual, RawFinancial.bsns_year == year).order_by(RawFinancial.sj_div, RawFinancial.row_no)).all())
+
+
 def margin_lines(db: Session, stock: StockSector, rows: list[RawFinancial], operating: RawFinancial, year: int, cutoff: str) -> list[str]:
     '''영업이익률, 전년과의 차이, 같은 시장·산업군 회사의 중앙값'''
-    def margin(profit, sales) -> float | None:
-        return None if profit is None or not sales else round(float(profit / sales) * 100, 1)
-
     revenue = find_account(rows, REVENUE)
-    now = margin(operating.thstrm_amount, revenue and revenue.thstrm_amount)
+    now = percent(operating.thstrm_amount, revenue and revenue.thstrm_amount)
     if now is None:
         return [f'영업이익률은 {year}년 사업보고서에서 매출액을 확인할 수 없어 계산할 수 없어요.']
     lines = [f'영업이익률은 {year}년 사업보고서({"연결" if operating.fs_div == "CFS" else "별도"}) 기준 {now:,.1f}%예요.']
-    before = margin(operating.frmtrm_amount, revenue.frmtrm_amount)
+    before = percent(operating.frmtrm_amount, revenue.frmtrm_amount)
     if before is not None:
         gap = round(now - before, 1)  # 화면에 표시한 두 값의 차이
         lines.append(f'전년({year - 1}년) {before:,.1f}%보다 {abs(gap):,.1f}%p {"높아졌어요" if gap > 0 else "낮아졌어요"}.' if gap else
@@ -96,15 +116,9 @@ def answer_company_profit(db: Session, report: Report, code: str, question: str)
         return None
 
     cutoff = last.strftime('%Y%m%d')
-    annual = (RawCorpCode.stock_code == code, RawFinancial.reprt_code == ANNUAL_REPORT,
-              func.substr(RawFinancial.rcept_no, 1, 8) <= cutoff)
-    year = db.scalar(select(func.max(RawFinancial.bsns_year))
-                     .join(RawCorpCode, RawCorpCode.corp_code == RawFinancial.corp_code).where(*annual))
+    year, rows = annual_rows(db, code, cutoff)
     if year is None or asks_other_period(THAN_LAST_YEAR.sub('', question), year):
         return None
-    rows = main_statements(db.scalars(
-        select(RawFinancial).join(RawCorpCode, RawCorpCode.corp_code == RawFinancial.corp_code)
-        .where(*annual, RawFinancial.bsns_year == year).order_by(RawFinancial.sj_div, RawFinancial.row_no)).all())
     row = find_account(rows, OPERATING_INCOME)
     if row is None:
         return None

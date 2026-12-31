@@ -158,7 +158,7 @@ def named_companies(db: Session, report: Report | None, question: str) -> list[s
     names = [name for name in db.scalars(select(StockSector.stock_name).where(StockSector.base_date == day)) if len(name) > 1 and name in question]
     found = []
     for name in sorted(names, key=len, reverse=True):  # '두산에너빌리티' 안의 '두산'을 따로 세지 않도록 긴 이름부터 찾고 지움
-        rest = re.sub(rf'(?<![가-힣A-Za-z0-9]){re.escape(name)}(?:{WORD_END}|(?=유상증자|부채비율|영업이익|재무))', ' ', question)
+        rest = re.sub(rf'(?<![가-힣A-Za-z0-9]){re.escape(name)}(?:{WORD_END}|(?=보다|하고|대비|vs|VS|중(?![가-힣])|유상증자|부채비율|영업이익|재무))', ' ', question)
         if rest != question:
             found.append(name)
             question = rest

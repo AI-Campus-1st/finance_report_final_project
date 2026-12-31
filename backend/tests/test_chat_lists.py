@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.chat import returns, rights_burden, service
+from app.chat.company_compare import answer_company_compare, compared_stocks
 from app.chat.company_profit import amount_text
 from app.chat.events import EventFilter, parse_event_filter, pick_sector
 from app.models import RawCorpCode, RawFinancial, Report, ServerSession, StockSector, UserWatchlist
@@ -492,6 +493,105 @@ def test_name_inside_longer_name_is_not_another_company(db_session, market, ques
             db.add(StockSector(base_date=BASE, stock_code=f'90000{n}', stock_name=name, market='KOSPI', sector_name=GOODS))
         db.commit()
         assert set(rights_burden.named_companies(db, db.get(Report, market), question)) == companies
+
+
+# ---------- 회사 2곳 비교 ----------
+
+@pytest.mark.parametrize('question', [
+    '회사000001과 회사000003 영업이익률 비교해 줘', '회사000001랑 회사000003 중 영업이익률이 더 높은 곳은?', '회사000001이 회사000003보다 영업이익률이 높아?',
+    '회사000001 vs 회사000003 영업이익률', '회사000001, 회사000003의 2025년 영업이익률 차이는 얼마야?'])
+@pytest.mark.parametrize('stock', [None, '회사000001'])
+def test_two_companies_are_compared(client, use, margin, question, stock):  # noqa: F811
+    data, llm = chat(client, use, question, {'stock': stock}, FakeRetriever([chunk(1, 'press')], corp='00000001'))
+    assert data['answer'].split('\n') == ['2025년 사업보고서(연결)의 영업이익률을 비교했어요.', '- 회사000001: 10.0%', '- 회사000003: 5.0%',
+                                          '회사000001 쪽이 5.0%p 더 높아요.']
+    assert [s['title'].split(' · ')[0] for s in data['sources']] == ['회사000001', '회사000003'] and len(llm.calls) == 1
+
+
+def test_two_companies_debt_and_amount(client, use, margin):  # noqa: F811
+    data, _ = chat(client, use, '회사000003과 회사000001의 부채비율과 영업이익을 비교해 줘')
+    assert data['answer'].split('\n') == [
+        '2025년 사업보고서(연결)의 부채비율을 비교했어요.', '- 회사000003: 50.0%', '- 회사000001: 150.0%', '회사000001 쪽이 100.0%p 더 높아요.',
+        '2025년 사업보고서(연결)의 영업이익을 비교했어요.', '- 회사000003: 5원 흑자', '- 회사000001: 200억 원 흑자', '회사000001 쪽이 200억 원 더 많아요.']
+
+
+@pytest.mark.parametrize('question', [
+    '회사000001과 테슬라 영업이익률 비교해 줘', '회사000001과 회사000003, 하이얼 영업이익률 비교해 줘', '회사000001, 회사000003, 회사000005 영업이익률 비교해 줘',
+    '회사000001과 회사000003보다 영업이익률이 높은 회사는?', '회사000001과 회사000003 3분기 영업이익률 비교', '회사000001과 회사000003 2023년 영업이익률 비교',
+    '회사000001과 회사000003의 영업이익률이 다른 이유는?', '회사000001과 회사000003 매출과 영업이익률 비교', '회사000001과 회사000003 중 영업이익률이 더 늘어난 곳은?',
+    '회사000001과 회사000003 영업이익률 업종 평균과 비교해 줘'])
+def test_other_comparisons_use_existing_flow(client, use, margin, question):  # noqa: F811
+    data, _ = chat(client, use, question)
+    assert '비교했어요' not in data['answer']
+
+
+@pytest.mark.parametrize('first,second,expected', [
+    (300_000_000, -500_000_000, '회사000001 쪽만 흑자예요.'), (-300_000_000, -500_000_000, '회사000003 쪽의 적자가 2억 원 더 커요.'),
+    (300_000_000, 300_000_000, '두 회사가 같아요.')])
+def test_profit_comparison_sentence(client, use, profit, compared, first, second, expected):  # noqa: F811
+    profit(first)
+    profit(second, corp_code='00000003')
+    data, _ = chat(client, use, '회사000001과 회사000003 영업이익 비교해 줘')
+    assert data['answer'].split('\n')[-1] == expected
+
+
+def test_profits_in_other_currencies_are_not_compared(client, use, profit, compared):  # noqa: F811
+    profit(300_000_000)
+    profit(500_000_000, corp_code='00000003', currency='USD')
+    data, _ = chat(client, use, '회사000001과 회사000003 영업이익 비교해 줘')
+    assert '- 회사000003: 5억 달러 흑자' in data['answer'] and '통화가 달라' in data['answer'] and '더 많아요' not in data['answer']
+
+
+def test_comparison_shows_different_reports(client, use, profit, compared, db_session):  # noqa: F811
+    with db_session() as db:
+        db.add(RawCorpCode(corp_code='00000002', corp_name='회사000002', stock_code='000002'))
+        db.commit()
+    profit(300_000_000)
+    profit(500_000_000, corp_code='00000002', year=2024, fs_div='OFS')
+    data, _ = chat(client, use, '회사000001과 회사000002 영업이익 비교해 줘')
+    assert '- 회사000001: 3억 원 흑자 (2025년 연결)' in data['answer'] and '- 회사000002: 5억 원 흑자 (2024년 별도)' in data['answer']
+    assert data['answer'].endswith('차이는 참고로만 봐 주세요.')
+
+
+def test_comparison_without_ratio(client, use, margin, db_session):  # noqa: F811
+    with db_session() as db:
+        db.scalars(select(RawFinancial).where(RawFinancial.corp_code == '00000001', RawFinancial.account_nm == '자본총계')).one().thstrm_amount = -200
+        db.scalars(select(RawFinancial).where(RawFinancial.corp_code == '00000003', RawFinancial.account_nm == '매출액')).one().thstrm_amount = 0
+        db.commit()
+    data, _ = chat(client, use, '회사000001과 회사000003 부채비율과 영업이익률 비교해 줘')
+    assert '- 회사000001: 자본총계가 0보다 작아' in data['answer'] and '- 회사000003: 매출액을 확인할 수 없어' in data['answer']
+    assert '더 높아요' not in data['answer']
+
+
+@pytest.mark.parametrize('question,open_code,companies', [
+    ('이 회사와 회사000003 영업이익률 비교해 줘', '000001', ['000001', '000003']), ('네이버와 회사000003 영업이익률 비교해 줘', None, ['035420', '000003']),
+    ('이 회사와 테슬라 영업이익률 비교해 줘', '000001', None), ('회사000001 영업이익률은?', '000001', None), ('회사000003과 비교하면 영업이익률이 높아?', None, None)])
+def test_compared_company_names(db_session, margin, profit, market, question, open_code, companies):
+    with db_session() as db:
+        db.add(StockSector(base_date=BASE, stock_code='035420', stock_name='NAVER', market='KOSPI', sector_name=GOODS))
+        db.add(RawCorpCode(corp_code='00266961', corp_name='NAVER', stock_code='035420'))
+        db.commit()
+        profit(5, corp_code='00266961')
+        found = answer_company_compare(db, db.get(Report, market), question, open_code)
+        assert (found and found.stocks) == companies
+
+
+def test_alias_inside_official_name_is_kept(db_session, market):
+    with db_session() as db:
+        for code, name in (('122870', '와이지엔터테인먼트'), ('037270', 'YG PLUS')):
+            db.add(StockSector(base_date=BASE, stock_code=code, stock_name=name, market='KOSPI', sector_name=GOODS))
+        db.commit()
+        stocks, question = compared_stocks(db, db.get(Report, market), 'YG와 YG PLUS 영업이익 비교', None)
+        assert {s.stock_code for s in stocks} == {'122870', '037270'} and question == '와이지엔터테인먼트와 YG PLUS 영업이익 비교'
+
+
+def test_alias_with_group_name_is_one_company(db_session, market):
+    with db_session() as db:
+        for code, name in (('000660', 'SK하이닉스'), ('034730', 'SK')):
+            db.add(StockSector(base_date=BASE, stock_code=code, stock_name=name, market='KOSPI', sector_name=GOODS))
+        db.commit()
+        assert [s.stock_code for s in compared_stocks(db, db.get(Report, market), 'SK 하이닉스 부채비율은?', None)[0]] == ['000660']
+        assert {s.stock_code for s in compared_stocks(db, db.get(Report, market), 'SK와 하이닉스 부채비율은?', None)[0]} == {'000660', '034730'}
 
 
 def test_company_name_with_excluded_word(client, use, profit, db_session):  # noqa: F811
