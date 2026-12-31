@@ -196,7 +196,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
   - EPS: 34개 종목에서 네이버 분기 EPS 4개의 합과 5% 이내로 같음
   - BPS: DART 2026년 3분기 지배기업 자본을 상장주식 수(우선주 포함)로 나눈 값과의 차이는 중앙값 0.46%, 3개 종목은 10% 초과. 자기주식을 세는 방법이 다른 것으로 추정
 - ROE는 네이버 화면의 값과 다름. 네이버의 분기 ROE는 적자인데 양수인 종목이 있어(우리기술 EPS -162원, ROE 19.05%) 함께 표시하는 EPS, BPS로 계산
-- `raw_financials`를 쓰지 않는 이유: 2026년 분기 누적 금액(7-1)이 로컬과 서버 DB에 채워져 있지 않아(2026-12-31) 최근 4분기 순이익을 계산할 수 없고, 재무제표는 매주 수집
+- `raw_financials`를 쓰지 않는 이유: 재무제표를 매주 수집해 새 보고서가 늦게 반영되고, 분기 누적 금액(7-1)을 채우지 않은 DB에서는 최근 4분기 순이익을 계산할 수 없음
 - Yahoo Finance(`https://query1.finance.yahoo.com/v8/finance/chart/{종목코드}.KS`)를 쓰지 않는 이유: 응답은 하지만 2026-12-30 삼성전자의 마지막 값이 15:30의 176,100원으로 네이버의 176,500원(20:00)과 다르고, 장 상태와 EPS, BPS가 없음
 - 전 거래일 대비 값은 KRX 공식 종가 기준. 장이 끝난 뒤의 현재가는 다음 영업일에 공개되는 KRX 공식 종가와 다를 수 있음
 - 로컬과 서버(EC2)에서 모두 응답 확인. 휴장일에 확인했으므로 장 중과 16:00 ~ 20:00의 응답은 확인 전
@@ -551,7 +551,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | `sector_move` 산업 동반 움직임 | 산업군 | `sector_median`, `market_median`, `same_direction`, `stock_count` |
 | `stock_move` 종목 고유 움직임 | 회사 | `change`, `sector_median` |
-| `event_surge` 사건 집중 | 산업군 | `event_type`, `recent`, `monthly_average` |
+| `event_surge` 사건 집중 | 산업군 | `event_type`, `recent`, `monthly_average`. `rule_findings`에만 저장하며 `report_claims`에는 `report-v5`까지의 리포트에만 있음 |
 | `opinion_gap` 의견과 흐름 비교 | 산업군, 회사 | `opinion`, `return_1m`, `market_return_1m` |
 | `financial_burden` 재무 부담 | 회사 | `fiscal_year`, `balance_date`(예: 2026년 9월 말), `report_name`, `debt_ratio`, `capital_impaired`, `sector_cutoff` |
 | `earnings_turn` 실적 전환 | 회사 | `fiscal_year`, `period`(예: 2026년 1~3분기), `previous_period`, `report_name`, `operating_income`, `previous_operating_income`, `turn`, `reclassified`(손익 재분류 영향 여부) |

@@ -14,7 +14,7 @@ from app.models import RawCorpCode, RawFinancial, StockSector
 from app.peers import (ANNUAL_REPORT, EQUITY, FINANCIAL_SECTOR, LIABILITIES, NET_INCOME, OPERATING_INCOME, REVENUE, find_account,
                        main_statements)
 
-ACCOUNTS = {'매출액': REVENUE, '영업이익': OPERATING_INCOME, '순이익': NET_INCOME, '부채총계': LIABILITIES}
+ACCOUNTS = {'매출': REVENUE, '영업이익': OPERATING_INCOME, '순이익': NET_INCOME, '부채총계': LIABILITIES}
 RATIOS = {'영업이익률': (OPERATING_INCOME, REVENUE), '부채비율': (LIABILITIES, EQUITY)}
 SIGNED = ('영업이익', '순이익')  # 흑자·적자를 함께 표시하는 항목
 LATEST, HALF = '최근 분기', '상반기'
@@ -57,6 +57,11 @@ class Statement:
         # 12월 결산이 아닌 회사의 3분기는 7~9월이 아니므로 기간의 끝을 함께 표시
         ends = f', {closed[1]}년 {int(closed[2])}월까지' if closed and (int(closed[1]), int(closed[2])) != (self.year, month) else ''
         return f'{self.year}년 {self.period}({self.basis}{ends})'
+
+    @property
+    def no_revenue(self) -> str:
+        '''은행, 보험, 금융지주 등'''
+        return f'{"사업보고서" if self.period is None else "보고서"}에 매출액 항목이 없어요'
 
     def before(self, account) -> str:
         '''전년 값의 이름. 재무상태표는 기말 잔액끼리 비교'''
@@ -132,6 +137,10 @@ def cards(statements: list[Statement], named: bool = False) -> tuple[list[dict],
     return sources, keys
 
 
+def account_name(metric: str, row: RawFinancial) -> str:
+    return '매출(영업수익)' if metric == '매출' and '영업수익' in row.account_nm else metric
+
+
 def state(metric: str, amount: Decimal, currency: str | None) -> str:
     '''금액. 이익은 흑자·적자를 함께 표시'''
     if not amount:
@@ -161,11 +170,11 @@ def metric_line(item: Statement, metric: str) -> str:
         name = item.before(RATIOS[metric][0])
         return f'- {metric}: {now:,.1f}%' + (f' ({name} {before:,.1f}%)' if before is not None and before >= 0 else '')
     account = ACCOUNTS[metric]
-    now, before = item.amount(account), item.amount(account, before=True)
+    row, now, before = item.row(account), item.amount(account), item.amount(account, before=True)
     if now is None:
-        return f'- {metric}: 보고서에서 확인할 수 없어요'
-    currency = item.row(account).currency
-    line = f'- {metric}: {state(metric, now, currency)}'
+        return f'- {metric}: {item.no_revenue if metric == "매출" and row is None else "보고서에서 확인할 수 없어요"}'
+    currency = row.currency
+    line = f'- {account_name(metric, row)}: {state(metric, now, currency)}'
     if before is None:
         return line
     moved = change(metric, now, before)
@@ -173,8 +182,9 @@ def metric_line(item: Statement, metric: str) -> str:
 
 
 def answer_amounts(item: Statement, metrics: list[str]) -> EventAnswer | None:
-    '''보고서 1건의 항목을 한 줄씩 표시. 확인할 수 있는 항목이 없으면 None'''
-    if all((item.ratio(m) if m in RATIOS else item.amount(ACCOUNTS[m])) is None for m in metrics):
+    '''보고서 1건의 항목을 한 줄씩 표시. 확인할 수 있는 항목이 없으면 None. 매출액 항목이 없는 회사는 없다고 답변'''
+    if (all((item.ratio(m) if m in RATIOS else item.amount(ACCOUNTS[m])) is None for m in metrics)
+            and not ('매출' in metrics and item.row(REVENUE) is None)):
         return None
     lines = [f'{item.stock.stock_name}의 {item.label} 기준 값이에요.', *(metric_line(item, metric) for metric in metrics)]
     if item.period not in (None, HALF) and item.report in CUMULATIVE:

@@ -321,6 +321,10 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
   .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
 
+/* 새 버전 안내: 가운데의 토스트, 오른쪽의 챗봇 버튼과 겹치지 않게 왼쪽 아래 */
+.update-notice { position: fixed; z-index: 25; left: var(--gutter); bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: var(--space-sm); padding: 8px 8px 8px 18px; border-radius: var(--radius-md); background: var(--canvas); font-size: 0.9375rem; font-weight: 600; box-shadow: var(--shadow-float); }
+.shell:has(.update-notice) .footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)); } /* 면책 문구를 가리지 않게 */
+
 /* ---------- 7-9. 상태 화면 ---------- */
 .state { display: grid; justify-items: center; gap: var(--space-xs); padding: 44px var(--space-sm); text-align: center; }
 .state-title { font-size: 1.1875rem; font-weight: 750; letter-spacing: -0.03em; }

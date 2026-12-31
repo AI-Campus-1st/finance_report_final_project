@@ -46,8 +46,8 @@ def make_draft(findings=FINDINGS):
 
 
 DRAFT = make_draft()
-TEXTS = ['가나전자는 +12.37%, 마바3S는 -10.29%로 크게 움직였어요', '전환사채 공시가 최근 1개월 8건으로 월평균 2.58건보다 많아요',
-         '가나전자는 매수 의견과 달리 최근 1개월 -16.79%예요', '부채비율이 산업군 상위 25%이고 최근 6개월에 자금 조달 공시를 낸 회사는 2개이고, 다라화학은 181.13%예요']
+TEXTS = ['가나전자는 +12.37%, 마바3S는 -10.29%로 크게 움직였어요', '가나전자는 매수 의견과 달리 최근 1개월 -16.79%예요',
+         '부채비율이 산업군 상위 25%이고 최근 6개월에 자금 조달 공시를 낸 회사는 2개이고, 다라화학은 181.13%예요']
 
 
 def written(texts=TEXTS, **change):
@@ -55,9 +55,10 @@ def written(texts=TEXTS, **change):
 
 
 def test_group_claims_by_rule():
-    assert [c['rule'] for c in DRAFT['claims']] == ['stock_move', 'event_surge', 'opinion_gap', 'financial_burden']
-    assert [c['tone'] for c in DRAFT['claims']] == ['neutral', 'neutral', 'neutral', 'negative']
-    burden_claim = DRAFT['claims'][3]
+    assert 'event_surge' in {f['rule'] for f in FINDINGS}  # 사건 집중은 판단이 있어도 문장을 쓰지 않음
+    assert [c['rule'] for c in DRAFT['claims']] == ['stock_move', 'opinion_gap', 'financial_burden']
+    assert [c['tone'] for c in DRAFT['claims']] == ['neutral', 'neutral', 'negative']
+    burden_claim = DRAFT['claims'][2]
     assert burden_claim['values']['count'] == 2 and [i['stock_code'] for i in burden_claim['values']['items']] == ['A', 'B']
     assert [e['rcept_no'] for e in burden_claim['evidence']] == ['financial_burdenA', 'financial_burdenB']
     assert all((c['values']['rule_name'], c['values']['criteria']) == (common.RULES[c['rule']], common.CRITERIA[c['rule']])
@@ -69,9 +70,8 @@ def test_group_claims_limits():
     audit = finding('audit_risk', 'A', '가나전자', fiscal_year=2025, opinions=['의견거절'], going_concern=True)
     together = finding('sector_move', sector_median=3.0, market_median=0.2, same_direction=4, stock_count=5)
     listing = listed('가나전자', '상장폐지 사유 발생')
-    assert len(common.group_claims([*FINDINGS, *turns, audit, together], STOCKS)) == 7
     claims = common.group_claims([*FINDINGS, *turns, audit, together, listing], STOCKS)
-    assert len(claims) == 7 and 'stock_move' not in {c['rule'] for c in claims}
+    assert [c['rule'] for c in claims] == list(common.CLAIM_ORDER)
     turn = next(c for c in claims if c['rule'] == 'earnings_turn')
     assert (turn['values']['count'], turn['values']['to_profit'], turn['values']['to_loss']) == (9, 6, 3)
     assert len(turn['values']['items']) == len(turn['evidence']) == 5
@@ -95,60 +95,40 @@ def test_pick_evidence_prefers_disclosures_and_alternates():
     assert [(e['stock_code'], e.get('rcept_no')) for e in common.pick_evidence(found)] == [('A', '1'), ('B', None), ('A', '2'), ('A', None)]
 
 
-def surge(sector, kind, recent=5):
-    rows = [{'type': 'disclosure', 'rcept_no': f'{sector}-{kind}-{n}', 'stock_code': f'{n}', 'stock_name': f'회사{n}'} for n in range(recent)]
-    return {**finding('event_surge', event_type=kind, recent=recent, monthly_average=1.0, evidence=rows), 'sector_name': sector}
+def moved(sector):
+    rows = [{'type': 'price', 'date': '2026-12-02', 'stock_code': f'{sector}{n}', 'stock_name': f'회사{n}'} for n in range(5)]
+    return {**finding('sector_move', sector_median=3.0, market_median=0.2, same_direction=4, stock_count=5, evidence=rows), 'sector_name': sector}
 
 
-SURGES = [surge('제약', '유상증자', 9), surge('제약', '전환사채', 8), surge('자본재', '유상증자', 7), surge('자본재', '최대주주변경', 6), surge('IT', '전환사채')]
+MOVES = [moved('제약'), moved('자본재'), moved('IT')]
 MARKET_NAMES = common.name_pattern(['제약', '자본재', 'IT', '은행', '한국제약'])
 
 
 @pytest.mark.parametrize(('text', 'expected'), [
-    ('최근 1개월 제약 유상증자 공시는 9건이에요', {'제약-유상증자'}),                      # 서버에서 어긋난 문장과 같은 형태
-    ('제약 유상증자 9건, 자본재 최대주주 변경 6건이에요', {'제약-유상증자', '자본재-최대주주변경'}),  # 띄어 쓴 종류
-    ('제약과 자본재의 유상증자 공시가 늘었어요', {'제약-유상증자', '자본재-유상증자'}),
-    ('제약은 유상증자와 전환사채가 모두 늘었어요', {'제약-유상증자', '제약-전환사채'}),
-    ('유상증자는 제약에서 9건, 전환사채는 IT에서 5건이에요', {'제약-유상증자', 'IT-전환사채'}),   # 종류가 먼저 나옴
-    ('유상증자는 제약과 자본재에서 늘었어요', {'제약-유상증자', '자본재-유상증자'}),
-    ('자본재에서 공시가 늘었어요', {'자본재-유상증자', '자본재-최대주주변경'}),              # 종류가 없음
-    ('한국제약이 있는 IT의 전환사채 공시가 늘었어요', {'IT-전환사채'}),                     # 회사 이름 속의 산업군
+    ('제약이 하루 +3.00%로 함께 올랐어요', {'제약'}),
+    ('IT와 자본재가 하루 함께 올랐어요', {'IT', '자본재'}),
+    ('한국제약이 있는 IT가 하루 함께 올랐어요', {'IT'}),  # 회사 이름 속의 산업군
 ])
 def test_match_evidence_follows_sentence(text, expected):
-    claim = common.group_claims(SURGES, STOCKS)[0]
+    [claim] = common.group_claims(MOVES, STOCKS)
     picked = common.match_evidence(claim, text, MARKET_NAMES)
-    assert {e['rcept_no'].rpartition('-')[0] for e in picked} == expected and 0 < len(picked) <= common.MAX_EVIDENCE
-    assert all(e['rcept_no'].startswith(e['sector_name'] + '-') for e in picked)  # 관계 보기가 회사를 산업군에 연결할 때 사용
+    assert {e['sector_name'] for e in picked} == expected and len(picked) == common.MAX_EVIDENCE
 
 
 def test_match_evidence_keeps_first_pick_without_target():
-    claim = common.group_claims(SURGES, STOCKS)[0]
-    for text in ('평소보다 늘어난 공시가 있어요', '은행 유상증자 공시가 늘었어요'):
+    [claim] = common.group_claims(MOVES, STOCKS)
+    for text in ('산업군 전체가 같은 방향으로 움직였어요', '은행이 하루 함께 올랐어요'):
         assert common.match_evidence(claim, text, MARKET_NAMES) == claim['evidence']
-    burdens = DRAFT['claims'][3]  # 회사가 대상인 규칙은 바꾸지 않음
-    assert common.match_evidence(burdens, TEXTS[3], MARKET_NAMES) == burdens['evidence']
+    burdens = DRAFT['claims'][2]  # 회사가 대상인 규칙은 바꾸지 않음
+    assert common.match_evidence(burdens, TEXTS[2], MARKET_NAMES) == burdens['evidence']
 
 
-def test_match_evidence_in_sector_report_uses_kind():
-    claim = common.group_claims(SURGES[:2], STOCKS)[0]
-    picked = common.match_evidence(claim, '전환사채 공시가 8건으로 늘었어요', MARKET_NAMES, '제약')
-    assert {e['rcept_no'].rpartition('-')[0] for e in picked} == {'제약-전환사채'}
-
-
-def test_match_evidence_for_sector_move():
-    moves = [{**finding('sector_move', sector_median=3.0, market_median=0.2, same_direction=4, stock_count=5,
-                        evidence=[{'type': 'price', 'stock_code': s, 'stock_name': s}]), 'sector_name': s} for s in ('제약', 'IT')]
-    claim = common.group_claims(moves, STOCKS)[0]
-    assert [e['stock_code'] for e in common.match_evidence(claim, 'IT가 하루 +3.00%로 함께 올랐어요', MARKET_NAMES)] == ['IT']
-
-
-def test_save_stores_matching_evidence_with_titles():
+def test_save_stores_matching_evidence():
     saved = []
 
     class Conn:
         def execute(self, sql, params):
-            rows = [(no, f'제목 {no}') for no in params[0]] if 'raw_disclosures' in sql else [(1,)]
-            return SimpleNamespace(fetchone=lambda: rows[0], fetchall=lambda: rows)
+            return SimpleNamespace(fetchone=lambda: (1,))
 
         def cursor(self):
             return nullcontext(SimpleNamespace(executemany=lambda sql, rows: saved.extend(rows)))
@@ -156,17 +136,17 @@ def test_save_stores_matching_evidence_with_titles():
         def commit(self):
             pass
 
-    draft = {**make_draft(SURGES), 'names': ['제약', '자본재', 'IT'], 'sector_name': None}
+    draft = {**make_draft(MOVES), 'names': ['제약', '자본재', 'IT'], 'sector_name': None}
     draft['body'] = {**draft['body'], 'leaders': []}
-    common.save(Conn(), draft, written(['제약 유상증자 공시는 9건이에요'], status='generated', llm_model='m', usage={}))
+    common.save(Conn(), draft, written(['제약이 하루 +3.00%로 함께 올랐어요'], status='generated', llm_model='m', usage={}))
     (_, _, text, _, _, values, evidence), = saved
-    assert text == '제약 유상증자 공시는 9건이에요' and values.obj['count'] == 5
-    assert (values.obj['rule_name'], values.obj['criteria']) == ('사건 집중', common.CRITERIA['event_surge'])
-    assert [e['title'] for e in evidence.obj] == [f'제목 제약-유상증자-{n}' for n in range(5)]
-    assert {e['sector_name'] for e in evidence.obj} == {'제약'}
+    assert text == '제약이 하루 +3.00%로 함께 올랐어요' and values.obj['count'] == 3
+    assert (values.obj['rule_name'], values.obj['criteria']) == ('산업 동반 움직임', common.CRITERIA['sector_move'])
+    assert {e['sector_name'] for e in evidence.obj} == {'제약'} and len(evidence.obj) == 5
 
 
 def test_check_accepts_correct_text():
+    common.check(DRAFT, written(summary=['전환사채 공시가 최근 1개월 8건 나왔어요']))  # 건수만 쓴 문장
     common.check(DRAFT, written())
     common.check(DRAFT, written(summary=['다라화학 부채비율은 약 181%예요', '가나전자는 12.37% 올랐어요', '마바3S는 10.29% 떨어졌어요']))
 
@@ -212,7 +192,8 @@ def test_default_claim_keeps_whole_examples_within_limit(rule, lead, fields):
     '시장보다 3.80%p 높아요',                       # 차이 방향 반대
     '가나전자 부채비율은 181.13%예요',              # 다른 회사의 값
     '전환사채 공시가 7건이에요',                    # 틀린 개수
-    '전환사채 공시가 월평균 3건이에요',             # 개수는 반올림 불가
+    '전환사채 공시가 8건으로 평소보다 많아요', '전환사채 공시가 최근 1개월 8건으로 늘었어요',  # 평소와의 비교
+    '전환사채 공시는 월평균 2.58건이에요',
     '바사제약도 약세예요',                          # 사실에 없는 회사
     '가나전자와 마바3S는 산업군과 다른 방향이에요',  # 가나전자는 같은 방향
     '부채비율이 높은 회사는 두 곳이에요',            # 한글 개수
@@ -224,11 +205,11 @@ def test_check_rejects(text):
 
 
 @pytest.mark.parametrize('change', [
-    {'headline': '가' * 61}, {'headline': '가나전자 강세'}, {'headline': '산업군 수익률은 마이너스예요'}, {'summary': []}, {'summary': ['a'] * 4}, {'summary': '문장'}, {'claims': TEXTS[:3]},
-    {'claims': [*TEXTS[:2], '가나전자는 최근 1개월 -16.79%예요', TEXTS[3]]},   # 의견 누락
-    {'claims': [*TEXTS[:3], '전환사채 공시가 8건이에요']},   # 다른 항목의 값
-    {'claims': [*TEXTS[:3], '최근 6개월에 자금 조달 공시를 낸 회사는 2개예요']},   # 부채비율 조건 누락
-    {'claims': [*TEXTS[:3], '부채비율이 산업군 상위 25%인 회사는 2개예요']},   # 공시 조건 누락
+    {'headline': '가' * 61}, {'headline': '가나전자 강세'}, {'headline': '산업군 수익률은 마이너스예요'}, {'summary': []}, {'summary': ['a'] * 4}, {'summary': '문장'}, {'claims': TEXTS[:2]},
+    {'claims': [TEXTS[0], '가나전자는 최근 1개월 -16.79%예요', TEXTS[2]]},   # 의견 누락
+    {'claims': [*TEXTS[:2], '전환사채 공시가 8건이에요']},   # 다른 항목의 값
+    {'claims': [*TEXTS[:2], '최근 6개월에 자금 조달 공시를 낸 회사는 2개예요']},   # 부채비율 조건 누락
+    {'claims': [*TEXTS[:2], '부채비율이 산업군 상위 25%인 회사는 2개예요']},   # 공시 조건 누락
     {'summary': ['자금 조달 공시를 낸 회사는 2개예요']},
 ])
 def test_check_rejects_form(change):
@@ -434,7 +415,9 @@ PERIOD = '시세 기준일(2026-12-02) 뒤부터 공시 기준일(2026-12-04)까
 def test_report_facts_add_sector_facts(events, recent, new_events, lines):
     draft = make_draft()
     draft['body'] |= {'events': events, 'new_events': new_events}
-    added = [f'최근 1개월 사건 공시 {recent}건', *lines, '2025년 사업연도 감사의견을 확인할 수 없는 회사 0개', '확인할 점: 증권사 의견의 변경 여부']
+    average = [f'{kind} 공시 이전 12개월 월평균 {v["monthly_average"]}건' for kind, v in events.items() if v['recent']]
+    assert not any('월평균' in line for line in common.body_lines(draft))  # 문장 작성 LLM에는 전달하지 않음
+    added = [*average, f'최근 1개월 사건 공시 {recent}건', *lines, '2025년 사업연도 감사의견을 확인할 수 없는 회사 0개', '확인할 점: 증권사 의견의 변경 여부']
     assert common.report_facts(draft) == [*common.body_lines(draft), *added, *(line for c in draft['claims'] for line in common.claim_lines(c))]
 
 

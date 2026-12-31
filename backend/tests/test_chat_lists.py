@@ -11,7 +11,7 @@ from app.chat import returns, rights_burden, service
 from app.chat.company_financials import Company, FinancialFilter, find_listed, parse_financial_filter, with_open_stock
 from app.chat.company_profit import amount_text
 from app.chat.page_links import parse_open_pages
-from app.chat.events import EventFilter, parse_event_filter, pick_sector
+from app.chat.events import EventFilter, named_sectors, parse_event_filter, pick_sector
 from app.models import RawCorpCode, RawFinancial, Report, ServerSession, StockSector, UserWatchlist
 from tests.conftest import user_id_of
 from tests.test_chat import FakeRetriever, ask, chunk, use  # noqa: F401
@@ -556,6 +556,68 @@ def test_comparison_without_ratio(client, use, margin, db_session):  # noqa: F81
     assert '더 높아요' not in data['answer']
 
 
+REVENUE_ROW = {'sj_div': 'IS', 'row_no': 1, 'account_id': 'ifrs-full_Revenue', 'account_nm': '매출액'}
+NET_ROW = {'sj_div': 'IS', 'row_no': 20, 'account_id': 'ifrs-full_ProfitLoss', 'account_nm': '당기순이익(손실)'}
+
+
+@pytest.mark.parametrize('now,before,expected', [
+    (150_000_000_000, 100_000_000_000, ['1,500억 원이에요.', '전년(2024년) 1,000억 원보다 50.0% 늘었어요.']),
+    (80_000_000_000, 100_000_000_000, ['800억 원이에요.', '전년(2024년) 1,000억 원보다 20.0% 줄었어요.']),
+    (5, 0, ['5원이에요.', '전년(2024년) 0원보다 늘었어요.']), (5, 5, ['5원이에요.', '전년(2024년) 5원과 같았어요.']),
+    (0, None, ['0원이에요.'])])
+def test_company_revenue_uses_annual_report(client, use, profit, now, before, expected):  # noqa: F811
+    profit(now, before, **REVENUE_ROW)
+    profit(1, 1, **{**REVENUE_ROW, 'fs_div': 'OFS'})
+    data, llm = chat(client, use, '회사000001은 얼마나 팔았어?', financial('매출'), FakeRetriever([chunk(1, 'press')], corp='00000001'))
+    assert data['answer'].split('\n') == [f'회사000001의 매출은 2025년 사업보고서(연결) 기준 {expected[0]}', *expected[1:]]
+    assert [s['url'][-14:] for s in data['sources']] == ['20260320000001'] and len(llm.calls) == 1
+
+
+def test_operating_revenue_name_and_currency_are_shown(client, use, profit):  # noqa: F811
+    profit(50_000, None, **{**REVENUE_ROW, 'account_id': '', 'account_nm': '영업수익', 'currency': 'USD'})
+    data, _ = chat(client, use, '회사000001 매출은?', financial('매출'))
+    assert data['answer'] == '회사000001의 매출(영업수익)은 2025년 사업보고서(연결) 기준 5만 달러예요.'
+
+
+def test_company_net_income_uses_annual_report(client, use, profit):  # noqa: F811
+    profit(-300_000_000, 200_000_000, **NET_ROW)
+    profit(900_000_000, 200_000_000, **{**NET_ROW, 'row_no': 21, 'account_id': 'ifrs-full_ProfitLossBeforeTax', 'account_nm': '법인세비용차감전순이익(손실)'})
+    data, _ = chat(client, use, '회사000001은 결국 얼마 남겼어?', financial('순이익'))
+    assert data['answer'].split('\n') == ['회사000001의 순이익은 2025년 사업보고서(연결) 기준 3억 원 적자예요.',
+                                          '전년(2024년)에는 2억 원 흑자였고, 적자로 바뀌었어요.']
+
+
+def test_amounts_are_answered_in_statement_order(client, use, margin, profit):  # noqa: F811
+    profit(7_000_000_000, None, **NET_ROW)
+    data, _ = chat(client, use, '회사000001 순이익, 영업이익, 매출은?', financial('순이익', '영업이익', '매출'))
+    assert [line.split(' 2025년')[0] for line in data['answer'].split('\n') if '사업보고서(연결)' in line] == ['회사000001의 매출은', '영업이익은', '순이익은']
+    assert len(data['sources']) == 1
+
+
+def test_missing_accounts(client, use, profit):  # noqa: F811
+    '''매출액 항목이 없는 회사는 알려 주고, 순이익을 찾지 못하면 기존 순서로 진행'''
+    profit(5)
+    data, _ = chat(client, use, '회사000001 매출은?', financial('매출'), FakeRetriever([], corp='00000001'))
+    assert data['answer'] == '회사000001의 매출은 확인할 수 없어요. 2025년 사업보고서에 매출액 항목이 없어요.'
+    data, _ = chat(client, use, '회사000001 순이익은?', financial('순이익'), FakeRetriever([], corp='00000001'))
+    assert '사업보고서' not in data['answer']
+
+
+def test_two_companies_revenue_and_net_income(client, use, margin, profit):  # noqa: F811
+    profit(-7, None, **NET_ROW)
+    profit(-3, None, corp_code='00000003', **NET_ROW)
+    data, _ = chat(client, use, '회사000001과 회사000003 매출이랑 순이익 비교', financial('매출', '순이익', names=PAIR))
+    assert data['answer'].split('\n') == [
+        '2025년 사업보고서(연결)의 매출을 비교했어요.', '- 회사000001: 2,000억 원', '- 회사000003: 100원', '회사000001 쪽이 2,000억 원 더 많아요.',
+        '2025년 사업보고서(연결)의 순이익을 비교했어요.', '- 회사000001: 7원 적자', '- 회사000003: 3원 적자', '회사000001 쪽의 적자가 4원 더 커요.']
+
+
+def test_compared_company_without_revenue(client, use, profit, compared):  # noqa: F811
+    profit(100, None, **REVENUE_ROW)
+    data, _ = chat(client, use, '회사000001과 회사000003 매출 비교', financial('매출', names=PAIR))
+    assert data['answer'].split('\n')[1:] == ['- 회사000001: 100원', '- 회사000003: 사업보고서에 매출액 항목이 없어요']
+
+
 def test_debt_ratio_and_margin_share_one_source(client, use, margin):  # noqa: F811
     data, _ = chat(client, use, '회사000001 부채비율과 영업이익률은?', financial('부채비율', '영업이익률'))
     assert '부채비율은 2025년 사업보고서 기준 150.0%' in data['answer'] and MARGIN[0] in data['answer'] and [s['n'] for s in data['sources']] == [1]
@@ -564,7 +626,7 @@ def test_debt_ratio_and_margin_share_one_source(client, use, margin):  # noqa: F
 # ---------- 분류 LLM이 고른 회사와 항목 ----------
 
 @pytest.mark.parametrize('raw', [
-    None, [], {}, {'companies': [], 'metrics': ['영업이익']}, {'companies': [{'name': '가나'}], 'metrics': []}, {'companies': [{'name': '가나'}], 'metrics': ['매출']},
+    None, [], {}, {'companies': [], 'metrics': ['영업이익']}, {'companies': [{'name': '가나'}], 'metrics': []}, {'companies': [{'name': '가나'}], 'metrics': ['배당']},
     {'companies': ['가나'], 'metrics': ['영업이익']}, {'companies': [{'name': ' '}], 'metrics': ['영업이익']}, {'companies': [{'name': '가나'}, None], 'metrics': ['영업이익']}])
 def test_invalid_financial_filter_is_ignored(raw):
     assert parse_financial_filter(raw) is None
@@ -671,7 +733,7 @@ def test_past_returns_replace_old_press(client, use, market, monkeypatch):  # no
 # ---------- 종목·산업군 화면 링크 ----------
 
 def open_pages(stocks=(), sectors=()):
-    return {'open_pages': {'stocks': [{'name': name, 'official': None, 'code': None} for name in stocks], 'sectors': list(sectors)}}
+    return {'open_pages': {'stocks': [{'name': name, 'official': None, 'code': None} for name in stocks], 'sectors': [s if isinstance(s, dict) else {'name': s, 'companies': []} for s in sectors]}}
 
 
 def test_page_links_are_saved_with_the_turn(client, use, market):  # noqa: F811
@@ -682,6 +744,36 @@ def test_page_links_are_saved_with_the_turn(client, use, market):  # noqa: F811
     assert client.get('/api/chat/history').json()[-1]['links'] == data['links']
 
 
+@pytest.fixture
+def industries(db_session, market):
+    '''회사 5곳의 산업군: 배터리 2곳, 제약 2곳, 나머지 1곳'''
+    with db_session() as db:
+        for code, name, sector in (('900001', '갑조선', BATTERY), ('900002', '을조선', BATTERY), ('900003', '갑약품', BIO), ('900004', '을약품', BIO), ('900005', '병상사', GOODS)):
+            db.add(StockSector(base_date=BASE, stock_code=code, stock_name=name, market='KOSPI', sector_name=sector))
+        db.commit()
+
+
+@pytest.mark.parametrize('companies,expected', [
+    (['갑조선', '을조선', '병상사'], [BATTERY]), (['갑조선', '을조선', '갑약품', '을약품'], [BATTERY, BIO]),  # 반씩 나뉘면 둘 다
+    (['갑조선', '을조선', '갑조선', '없는회사'], [BATTERY]),
+    (['갑조선'], []), (['갑조선', '갑약품', '병상사'], []), (['없는회사', '다른회사'], []), ([], [])])
+def test_industry_is_linked_through_its_companies(client, use, industries, companies, expected):  # noqa: F811
+    data, _ = chat(client, use, '선박 업종 띄워 줘', open_pages(sectors=[{'name': '선박', 'companies': companies}]), FakeRetriever([], corp={}))
+    assert [link['label'] for link in data['links']] == [f'{name} 산업군' for name in expected]
+    assert (f'선박: 대표 상장사가 {", ".join(expected)} 산업군에 속해 있어요.' if expected else '선박 화면은 찾지 못했어요') in data['answer']
+
+
+def test_sector_name_is_used_before_companies(client, use, industries):  # noqa: F811
+    data, _ = chat(client, use, '배터리 산업 띄워 줘', open_pages(sectors=[{'name': '배터리 산업', 'companies': ['갑약품', '을약품']}]))
+    assert [link['label'] for link in data['links']] == [f'{BATTERY} 산업군'] and '대표 상장사' not in data['answer']
+
+
+def test_name_in_several_sectors():
+    names = ['IT 서비스', 'IT 하드웨어', '통신 서비스']
+    assert named_sectors(names, 'IT 산업') == ['IT 서비스', 'IT 하드웨어'] and pick_sector(names, 'IT 산업') is None
+    assert named_sectors(names, '산업') == [] and named_sectors(names, '통신') == ['통신 서비스']
+
+
 def test_unknown_page_is_reported(client, use, market):  # noqa: F811
     data, _ = chat(client, use, '테슬라랑 회사000001 띄워 줘', open_pages(['테슬라', '회사000001']), FakeRetriever([], corp={}))
     assert '테슬라 화면은 찾지 못했어요' in data['answer'] and [link['label'] for link in data['links']] == ['회사000001 종목 리포트']
@@ -689,7 +781,7 @@ def test_unknown_page_is_reported(client, use, market):  # noqa: F811
     assert data['links'] == [] and data['answer'].startswith('테슬라 화면은 찾지 못했어요')
 
 
-@pytest.mark.parametrize('raw', [None, [], {}, {'stocks': None, 'sectors': [' ', 3]}, {'stocks': ['회사000001']}])
+@pytest.mark.parametrize('raw', [None, [], {}, {'stocks': None, 'sectors': [' ', 3, {'name': ' '}, {'companies': ['회사000001']}]}, {'stocks': ['회사000001']}])
 def test_invalid_open_pages_is_ignored(raw):
     assert parse_open_pages(raw) is None
 

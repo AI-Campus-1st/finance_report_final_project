@@ -2,7 +2,7 @@
 // PWA(COM-01): Web App Manifest와 서비스 워커를 vite-plugin-pwa로 생성
 // - 서비스 워커는 앱 틀·정적 파일(빌드 결과)만 미리 캐시
 // - /api 응답은 캐시하지 않음 (항상 서버 기준)
-// - 새 버전 배포 시 서비스 워커 자동 갱신(autoUpdate)
+// - 새 버전 배포 시 서비스 워커 자동 갱신(autoUpdate). 열려 있는 화면에 반영하는 시점은 src/hooks/useAppUpdate.js
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -13,6 +13,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false, // 등록과 새 버전 확인은 src/appUpdate.js
       includeAssets: ['icons/apple-touch-icon.png'],
       manifest: {
         name: APP_NAME,
@@ -32,6 +33,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // 새 버전을 다 내려받으면 바로 교체. injectRegister가 false이면 autoUpdate여도 자동으로 켜지지 않으므로 지우지 않음
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,webp,png,svg}'],
         globIgnores: ['**/*Chart-*.js'], // 차트 코드와 공용 Recharts 파일은 차트가 있는 리포트를 열 때만 내려받음
         navigateFallback: '/index.html',

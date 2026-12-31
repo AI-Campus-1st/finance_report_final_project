@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.activity import today_kst
 from app.chat.company_compare import compare_companies
-from app.chat.company_profit import THAN_LAST_YEAR, answer_company_profit
+from app.chat.company_profit import PROFITS, THAN_LAST_YEAR, answer_company_profit
 from app.chat.events import EventAnswer, join_answers, report_filing_date, sector_day
 from app.chat.guard import COMPANY_MARK, alias_code, is_stock_code
 from app.chat.rights_burden import answer_company_burden, asks_other_period
@@ -128,13 +128,11 @@ def answer_company_financials(db: Session, report: Report, ask: FinancialFilter,
     [item], metrics = found, list(ask.metrics)
     if item.period is not None:
         return answer_amounts(item, metrics)
-    answers, profits = [], [metric for metric in metrics if metric.startswith('영업이익')]
-    amounts = [metric for metric in metrics if metric in ACCOUNTS]
-    if amounts != ['영업이익'] and amounts:
-        answers.append(answer_amounts(item, amounts))
-        profits = [metric for metric in profits if metric not in amounts]
+    answers = []
+    if profits := [metric for metric in metrics if metric in PROFITS]:
+        answers.append(answer_company_profit(db, item, profits, cutoff))
+    if '부채총계' in metrics:
+        answers.append(answer_amounts(item, ['부채총계']))
     if '부채비율' in metrics:
         answers.append(answer_company_burden(db, report, item.stock.stock_code))
-    if profits:
-        answers.append(answer_company_profit(db, item.stock, profits, cutoff))
     return join_answers(answers)

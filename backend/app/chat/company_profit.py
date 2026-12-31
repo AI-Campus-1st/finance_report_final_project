@@ -1,19 +1,19 @@
-'''회사 하나의 영업이익과 영업이익률을 최근 사업보고서로 답변'''
+'''회사 하나의 매출, 영업이익, 영업이익률, 순이익을 최근 사업보고서로 답변'''
 
 import re
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.chat.events import EventAnswer, amount_text, disclosure_source
-from app.chat.findings import TITLES
-from app.chat.rights_burden import MIN_PEERS, peer_line, receipt_date
-from app.chat.statements import annual_rows, percent
+from app.chat.events import EventAnswer, amount_text
+from app.chat.rights_burden import MIN_PEERS, peer_line
+from app.chat.statements import ACCOUNTS, Statement, account_name, cards, percent, state
 from app.models import RawFinancial, StockSector
 from app.peers import FINANCIAL_SECTOR, OPERATING_INCOME, REVENUE, find_account, ordered_sector
 from app.stock_profile import financial_comparison
 
 THAN_LAST_YEAR = re.compile(r'전년\s*도?\s*(?:대비|보다|에\s*비해)')  # 같은 사업보고서에 있는 전년 값으로 답할 수 있는 말
+PROFITS = ('매출', '영업이익', '영업이익률', '순이익')  # 답변에 쓰는 순서
 
 
 def change_line(now: Decimal, before: Decimal, year: int, currency: str | None) -> str:
@@ -31,6 +31,26 @@ def change_line(now: Decimal, before: Decimal, year: int, currency: str | None) 
     if now < 0:
         return f'{past}였고, 적자가 {"늘었어요" if grew else "줄었어요"}.'
     return f'{past}였고, {abs(float(now / before) - 1) * 100:,.1f}% {"늘었어요" if grew else "줄었어요"}.'
+
+
+def revenue_line(now: Decimal, before: Decimal, year: int, currency: str | None) -> str:
+    past = f'전년({year - 1}년) {amount_text(before, currency)}'
+    if now == before:
+        return f'{past}과 같았어요.'
+    if before <= 0:
+        return f'{past}보다 {"늘었어요" if now > before else "줄었어요"}.'
+    return f'{past}보다 {abs(float(now / before) - 1) * 100:,.1f}% {"늘었어요" if now > before else "줄었어요"}.'
+
+
+def amount_lines(metric: str, row: RawFinancial, year: int) -> list[str]:
+    '''금액과 전년 값과의 비교'''
+    now, before = row.thstrm_amount, row.frmtrm_amount
+    text = state(metric, now, row.currency)
+    text += '이에요' if text.endswith('원') else '예요'
+    lines = [f'{account_name(metric, row)}은 {year}년 사업보고서({"연결" if row.fs_div == "CFS" else "별도"}) 기준 {text}.']
+    if before is not None:
+        lines.append((revenue_line if metric == '매출' else change_line)(now, before, year, row.currency))
+    return lines
 
 
 def margin_lines(db: Session, stock: StockSector, rows: list[RawFinancial], operating: RawFinancial, year: int, cutoff: str) -> list[str]:
@@ -54,29 +74,20 @@ def margin_lines(db: Session, stock: StockSector, rows: list[RawFinancial], oper
     return lines
 
 
-def answer_company_profit(db: Session, stock: StockSector, metrics: list[str], cutoff: str) -> EventAnswer | None:
-    '''회사 하나의 영업이익과 영업이익률. 자료가 없으면 None
+def answer_company_profit(db: Session, item: Statement, metrics: list[str], cutoff: str) -> EventAnswer | None:
+    '''회사 하나의 매출, 영업이익, 영업이익률, 순이익. 이익 자료가 없으면 None
 
     문서 검색은 예전 감사보고서나 분기 값, 자회사의 값을 찾는 경우가 많아 표에서 조회'''
-    year, rows = annual_rows(db, stock.stock_code, cutoff)
-    row = find_account(rows, OPERATING_INCOME)
-    if row is None:
-        return None
-
     lines = []
-    if '영업이익' in metrics:
-        now, before = row.thstrm_amount, row.frmtrm_amount
-        result = f'{amount_text(now, row.currency)} {"흑자" if now > 0 else "적자"}예요' if now else '0원이에요'
-        lines.append(f'영업이익은 {year}년 사업보고서({"연결" if row.fs_div == "CFS" else "별도"}) 기준 {result}.')
-        if before is not None:
-            lines.append(change_line(now, before, year, row.currency))
-    if '영업이익률' in metrics:
-        lines += margin_lines(db, stock, rows, row, year, cutoff)
-    lines[0] = f'{stock.stock_name}의 {lines[0]}'
-
-    sources, keys = [], []
-    if receipt_date(row.rcept_no):
-        title = dict(db.execute(TITLES, {'keys': [row.rcept_no]}).all()).get(row.rcept_no) or '사업보고서'
-        sources.append(disclosure_source(1, row.rcept_no, title.strip(), receipt_date(row.rcept_no).isoformat()))
-        keys.append(row.rcept_no)
-    return EventAnswer('\n'.join(lines), sources, keys, None)
+    for metric in PROFITS:
+        if metric not in metrics:
+            continue
+        row = item.row(ACCOUNTS.get(metric, OPERATING_INCOME))
+        if row is not None:
+            lines += margin_lines(db, item.stock, item.rows, row, item.year, cutoff) if metric == '영업이익률' else amount_lines(metric, row, item.year)
+        elif metric == '매출':
+            lines.append(f'매출은 확인할 수 없어요. {item.year}년 {item.no_revenue}.')
+        else:
+            return None
+    lines[0] = f'{item.stock.stock_name}의 {lines[0]}'
+    return EventAnswer('\n'.join(lines), *cards([item]))

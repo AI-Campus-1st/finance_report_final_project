@@ -11,8 +11,9 @@
   - 조건: 재무 부담 회사는 부채비율과 자금 조달 공시 조건을 모두 만족한 회사이므로 두 조건을 함께 표시
   - 비교 기간: 분기·반기보고서로 판단한 실적 전환은 어느 기간의 영업이익인지 함께 표시
   - 감사와 상장 위험: 회사와 함께 쓴 사유가 그 회사의 저장된 사유와 같아야 함. 상장폐지는 결정된 회사에만 결정으로 쓰고, 횡령·배임 혐의는 혐의로 표시
+  - 공시 건수: 평소보다 늘었거나 많다고 쓰지 않음. 건수가 적어 우연한 변동과 구분할 수 없음
   - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
-- `save`: 여러 산업군을 묶은 분석 문장은 문장에 나온 산업군과 사건 종류의 근거만 저장 (`match_evidence`)
+- `save`: 여러 산업군을 묶은 분석 문장은 문장에 나온 산업군의 근거만 저장 (`match_evidence`)
 - 애널리스트 의견 목록과 이슈는 LLM에 보내지 않고 `body`에 그대로 저장
 '''
 import json
@@ -28,15 +29,14 @@ from news_brief import KST, parse_json
 from sector_rules import BURDEN_MONTHS, BURDEN_TOP, CRITERIA, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
 
 # v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함, v3: 다가온 일정과 일정 전 움직임 추가, v4: 실적 전환의 비교 기간을 빠뜨리지 않게 함,
-# v5: 상장 위험의 단계를 그대로 쓰게 함
-PROMPT_VERSION = 'report-v5'
+# v5: 상장 위험의 단계를 그대로 쓰게 함, v6: 공시 건수를 평소와 비교하지 않게 함
+PROMPT_VERSION = 'report-v6'
 HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
 LINE_MAX = 160
 MAX_TOKENS = 6000
-MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 7, 5, 5, 3
-CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk',
-               'listing_risk')
-SECTOR_RULES = ('sector_move', 'event_surge')  # 판단 대상이 회사가 아닌 산업군인 규칙
+MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 5, 5, 3
+# 문장을 쓰는 규칙. 사건 집중(event_surge)은 우연한 변동과 구분되지 않아 판단만 저장하고 문장은 쓰지 않음
+CLAIM_ORDER = ('sector_move', 'stock_move', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk', 'listing_risk')
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
 
 # 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외. '확인해야'가 걸리지 않도록 '인해'는 앞의 띄어쓰기까지 확인
@@ -50,6 +50,7 @@ PERIOD_WORD = re.compile('하루|오늘|개월|한 달')
 PROFIT_TURN = re.compile('영업이익.*(흑자|적자)|(흑자|적자).*영업이익|(흑자|적자) ?전환')
 INTERIM = re.compile('분기|상반기')
 DECIDED = re.compile(r'상장폐지(?:가|이)?\s?(?:결정|확정)')
+SURGE_WORD = re.compile('평소|월평균|(?:공시|유상증자|전환사채|최대주주 ?변경|감자|회사 ?분할)(?:(?!회사)[^,.;]){0,20}(?:늘었|늘어|늘며|증가|급증)')
 OPPOSITE = re.compile('반대|다른 방향')
 NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(만|억|조)?\s*(개월|개|건|곳|종목|년|월|일|-)?')
 PERCENT = re.compile(r'(?P<sign>[+-]?)(?P<value>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>%p?)(?=(?P<tail>[^\d.,+-]{0,12}))')
@@ -80,6 +81,7 @@ SYSTEM = '''너는 주식 초보에게 산업 분석 리포트를 쓰는 작성�
 - 의견과 흐름을 비교하는 항목에는 증권사의 의견이 무엇이었는지 꼭 써
 - 재무 부담 항목의 회사 수는 두 조건을 모두 만족한 회사의 수야. summary에 쓸 때도 '부채비율이 산업군 {burden_top}이고 최근 {burden_months}개월에 자금 조달 공시를 낸 회사'처럼 두 조건을 꼭 함께 써
 - 실적 전환 항목은 항목에 적힌 기간(예: '2026년 1~3분기')을 그대로 쓰고 전년 같은 기간과 비교했다고 써. 한 해 전체의 실적처럼 쓰지 마
+- 공시 건수는 적힌 건수만 써. 평소보다 늘었거나 많다고 쓰지 마
 - 상장 위험 항목은 회사마다 적힌 단계를 그대로 써. '상장폐지 사유 발생'이나 '심사 대상 결정'을 상장폐지가 결정된 것처럼 쓰지 말고, 횡령·배임 '혐의'는 꼭 혐의라고 써
 - 숫자만 나열하지 마. 먼저 무엇이 어떻다는 뜻을 쓰고, 근거가 되는 숫자를 1~3개만 붙여
   - 나쁜 예: 'A 바이 의견, 최근 1개월 -4.70%, 시장 +2.41%로 달랐어요'
@@ -115,7 +117,7 @@ def group_claims(findings, stocks):
         found = [f for f in findings if f['rule'] == rule]
         if not found:
             continue
-        found.sort(key=lambda f: (-stocks.get(f.get('stock_code'), {}).get('market_cap', 0), -f['values'].get('recent', 0)))
+        found.sort(key=lambda f: -stocks.get(f.get('stock_code'), {}).get('market_cap', 0))
         # 경로 검증에 쓰는 입력값은 rule_findings에만 유지
         proof_fields = {'debt_inputs', 'rank_fraction', 'funding_months', 'rank_threshold'}
         items = [{**{k: f[k] for k in ('stock_code', 'stock_name', 'sector_name') if k in f},
@@ -135,10 +137,8 @@ def group_claims(findings, stocks):
             values |= {'reasons': dict(Counter(reason['kind'] for i in items for reason in i['reasons']).most_common()),
                        'not_traded': sum(i['not_traded'] for i in items)}
         claims.append({'rule': rule, 'rule_name': RULES[rule], 'tone': tone, 'values': values, 'evidence': pick_evidence(found)})
-        if rule in SECTOR_RULES:
+        if rule == 'sector_move':
             claims[-1]['found'] = found  # 문장을 쓴 뒤 근거를 다시 고를 때 사용. 저장하지 않음
-    if len(claims) > MAX_CLAIMS:  # 8종이 모두 있으면 산업 동반 움직임과 겹치는 종목 고유 움직임 제외
-        claims = [c for c in claims if c['rule'] != 'stock_move']
     return claims
 
 
@@ -150,37 +150,10 @@ def pick_evidence(found):
     return [q[n] for n in range(longest) for q in queues if n < len(q)][:MAX_EVIDENCE]
 
 
-def match_evidence(claim, text, pattern, subject=None):
-    '''문장에 나온 산업군과 사건 종류의 근거만 다시 고름. 문장에서 대상을 찾지 못하면 처음 고른 근거 유지
-
-    - 산업군과 사건 종류는 문장에 나온 순서로 짝지음 ('A 유상증자, B 전환사채'). 종류가 먼저 나오면 뒤에서부터 ('유상증자는 A, 전환사채는 B')
-    - subject: 산업군 리포트의 대상. 문장에 이름이 없어도 나온 것으로 봄
-    '''
-    found = claim.get('found', [])
-    if len(found) < 2:
-        return claim['evidence']
-    sectors = {f['sector_name'] for f in found}
-    kinds = {f['values']['event_type'] for f in found if 'event_type' in f['values']}
-    tokens = []
-    for part in pattern.split(text):  # 회사 이름에 든 산업군 이름을 따로 세지 않도록 이름을 먼저 나눔
-        if part in sectors:
-            tokens.append(part)
-        elif kinds and not pattern.fullmatch(part):
-            tokens += re.findall('|'.join(sorted(kinds)), re.sub(r'\s', '', part))
-    used = [t for t in tokens if t in kinds]
-    if subject:
-        pairs = {(subject, kind) for kind in used}
-    else:
-        pairs, waiting, closed = set(), [], False
-        for token in reversed(tokens) if tokens and tokens[0] in kinds else tokens:
-            if token in kinds:
-                pairs |= {(sector, token) for sector in waiting}
-                closed = True
-            else:
-                waiting, closed = [*([] if closed else waiting), token], False
-        alone = set(tokens) - set(used) - {sector for sector, _ in pairs}  # 종류와 짝짓지 못한 산업군
-        pairs |= {(sector, kind) for sector in alone for kind in used or [*kinds, None]}
-    matched = [f for f in found if (f['sector_name'], f['values'].get('event_type')) in pairs]
+def match_evidence(claim, text, pattern):
+    '''여러 산업군을 묶은 문장은 문장에 나온 산업군의 근거만 다시 고름. 문장에서 산업군을 찾지 못하면 처음 고른 근거 유지'''
+    names = set(pattern.findall(text))  # 회사 이름에 든 산업군 이름은 따로 세지 않음
+    matched = [f for f in claim.get('found', []) if f['sector_name'] in names]
     return pick_evidence(matched) if matched else claim['evidence']
 
 
@@ -208,8 +181,6 @@ def item_line(rule, i):
         side = '같은' if i['change'] * i['sector_median'] > 0 else '반대' if i['change'] * i['sector_median'] < 0 else ''
         return (f'{i["stock_name"]} 하루 {signed(i["change"])}, {i["sector_name"]} 중앙값 {signed(i["sector_median"])}'
                 + (f' (산업군과 {side} 방향)' if side else ''))
-    if rule == 'event_surge':
-        return f'{i["sector_name"]} {i["event_type"]} 공시 최근 1개월 {i["recent"]}건, 월평균 {i["monthly_average"]}건'
     if rule == 'opinion_gap':
         return (f'{i.get("stock_name", i["sector_name"])} {i["opinion"]} 의견, 최근 1개월 수익률 {signed(i["return_1m"])}, '
                 f'시장 {signed(i["market_return_1m"])}')
@@ -236,8 +207,6 @@ def claim_text(claim):
         lead = '산업군 전체가 같은 방향으로 움직였어요'
     elif rule == 'stock_move':
         lead = f'산업군보다 크게 움직인 종목이 {v["count"]}개 있어요'
-    elif rule == 'event_surge':
-        lead = '평소보다 늘어난 공시가 있어요'
     elif rule == 'opinion_gap':
         lead = f'증권사 의견과 최근 1개월 흐름이 다른 대상이 {v["count"]}개 있어요'
     elif rule == 'listing_risk':
@@ -292,7 +261,7 @@ def body_lines(draft):
     trend = body['trend']
     lines = [f'최근 {months}개월 수익률 {signed(trend[f"return_{months}m"])}, 시장 대비 {signed(trend[f"excess_{months}m"], "%p")}'
              for months in (1, 3, 6) if trend[f'return_{months}m'] is not None]
-    lines += [f'{kind} 공시 최근 1개월 {v["recent"]}건, 월평균 {v["monthly_average"]}건' for kind, v in body['events'].items() if v['recent']]
+    lines += [f'{kind} 공시 최근 1개월 {v["recent"]}건' for kind, v in body['events'].items() if v['recent']]
     for leader in body['leaders']:
         parts = [f'{name} {leader[key]:.2f}%' for name, key in (('매출 성장률', 'revenue_growth'), ('영업이익률', 'op_margin'),
                                                                 ('부채비율', 'debt_ratio')) if leader[key] is not None]
@@ -349,6 +318,8 @@ def check_text(text, lines, pattern, subject, limit, allow_source_words=False):
         raise ValueError(f'항목에 없는 이름 {unknown}: {text}')
     if absent := missing(text, source, pattern):
         raise ValueError(f'항목에 없는 숫자 {absent}: {text}')
+    if SURGE_WORD.search(text):
+        raise ValueError(f'공시가 늘었다는 설명 (건수만 쓸 것): {text}')
     if WORD_COUNT.search(text):
         raise ValueError(f'한글로 쓴 개수: {text}')
     segments = [(part, set(pattern.findall(part))) for line in lines for part in re.split('; |: ', line)]  # 기본 문장을 대상별로 나눔
@@ -513,7 +484,8 @@ def report_facts(draft):
                          for n, s in enumerate(ranked, start=1))
     else:
         count = sum(event['recent'] for event in body['events'].values())
-        facts += [f'최근 1개월 사건 공시 {count}건',
+        facts += [*(f'{kind} 공시 이전 12개월 월평균 {v["monthly_average"]}건' for kind, v in body['events'].items() if v['recent']),
+                  f'최근 1개월 사건 공시 {count}건',
                   f'시세 기준일({draft["base_date"]}) 뒤부터 공시 기준일({body["filing_date"]})까지 새로 접수된 사건 공시 {len(body["new_events"])}건',
                   *(f'새로 접수된 사건 공시: {e["stock_name"]} {e["event_type"]}, {e["event_date"]} 접수' for e in body['new_events']),
                   f'{body["fiscal_year"]}년 사업연도 감사의견을 확인할 수 없는 회사 {body["audit_unknown"]}개',
@@ -538,9 +510,8 @@ def save(conn, draft, written=None, report_date=None):
          Jsonb(written['summary']), Jsonb({**draft['body'], 'facts': report_facts(draft)}), written['status'], RULE_VERSION,
          PROMPT_VERSION if written['llm_model'] else None, written['llm_model'], Jsonb(written['usage']))).fetchone()[0]
     pattern = name_pattern(draft['names'])
-    claims = [{**c, 'text': text.strip(), 'evidence': match_evidence(c, text, pattern, draft['sector_name'])}
+    claims = [{**c, 'text': text.strip(), 'evidence': match_evidence(c, text, pattern)}
               for c, text in zip(draft['claims'], written['claims'])]
-    fill_titles(conn, claims)
     conn.execute('DELETE FROM report_claims WHERE report_id = %s', (report_id,))
     with conn.cursor() as cur:
         cur.executemany(

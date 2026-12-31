@@ -1,4 +1,4 @@
-'''회사의 매출액·순이익·부채총계와 분기 실적, 주가, 금융 일정, 공시 금액 순서를 표에서 찾는 답변 검증'''
+'''회사의 부채총계와 분기 실적, 주가, 금융 일정, 공시 금액 순서를 표에서 찾는 답변 검증'''
 
 import json
 from datetime import date
@@ -59,28 +59,14 @@ def ask(client, use, question, *metrics, period=None, names=(NAME,)):  # noqa: F
 # ---------- 사업보고서의 금액 ----------
 
 def test_annual_results(client, use, filed):  # noqa: F811
-    receipt = filed('11011', 2025, '사업보고서 (2025.12)', 매출액=(1200, 1000), 영업이익=(-30, 50), 당기순이익=(-50, -20))
-    data, llm = ask(client, use, f'{NAME} 작년 실적은?', '매출액', '영업이익', '순이익')
+    receipt = filed('11011', 2025, '사업보고서 (2025.12)', 매출액=(1200, 1000), 영업이익=(-30, 50), 부채총계=(300, 400), 자본총계=(200, 200))
+    data, llm = ask(client, use, f'{NAME} 작년 실적이랑 빚은?', '부채총계', '부채비율', '매출', '영업이익')
     assert data['answer'].split('\n') == [
-        f'{NAME}의 2025년 사업보고서(연결) 기준 값이에요.', '- 매출액: 1,200억 원 (전년 1,000억 원, 20.0% 증가)',
-        '- 영업이익: 30억 원 적자 (전년 50억 원 흑자, 적자로 전환)', '- 순이익: 50억 원 적자 (전년 20억 원 적자, 적자 확대)']
+        f'{NAME}의 매출은 2025년 사업보고서(연결) 기준 1,200억 원이에요.', '전년(2024년) 1,000억 원보다 20.0% 늘었어요.',
+        '영업이익은 2025년 사업보고서(연결) 기준 30억 원 적자예요.', '전년(2024년)에는 50억 원 흑자였고, 적자로 바뀌었어요.',
+        f'{NAME}의 2025년 사업보고서(연결) 기준 값이에요.', '- 부채총계: 300억 원 (전년 말 400억 원, 25.0% 감소)',
+        f'{NAME}의 부채비율은 2025년 사업보고서 기준 150.0%예요.']
     assert [s['url'][-14:] for s in data['sources']] == [receipt] and len(llm.calls) == 1
-
-
-def test_debt_amount_and_ratio(client, use, filed):  # noqa: F811
-    filed('11011', 2025, '사업보고서 (2025.12)', 부채총계=(300, 400), 자본총계=(200, 200))
-    data, _ = ask(client, use, f'{NAME} 빚이 얼마야?', '부채총계', '부채비율')
-    assert data['answer'].split('\n') == [f'{NAME}의 2025년 사업보고서(연결) 기준 값이에요.', '- 부채총계: 300억 원 (전년 말 400억 원, 25.0% 감소)',
-                                          f'{NAME}의 부채비율은 2025년 사업보고서 기준 150.0%예요.']
-    assert len(data['sources']) == 1
-
-
-def test_missing_amount_is_not_guessed(client, use, filed):  # noqa: F811
-    filed('11011', 2025, '사업보고서 (2025.12)', 영업이익=(10, 5))
-    data, _ = ask(client, use, f'{NAME} 작년 실적은?', '매출액', '영업이익')
-    assert '- 매출액: 보고서에서 확인할 수 없어요' in data['answer'] and '10억 원 흑자' in data['answer']
-    data, _ = ask(client, use, f'{NAME} 작년 매출은?', '매출액')
-    assert data['answer_type'] == 'no_evidence'
 
 
 # ---------- 분기·반기 ----------
@@ -88,33 +74,43 @@ def test_missing_amount_is_not_guessed(client, use, filed):  # noqa: F811
 def test_quarter_uses_three_months_and_total(client, use, filed):  # noqa: F811
     receipt = filed(매출액=(300, 200, 900, 700), 영업이익=(30, 10, 60, -20), 부채총계=(500, 400), 자본총계=(1000, 800))
     filed('11012', title='반기보고서 (2026.06)', 매출액=(250, 240, 600, 500))
-    data, _ = ask(client, use, f'{NAME} 3분기 실적은?', '매출액', '영업이익', '영업이익률', '부채비율', period='3분기')
+    data, _ = ask(client, use, f'{NAME} 3분기 실적은?', '매출', '영업이익', '영업이익률', '부채비율', period='3분기')
     assert data['answer'].split('\n') == [
-        f'{NAME}의 2026년 3분기(연결) 기준 값이에요.', '- 매출액: 300억 원 (전년 같은 기간 200억 원, 50.0% 증가)',
+        f'{NAME}의 2026년 3분기(연결) 기준 값이에요.', '- 매출: 300억 원 (전년 같은 기간 200억 원, 50.0% 증가)',
         '- 영업이익: 30억 원 흑자 (전년 같은 기간 10억 원 흑자, 200.0% 증가)', '- 영업이익률: 10.0% (전년 같은 기간 5.0%)',
-        '- 부채비율: 50.0% (전년 말 50.0%)', '- 1~3분기 누적: 매출액 900억 원, 영업이익 60억 원 흑자']
+        '- 부채비율: 50.0% (전년 말 50.0%)', '- 1~3분기 누적: 매출 900억 원, 영업이익 60억 원 흑자']
     assert [s['url'][-14:] for s in data['sources']] == [receipt]
-    for period, expected in (('최근 분기', '2026년 3분기'), ('2분기', '매출액: 250억 원 (전년 같은 기간 240억 원'), ('상반기', '매출액: 600억 원 (전년 같은 기간 500억 원')):
-        assert expected in ask(client, use, f'{NAME} 매출은?', '매출액', period=period)[0]['answer']
+    for period, expected in (('최근 분기', '2026년 3분기'), ('2분기', '매출: 250억 원 (전년 같은 기간 240억 원'), ('상반기', '매출: 600억 원 (전년 같은 기간 500억 원')):
+        assert expected in ask(client, use, f'{NAME} 매출은?', '매출', period=period)[0]['answer']
+
+
+def test_quarter_without_revenue_account(client, use, filed):  # noqa: F811
+    '''매출액 항목이 없는 금융회사'''
+    filed(영업이익=(30, 10))
+    filed(code='000003', 매출액=(100, 200))
+    data, _ = ask(client, use, f'{NAME} 3분기 매출은?', '매출', period='3분기')
+    assert data['answer'].split('\n')[1:] == ['- 매출: 보고서에 매출액 항목이 없어요']
+    data, _ = ask(client, use, f'{NAME}와 {OTHER} 3분기 매출은?', '매출', period='3분기', names=(NAME, OTHER))
+    assert data['answer'].split('\n')[1:] == [f'- {NAME}: 보고서에 매출액 항목이 없어요', f'- {OTHER}: 100억 원']
 
 
 def test_total_in_quarter_column_is_not_used(client, use, filed):  # noqa: F811
     '''3개월 금액 자리에 누적 금액을 적은 보고서'''
     filed(매출액=(900, 700, 900, 700))
-    data, _ = ask(client, use, f'{NAME} 3분기 매출은?', '매출액', period='3분기')
+    data, _ = ask(client, use, f'{NAME} 3분기 매출은?', '매출', period='3분기')
     assert data['answer_type'] == 'no_evidence'
 
 
 def test_other_fiscal_year_shows_period_end(client, use, filed):  # noqa: F811
     filed(title='분기보고서 (2026.03)', 매출액=(300, 200, 900, 700))
-    data, _ = ask(client, use, f'{NAME} 3분기 매출은?', '매출액', period='3분기')
+    data, _ = ask(client, use, f'{NAME} 3분기 매출은?', '매출', period='3분기')
     assert '2026년 3분기(연결, 2026년 3월까지)' in data['answer']
 
 
 def test_latest_period_falls_back_to_annual_report(client, use, filed):  # noqa: F811
     filed('11011', 2025, '사업보고서 (2025.12)', 매출액=(1200, 1000))
-    assert '2025년 사업보고서' in ask(client, use, f'{NAME} 요즘 매출은?', '매출액', period='최근 분기')[0]['answer']
-    assert ask(client, use, f'{NAME} 3분기 매출은?', '매출액', period='3분기')[0]['answer_type'] == 'no_evidence'
+    assert '2025년 사업보고서' in ask(client, use, f'{NAME} 요즘 매출은?', '매출', period='최근 분기')[0]['answer']
+    assert ask(client, use, f'{NAME} 3분기 매출은?', '매출', period='3분기')[0]['answer_type'] == 'no_evidence'
 
 
 @pytest.mark.parametrize('question,year,period,other', [
@@ -136,16 +132,16 @@ def test_last_year_after_new_year(monkeypatch):
 def test_quarter_comparison(client, use, filed):  # noqa: F811
     filed(매출액=(300, 200), 당기순이익=(-10, 5), 부채총계=(500, 400))
     filed(code='000003', 매출액=(100, 200), 당기순이익=(-30, 5), 부채총계=(700, 400))
-    data, _ = ask(client, use, f'{NAME}와 {OTHER} 3분기 비교', '매출액', '순이익', '부채총계', period='3분기', names=(NAME, OTHER))
+    data, _ = ask(client, use, f'{NAME}와 {OTHER} 3분기 비교', '매출', '순이익', '부채총계', period='3분기', names=(NAME, OTHER))
     lines = data['answer'].split('\n')
-    assert lines[:4] == ['2026년 3분기(연결)의 매출액을 비교했어요.', f'- {NAME}: 300억 원', f'- {OTHER}: 100억 원', f'{NAME} 쪽이 200억 원 더 많아요.']
+    assert lines[:4] == ['2026년 3분기(연결)의 매출을 비교했어요.', f'- {NAME}: 300억 원', f'- {OTHER}: 100억 원', f'{NAME} 쪽이 200억 원 더 많아요.']
     assert lines[7] == f'{OTHER} 쪽의 적자가 20억 원 더 커요.' and lines[8] == '2026년 3분기(연결)의 부채총계를 비교했어요.'
     assert lines[11] == f'{OTHER} 쪽이 200억 원 더 많아요.' and len(data['sources']) == 2
 
 
 @pytest.mark.parametrize('period', ['4분기', '하반기', 3, ['3분기']])
 def test_unknown_period_is_ignored(period):
-    assert parse_financial_filter({**financial('매출액')['financial_filter'], 'period': period}) is None
+    assert parse_financial_filter({**financial('매출')['financial_filter'], 'period': period}) is None
 
 
 # ---------- 주가 ----------
@@ -185,12 +181,12 @@ def test_price_without_data_is_not_answered(client, use, prices, names, day):  #
 
 
 def test_price_and_results_together(client, use, prices, filed):  # noqa: F811
-    route = {**price(NAME), 'financial_filter': {**financial('매출액')['financial_filter'], 'period': '최근 분기'}}
+    route = {**price(NAME), 'financial_filter': {**financial('매출')['financial_filter'], 'period': '최근 분기'}}
     data, _ = chat(client, use, f'{NAME} 요즘 어때?', route, FakeRetriever([], corp={}))
     assert data['answer_type'] == 'no_evidence'  # 한쪽 자료가 없으면 일부만 답하지 않음
     filed(매출액=(300, 200))
     data, _ = chat(client, use, f'{NAME} 요즘 어때?', route, FakeRetriever([], corp={}))
-    assert '10,150원' in data['answer'] and '매출액: 300억 원' in data['answer'] and len(data['sources']) == 1 and len(data['links']) == 1
+    assert '10,150원' in data['answer'] and '매출: 300억 원' in data['answer'] and len(data['sources']) == 1 and len(data['links']) == 1
 
 
 def test_trading_question_does_not_quote_price(client, use, prices):  # noqa: F811

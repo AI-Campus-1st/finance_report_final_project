@@ -26,9 +26,12 @@ def ratio_lines(metric: str, pair: list[Statement], marks: list[str]) -> list[st
 
 def amount_lines(metric: str, pair: list[Statement], marks: list[str]) -> list[str] | None:
     found = [(item.amount(ACCOUNTS[metric]), item.row(ACCOUNTS[metric])) for item in pair]
-    if any(amount is None for amount, _ in found):
+    if any(amount is None and (row is not None or metric != '매출') for amount, row in found):
         return None
-    lines = [f'- {item.stock.stock_name}: {state(metric, amount, row.currency)}{mark}' for item, (amount, row), mark in zip(pair, found, marks)]
+    lines = [f'- {item.stock.stock_name}: {state(metric, amount, row.currency) if row else item.no_revenue}{mark}'
+             for item, (amount, row), mark in zip(pair, found, marks)]
+    if any(row is None for _, row in found):
+        return lines
     if len({row.currency or 'KRW' for _, row in found}) > 1:
         return [*lines, '두 회사가 보고서에 쓴 통화가 달라 금액의 크기는 비교할 수 없어요.']
     (low, _), (high, name) = values = sorted((rounded(amount), item.stock.stock_name) for item, (amount, _) in zip(pair, found))
@@ -45,7 +48,7 @@ def amount_lines(metric: str, pair: list[Statement], marks: list[str]) -> list[s
 
 
 def compare_companies(pair: list[Statement], metrics: tuple[str, ...]) -> EventAnswer | None:
-    '''회사 2곳의 값을 비교. 한쪽이라도 금액을 확인할 수 없으면 None'''
+    '''회사 2곳의 값을 비교. 매출액 항목이 없는 회사는 없다고 표시하고, 다른 금액을 확인할 수 없으면 None'''
     same = len({item.label for item in pair}) == 1
     marks = ['' if same else f' ({item.label if item.period else f"{item.year}년 {item.basis}"})' for item in pair]
     title = pair[0].label if same else '최근 보고서' if any(item.period for item in pair) else '최근 사업보고서'
