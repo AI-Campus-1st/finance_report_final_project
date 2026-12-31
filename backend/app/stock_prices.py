@@ -7,8 +7,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import RawPrice, Report, ReportClaim
+from app.stock_summary import stock_summary
 
-RULE_VERSION = 'stock-price-v2'
+RULE_VERSION = 'stock-price-v3'
 LONG_PERIOD = 20
 PRICE_LIMIT = Decimal('30.10')
 
@@ -73,8 +74,9 @@ def price_facts(prices, name, code):
 
 
 def corrected_stock_view(db: Session, report: Report, claims: list[ReportClaim]):
-    '''기존 캐시 ID 유지. 원천 적재 뒤 상세와 챗봇에 같은 보정 사실 제공'''
-    if report.rule_version == RULE_VERSION and report.body.get('price_basis_complete'):
+    '''기존 캐시 ID 유지. 원천 시세나 시장·산업군 리포트가 늦게 저장돼도 상세와 챗봇에 같은 사실 제공'''
+    if (report.rule_version == RULE_VERSION and report.body.get('price_basis_complete')
+            and report.body.get('market_basis_complete')):
         return report, claims
     prices = db.scalars(price_query(report.stock_code, report.base_date).limit(LONG_PERIOD + 1)).all()
     if prices and prices[0].trade_date != report.base_date:
@@ -85,8 +87,7 @@ def corrected_stock_view(db: Session, report: Report, claims: list[ReportClaim])
         if report.body.get('close') is not None:
             facts = [f'{name} 종가는 {report.body["close"]:,.2f}원이에요.']
         facts.append('원천 시세가 없어 등락률을 확인할 수 없어요.')
-    if report.rule_version == RULE_VERSION and report.body.get('facts') == facts:
-        return report, claims
+    summary, basis = stock_summary(db, report.stock_code, name, report.base_date, facts, revised)
     ids = {c.seq: c.claim_id for c in claims}
     for claim in revised:
         claim.claim_id = ids.get(claim.seq, -(report.report_id * 10 + claim.seq))
@@ -94,7 +95,7 @@ def corrected_stock_view(db: Session, report: Report, claims: list[ReportClaim])
     view = Report(
         report_id=report.report_id, report_date=report.report_date, base_date=report.base_date,
         kind=report.kind, sector_name=report.sector_name, stock_code=report.stock_code, headline=report.headline,
-        summary=facts[:3], body={**report.body, 'facts': facts, 'price_basis_complete': complete},
+        summary=summary, body={**report.body, **basis, 'price_basis_complete': complete},
         status='data_only', rule_version=RULE_VERSION,
     )
     return view, revised

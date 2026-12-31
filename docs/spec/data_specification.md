@@ -51,7 +51,7 @@ raw_* -> events, stock_sectors, mart_*
 raw_*, events, stock_sectors, mart_* -> reports, report_claims -> 화면, 챗봇
                                         -> rule_findings
 LLM 웹 검색 -> reports.body.issues
-raw_prices, stock_sectors -> reports, report_claims (종목 리포트. 백엔드가 처음 조회할 때 저장)
+raw_prices, stock_sectors, reports.body (시장, 산업군) -> reports, report_claims (종목 리포트. 백엔드가 처음 조회할 때 저장)
 raw_prices, raw_disclosures, reports.body.issues -> event_links -> 종목 리포트의 차트
 events, raw_prices, stock_sectors -> event_returns -> 종목 리포트의 비슷한 사례
 raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
@@ -401,7 +401,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `headline` | 60자 이하 | 제목 |
 | `summary` | 문자열 목록 | 요약 1~3개 |
 | `body` | JSONB | 항목별 계산 값 (7-3) |
-| `status` | `generated`, `data_only` | LLM 문장, 기본 문장 |
+| `status` | `generated`, `data_only` | LLM 문장, 기본 문장. 종목 리포트는 항상 `data_only` |
 | `rule_version`, `prompt_version`, `llm_model` | 문자열 | 만든 조건의 기록. LLM을 쓰지 않으면 뒤의 두 값은 `NULL` |
 | `usage` | JSONB | `input_tokens`, `output_tokens`. 이슈 수집의 토큰은 포함하지 않음. 종목 리포트는 빈 값 |
 | `generated_at` | 시각 | 마지막으로 만든 시각 |
@@ -454,8 +454,10 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | `stock_name` | 문자열 | 종목 이름 |
 | `close` | 숫자 | `base_date`의 종가(원) |
-| `facts` | 문자열 목록 | 종가, 기준 거래일 등락률, 최근 20거래일 등락률 문장. 등락률을 확인할 수 없으면 그 사실을 적은 문장 |
+| `facts` | 문자열 목록 | 요약에 쓴 시장·업종·종목 문장(이슈 제외), 종가, 기준 거래일 등락률, 최근 20거래일 등락률 문장. 등락률을 확인할 수 없으면 그 사실을 적은 문장 |
+| `issues` | 목록 최대 2개 | 요약에 쓴 시장 리포트와 산업군 리포트의 이슈. 형식은 위의 공통 항목과 같음 |
 | `price_basis_complete` | 참, 거짓 | 등락률 계산에 필요한 기준가격이 모두 있었는지 여부. 이 항목을 추가하기 전에 만든 리포트에는 없음 |
+| `market_basis_complete` | 참, 거짓 | 요약을 만들 때 같은 `base_date`의 시장 리포트와 산업군 리포트가 모두 있었는지 여부. 업종 분류가 없는 종목은 시장 리포트만 확인. 이 항목을 추가하기 전에 만든 리포트에는 없음 |
 | `profile` | 객체 | 업종 안 순위와 재무 비교, 감사의견, 애널리스트 의견 (아래 표) |
 
 `profile`의 형식
@@ -468,7 +470,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `audit` | 객체, `null` | `year`, `rcept_no`, `opinions`. `opinions`는 `auditor`, `opinion`, `emphasis` 목록. 의견이 비어 있으면 "확인 불가" |
 | `opinions` | 목록 | 증권사별 최신 의견의 `broker`, `opinion`(`바이`, `홀드`, `셀`), `published_at`. 상세 조회 시 기준일 이전 의견을 최신순으로 조회. 조회한 의견이 없으면 저장된 의견을 표시하고 5단계 `level`은 `opinion`으로 변환 |
 
-- `profile`이 없는 이전 리포트는 저장된 행을 바꾸지 않고 조회할 때 계산. 등락률도 규칙 버전이 `stock-price-v2`가 아니거나 `price_basis_complete`가 거짓이면 같은 방법으로 다시 계산
+- `profile`이 없는 이전 리포트는 저장된 행을 바꾸지 않고 조회할 때 계산. 등락률과 요약도 규칙 버전이 `stock-price-v3`가 아니거나 `price_basis_complete`, `market_basis_complete` 중 하나가 참이 아니면 같은 방법으로 다시 계산
 - 종목 리포트의 차트와 비슷한 사례는 저장하지 않고 `event_links`, `event_returns`에서 조회 (12장)
 
 - 산업군 리포트의 `events`에는 최근 13개월 동안 1건 이상 나온 사건만 키가 있음. 키가 없는 사건은 0건으로 처리
@@ -633,7 +635,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | `pipeline_runs` | 단계마다 1행 추가 | 모두 보관 |
 | `data/raw/` | 새 자료만 추가 | 수집하는 컴퓨터에 보관. 이어 받기에 필요하므로 삭제 금지 |
 
-- 지난 리포트의 값과 문장은 원본 표가 바뀌어도 유지. 숫자를 다시 계산하지 않고 `body`와 `values`를 그대로 표시. 종목 리포트의 등락률과 `profile`만 7-3의 조건에서 다시 계산
+- 지난 리포트의 값과 문장은 원본 표가 바뀌어도 유지. 숫자를 다시 계산하지 않고 `body`와 `values`를 그대로 표시. 종목 리포트의 등락률, 요약, `profile`만 7-3의 조건에서 다시 계산
 - 필수 범위의 저장량은 하루 리포트 5건과 분석 문장 최대 30개라 삭제 규칙을 두지 않음
 
 덤프로 옮기는 범위 (README의 "로컬 데이터 준비"). 서버로 옮길 때는 DB 전체를 파일째 복사 ([데이터 수집](../ops/data_collection.md) 1장)
@@ -656,7 +658,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 
 | 기능 | 추가한 표, 열 | 사용하는 자료 |
 |---|---|---|
-| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns`, `mart_price_adjust_events` |
+| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns`, `mart_price_adjust_events`, 시장·산업군 리포트의 `reports.body` |
 | RPT-07 관계 보기 | 없음 | `report_claims.values`, `report_claims.evidence` |
 | DAT-06 움직임과 공시·이슈 연결 | `event_links` | `raw_prices`, `raw_indicators`(`KS11`), `mart_price_adjust_events`, `raw_disclosures`, `stock_sectors`(종목 이름), `reports.body.issues` |
 | DAT-07 사건 뒤 주가 변화 | `event_returns` | `events`, `raw_disclosures.rcept_time`, `raw_prices`, `mart_price_adjust_events`, `stock_sectors` |
