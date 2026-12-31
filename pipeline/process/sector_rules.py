@@ -46,8 +46,9 @@ from listing_risk import TITLES, listing_risks  # noqa: E402
 from sector_trend import WINDOWS  # noqa: E402
 
 OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
-# v3: 기간 수익률에 검증한 KRX 기준가격 반영, v4: 재무 부담과 실적 전환에 최근 분기·반기보고서 사용, v5: 상장 위험 추가
-RULE_VERSION = 'sector-rules-v5'
+# v3: 기간 수익률에 검증한 KRX 기준가격 반영, v4: 재무 부담과 실적 전환에 최근 분기·반기보고서 사용, v5: 상장 위험 추가,
+# v6: 상장 위험에 실질심사 결과와 오래 거래가 없는 회사의 이전 공시 반영
+RULE_VERSION = 'sector-rules-v6'
 ONTOLOGY = json.loads((ROOT / 'shared' / 'ontology.json').read_text(encoding='utf-8'))  # 개체, 관계, 규칙의 정의
 RULES = {key: rule['name'] for key, rule in ONTOLOGY['rules'].items()}
 
@@ -64,7 +65,7 @@ BURDEN_QUANTILE, BURDEN_MONTHS, FUNDING_TYPES, NO_DEBT_RULE = limits(
     'financial_burden', 'debt_ratio_quantile', 'event_months', 'event_types', 'excluded_sectors')
 BAD_AUDITS = set(*limits('audit_risk', 'opinions'))
 UNKNOWN_AUDIT = '확인 불가'
-LISTING_LIMITS = limits('listing_risk', 'months', 'embezzlement_pct', 'penalty_points')
+LISTING_LIMITS = limits('listing_risk', 'months', 'halted_months', 'embezzlement_pct', 'penalty_points')
 OPINION_GAP, = limits('opinion_gap', 'market_gap_pp')
 BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
 # [근거 보기]에 표시할 규칙별 기준 문장. 기준값은 온톨로지의 thresholds에서 채움
@@ -180,7 +181,7 @@ def load(conn, base_date=None, filing_date=None):
         'listing_filings': frame('''
             SELECT rcept_no, rcept_dt, stock_code, report_nm, body FROM raw_disclosures
             WHERE rcept_dt > %s::date - make_interval(months => %s) AND rcept_dt <= %s AND stock_code IS NOT NULL AND report_nm ~ %s''',
-            filing_date, LISTING_LIMITS[0], filing_date, TITLES),
+            filing_date, max(LISTING_LIMITS[:2]), filing_date, TITLES),
         'opinions': frame('''
             SELECT broker, post_id, published_at, target_type, stock_code, sector, opinion FROM raw_analyst_opinions
             WHERE published_at > %s::date - INTERVAL '1 month' AND published_at <= %s
@@ -391,7 +392,8 @@ def compute(data):
     going_concern = audits['emphasis'].fillna('').str.replace(r'\s', '', regex=True).str.contains('계속기업')
     confirmed = set(audits.loc[audits['opinion_group'].notna() & (audits['opinion_group'] != UNKNOWN_AUDIT), 'stock_code'])
     risky = audits[audits['opinion_group'].isin(BAD_AUDITS) | going_concern].groupby('stock_code')
-    listing = listing_risks(data.get('listing_filings', pd.DataFrame()), filing, *LISTING_LIMITS)
+    halted = set(today.index) - set(prices.loc[prices['volume'] > 0, 'stock_code'])  # 조회한 시세(약 7개월) 동안 거래가 하루도 없던 종목
+    listing = listing_risks(data.get('listing_filings', pd.DataFrame()), filing, *LISTING_LIMITS, halted)
     for code in stocks.index:
         sector = sector_of[code]
         if code in listing and code in today.index:  # 시세가 없는 회사는 상장폐지가 끝난 것으로 봄
