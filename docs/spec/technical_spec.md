@@ -13,7 +13,7 @@
 | 구분 | 추가 | 재사용 |
 |---|---|---|
 | 서버, 컨테이너 | EC2용 `docker-compose.prod.yml`의 `caddy` (HTTPS 인증서) | 기존 `docker-compose.yml`의 4개 서비스 |
-| DB 표, 열 | 표 6개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
+| DB 표, 열 | 표 7개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
 | 외부 패키지 | 없음 | `openai`, `pandas`, `recharts`, `react-router-dom` |
 | 환경 변수 | EC2용 `SITE_ADDRESS`, `COMPOSE_FILE` | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
 | 실행 주기 | 없음 | `news` 주기가 리포트 생성과 급변일 연결을 맡고, `daily`에 이어서 실행 |
@@ -304,13 +304,14 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 판단 | `rule_findings` | 배치가 저장, 백엔드가 조회(CHT-05) |
 | 급변일 연결, 사건 뒤 수익률 | `event_links`, `event_returns` | 배치가 저장, 백엔드가 조회(RPT-06) |
 | 산업군 구성 | `stock_sectors` | 배치가 저장, 양쪽에서 조회 |
-| 회원 | `users`, `sessions`, `login_attempts`, `user_sector_prefs`, `user_sector_signals`, `user_watchlist`, `user_activity_days`, `llm_usage` | 백엔드 |
+| 회원 | `users`, `sessions`, `login_attempts`, `user_sector_prefs`, `user_sector_signals`, `user_sector_folder`, `user_watchlist`, `user_activity_days`, `llm_usage` | 백엔드 |
 | 챗봇 검색 | `public_docs`, `glossary` | 배치가 저장, 백엔드가 조회 |
 | 실행 기록 | `pipeline_runs` | 배치가 저장, 백엔드가 조회(COM-03) |
 | 원본과 계산 자료 | `raw_*`, `mart_*` | 배치. `raw_prices`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_analyst_opinions`, `mart_sector_trend`, `mart_price_adjust_events`는 백엔드도 조회 |
 
 - `events`, `event_returns`, `raw_disclosures`, `public_docs`는 백엔드에 ORM 모델을 두지 않고 SQL로 조회
-- 10장의 API가 추가로 조회하는 표: `news_briefs`, `raw_news`, `mart_analyst_summaries`
+- `raw_news`는 산업군별 뉴스 수(7-3)에 사용
+- 10장의 API가 추가로 조회하는 표: `news_briefs`, `mart_analyst_summaries`
 
 ### 6-2. `reports.body`
 
@@ -375,6 +376,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `GET /api/reports/event-returns?event_type=&as_of=` | 필요 | 사건 종류 1개의 기간별 수익률 (7-5). 화면에서는 호출하지 않음 |
 | `GET /api/sectors/overview` | 불필요 | 24개 산업군의 흐름 |
 | `GET /api/sectors/news-counts` | 불필요 | 산업군별 최근 1개월 뉴스 수 |
+| `GET /api/me/sector-folder` | 필요 | 내 폴더에 담은 산업군 이름 목록, 담은 순서 |
+| `PUT·DELETE /api/me/sector-folder/{sector_name}` | 필요 | 담기, 빼기. 이미 같은 상태여도 204. 목록에 없는 산업군을 담으면 404 `SECTOR_NOT_FOUND` |
 | `POST /api/chat` | 필요 | 답변. 요청은 `question`, `report_id`, `web_search` |
 
 스톡냥이에서 가져온 API. 응답 형식은 같고, 수료한 회원만 쓰던 관심 종목 API를 로그인한 회원이 모두 사용
@@ -614,7 +617,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
 | `reports/AskButton.jsx` | [챗봇에게 질문하기] |
 | `reports/common.jsx` | 날짜와 값 표시, 등락 색(`Change`), 원문 링크, 요약, 흐름 표 |
-| `sectors/SectorsPage.jsx` | 24개 산업군 목록, 기간 버튼, 정렬, "리포트 있음" 표시 |
+| `sectors/SectorsPage.jsx` | 24개 산업군 목록, 전체와 내 폴더 전환, 기간 버튼, 정렬, "리포트 있음" 표시 |
+| `sectors/SectorFolder.jsx` | 내 폴더의 조회와 담기·빼기 버튼. 목록과 산업군 1개 화면에서 사용 |
 | `sectors/SectorPage.jsx` | 흐름, 최신 리포트([자세히 보기], [챗봇에게 질문하기]), 지난 리포트. 리포트는 `RequireLogin`으로 보호 |
 | `chat/chatContext.jsx` | 챗봇 창의 열림 상태와 질문 중인 리포트 |
 
@@ -709,6 +713,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_reports.py` | 최신 리포트 선택, 관심 업종 대체 순서 |
 | `backend/tests/test_report_detail.py` | `facts` 제외, 저장된 `rule_name`과 `criteria`, 두 값이 없는 리포트의 `null`, 비로그인 401, 404 |
 | `backend/tests/test_sector_reports.py` | 산업군 흐름, 지난 리포트의 순서와 개수, 리포트마다 맞는 추천 질문 |
+| `backend/tests/test_sector_folder.py` | 내 폴더의 담기, 빼기, 반복 요청, 없는 산업군, 회원별 분리, 홈의 관심 업종 유지 |
 | `backend/tests/test_report_chat.py` | 리포트 근거 답변, 숫자 대조, 없는 리포트에서 질문 수가 줄지 않음, 리포트를 열지 않은 질문의 리포트 선택과 검색 전환 |
 | `backend/tests/test_event_filter.py` | 조건 검증, 철회 제외, 리포트와 같은 건수, 0건 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |

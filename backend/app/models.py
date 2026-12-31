@@ -376,6 +376,16 @@ class UserSectorPref(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class UserSectorFolder(Base):
+    '''산업군 화면에서 내 폴더에 담은 산업군 1개 (RPT-04). 홈 카드의 관심 업종과 별개'''
+
+    __tablename__ = 'user_sector_folder'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    sector_name: Mapped[str] = mapped_column(Text, primary_key=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class UserSectorSignal(Base):
     '''업종 관심 신호 1건 (챗봇 답변 출처 종목). 같은 출처·참조·업종은 한 번만'''
 

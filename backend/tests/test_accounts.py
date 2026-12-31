@@ -15,7 +15,7 @@ from app.auth import SESSION_COOKIE, now_utc, token_hash
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.models import LoginAttempt, ServerSession, User, UserSectorPref, UserWatchlist
+from app.models import LoginAttempt, ServerSession, User, UserSectorFolder, UserSectorPref, UserWatchlist
 from app.passwords import hash_password
 
 PASSWORD = 'nyang-pass-1'
@@ -361,8 +361,8 @@ def withdraw(web):
 
 
 def test_withdraw_deletes_account(web, db_session, fk_on):
-    '''탈퇴하면 세션·관심 업종·관심 종목도 삭제. 다른 회원의 행은 유지'''
-    tables = (UserSectorPref, UserWatchlist)
+    '''탈퇴하면 세션·관심 업종·산업군 폴더·관심 종목도 삭제. 다른 회원의 행은 유지'''
+    tables = (UserSectorPref, UserSectorFolder, UserWatchlist)
     signup(web, '냥이2')
     web.post('/api/auth/logout')
     signup(web)
@@ -370,6 +370,7 @@ def test_withdraw_deletes_account(web, db_session, fk_on):
         ids = {name: db.scalar(select(User.user_id).where(User.nickname == name)) for name in ('냥이1', '냥이2')}
         for uid in ids.values():
             db.add(UserSectorPref(user_id=uid, sector_name='은행'))
+            db.add(UserSectorFolder(user_id=uid, sector_name='은행'))
             db.add(UserWatchlist(user_id=uid, stock_code='005930', added_on=now_utc().date()))
         db.commit()
 
@@ -377,14 +378,14 @@ def test_withdraw_deletes_account(web, db_session, fk_on):
         with db_session() as db:
             return [db.scalar(select(func.count()).select_from(m).where(m.user_id == uid)) for m in tables]
 
-    assert counts(ids['냥이1']) == [1, 1]
+    assert counts(ids['냥이1']) == [1, 1, 1]
     r = withdraw(web)
     assert r.status_code == 204 and SESSION_COOKIE not in web.cookies  # 쿠키도 삭제
     assert web.get('/api/me/account').json()['logged_in'] is False
     with db_session() as db:
         assert db.get(User, ids['냥이1']) is None
         assert db.scalar(select(func.count()).select_from(ServerSession)) == 0
-    assert counts(ids['냥이1']) == [0, 0] and counts(ids['냥이2']) == [1, 1]
+    assert counts(ids['냥이1']) == [0, 0, 0] and counts(ids['냥이2']) == [1, 1, 1]
     assert login(web).status_code == 401  # 같은 닉네임으로 다시 로그인 불가
     assert signup(web).status_code == 200  # 같은 닉네임으로 다시 가입 가능
 

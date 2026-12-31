@@ -257,8 +257,8 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .chips button[aria-pressed='true'] { border-color: var(--wine); background: var(--wine-tint); color: var(--wine); font-weight: 750; }
 .tabs { display: flex; gap: var(--space-lg); border-bottom: 1px solid var(--line); }
 .tabs button { position: relative; padding: 8px 2px; border: none; border-radius: 0; background: none; color: var(--gray); }
-.tabs button[aria-selected='true'] { color: var(--ink); font-weight: 750; }
-.tabs button[aria-selected='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--wine); }
+.tabs button[aria-selected='true'], .tabs button[aria-pressed='true'] { color: var(--ink); font-weight: 750; }
+.tabs button[aria-selected='true']::after, .tabs button[aria-pressed='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--wine); }
 @media (hover: hover) { .tabs button:not(:disabled):hover { background: none; color: var(--ink); } }
 .sort-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
 .sort-bar .plain-select { flex: none; }
@@ -380,6 +380,11 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .claim-evidence dt { margin-bottom: 4px; color: var(--gray); font-weight: 650; }
 .evidence-items { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 @media (max-width: 639px) { .ranks { grid-template-columns: minmax(0, 1fr); } }
+
+/* 산업군 목록: 담기 버튼은 줄 전체 링크의 왼쪽 */
+.sector-row { display: flex; align-items: center; gap: var(--space-sm); }
+.sector-row > .list-row { flex: 1; min-width: 0; }
+.folder-button.is-added { background: var(--wine-tint); color: var(--wine); }
 
 /* 관심 업종 선택: 고를 항목이 모두 보여야 하므로 모바일에서도 줄바꿈 */
 .sector-chips { flex-wrap: wrap; max-height: 50dvh; margin: var(--space-md) -4px 0; padding: 4px; overflow: hidden auto; }

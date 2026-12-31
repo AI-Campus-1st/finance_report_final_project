@@ -96,6 +96,23 @@ export function IconCandleChart(props) {
   )
 }
 
+// 폴더에 담기, 담은 상태
+export function IconPlus(props) {
+  return (
+    <svg {...base} width={20} height={20} {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+export function IconCheck(props) {
+  return (
+    <svg {...base} width={20} height={20} strokeWidth={2.4} {...props}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  )
+}
+
 // 뒤로가기의 왼쪽 꺾쇠
 export function IconBack(props) {
   return (

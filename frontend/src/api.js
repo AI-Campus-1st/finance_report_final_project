@@ -66,6 +66,9 @@ export const api = {
   // 산업군 화면 (RPT-04·RPT-05)
   sectorsOverview: () => request('/api/sectors/overview'),
   sectorNewsCounts: () => request('/api/sectors/news-counts'),
+  sectorFolder: () => request('/api/me/sector-folder'),
+  addToSectorFolder: (name) => request(`/api/me/sector-folder/${encodeURIComponent(name)}`, { method: 'PUT' }),
+  removeFromSectorFolder: (name) => request(`/api/me/sector-folder/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   sectorReports: (sectorName) => request(`/api/reports?${new URLSearchParams({ sector_name: sectorName })}`),
   // 관심 업종 (ACC-03): 업종 목록, 선택한 업종 조회·변경
   sectors: () => request('/api/sectors'),

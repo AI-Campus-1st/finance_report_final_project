@@ -7,7 +7,7 @@
 # 실행: docs/ops/data_collection.md 1장
 set -euo pipefail
 cd "$(dirname "$0")/.."
-MEMBER_TABLES='users sessions login_attempts user_activity_days user_sector_prefs user_sector_signals user_watchlist llm_usage'
+MEMBER_TABLES='users sessions login_attempts user_activity_days user_sector_prefs user_sector_signals user_sector_folder user_watchlist llm_usage'
 MEMBERS=data/db_backup/members.dump
 sql() { docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'; }
 db_ready() { docker compose up -d --wait db </dev/null; }
