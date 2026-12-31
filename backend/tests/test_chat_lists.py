@@ -254,6 +254,42 @@ def test_follow_up_carries_dates(client, use, audited):  # noqa: F811
     assert 'start_date' in llm.calls[0][0]
 
 
+NOVEMBER = {'months': None, 'start_date': '2026-11-01', 'end_date': '2026-11-30'}
+BONDS = {**RIGHTS, 'event_types': ['전환사채']}
+
+
+@pytest.mark.parametrize('between', [[], [('나머지 보여 줘', None)], [('그중 감사 위험이 있는 회사는?', AUDIT)]])
+def test_follow_up_keeps_period(client, use, audited, db_session, between):  # noqa: F811
+    '''이어 보기나 다른 조건을 거쳐도 처음 물은 기간으로 조회하고, 새 기간을 적으면 그 기간 사용'''
+    with db_session() as db:
+        filing(db, '000036', '20261120000036', '2026-11-20', kind='전환사채')
+        filing(db, '000036', '20261220000036', '2026-12-20', kind='전환사채')
+        db.commit()
+    chat(client, use, '11월 유상증자 공시 낸 회사 알려 줘', {'event_filter': {**RIGHTS, **NOVEMBER}})
+    for question, route in between:
+        chat(client, use, question, route)
+    data, _ = chat(client, use, '그중 전환사채 공시도 낸 회사는?', {'event_filter': BONDS})
+    assert '2026-11-01~2026-11-30' in data['answer'] and listed(data['answer']) == ['회사000036']
+    data, _ = chat(client, use, '그중 최근 한 달 전환사채 공시를 낸 회사는?', {'event_filter': BONDS})
+    assert f'~{FILING}' in data['answer'] and '총 1건' in data['answer']
+    assert 'period' not in client.get('/api/chat/history').text
+
+
+def test_follow_up_keeps_period_after_next_page(client, use, audited):  # noqa: F811
+    chat(client, use, '최근 3개월 유상증자 공시 낸 회사 알려 줘', {'event_filter': {**RIGHTS, 'months': 3}})
+    assert '11~30번째' in chat(client, use, '나머지 보여 줘')[0]['answer']
+    data, _ = chat(client, use, '그중 전환사채 공시도 낸 회사는?', {'event_filter': BONDS})
+    assert '앞 답변의 회사 40곳에서 2026-09-' in data['answer']
+
+
+def test_follow_up_without_earlier_period(client, use, audited):  # noqa: F811
+    '''앞 답변에 공시 기간이 없으면 분류한 기간 사용. 형식이 틀린 분류도 오류 없이 처리'''
+    chat(client, use, '감사 위험이 있는 회사는?', AUDIT)
+    data, _ = chat(client, use, '그중 전환사채 공시도 낸 회사는?', {'event_filter': {**BONDS, 'months': 3}})
+    assert '2026-09-' in data['answer']
+    assert chat(client, use, '그중 유상증자 공시는?', {'event_filter': '유상증자'})[0]['answer_type'] == 'no_evidence'
+
+
 @pytest.mark.parametrize('question,points', [
     ('그중 감자한 곳은?', True), ('그 중에서 흑자 전환은?', True), ('이 중에 감사 위험은?', True), ('그 회사들 중 어디가 유상증자했어?', True),
     ('거기서 전환사채 낸 곳은?', True), ('위 회사 중 감자한 곳은?', True), ('방금 알려 준 종목들 유상증자는?', True),

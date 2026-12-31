@@ -21,6 +21,9 @@ LISTED_WATCHED = '앞 답변의 회사 중 관심 종목 {}개'
 # 특정한 달, 날짜, 기간을 적은 말. '3개월'과 '20일 동안'의 숫자는 제외
 DATED = re.compile(r'\d{4}\s*년|(?<!\d)\d{1,2}\s*월|(?<!\d)\d{1,2}\s*일(?!\s*(?:동안|간|전|뒤|후|이내))|\d{4}[-./]\d'
                    r'|지난\s*(?:달|주|해)|이번\s*(?:달|주)|올해|금년|작년|전년|재작년|어제|그제|상반기|하반기|분기|연초')
+# 기간을 적은 말. 없으면 "그중" 질문에 앞 답변의 기간을 이어서 사용
+OWN_PERIOD = re.compile(DATED.pattern + r'|최근|요즘|요새|근래|오늘|이번|그동안|지금까지|이후|이전|전체\s*기간|\d+\s*(?:개월|달|주|일|년)'
+                        r'|(?:한|두|세|석|넉)\s*달|반\s*년|일\s*년|일주일|보름')
 # 산업군 이름에 없지만 뜻이 하나로 정해지는 말
 BATTERY = re.compile(r'(?:2|이)\s*차\s*전지')
 
@@ -33,10 +36,12 @@ class EventFilter:
     start: date | None = None  # 질문이 날짜를 지정하면 months 대신 사용
     end: date | None = None    # None이면 리포트의 기준일
 
+    def period(self) -> dict:
+        return {'months': self.months, 'start_date': self.start and self.start.isoformat(), 'end_date': self.end and self.end.isoformat()}
+
     def raw(self) -> dict:
         '''이어 보기에 쓰도록 parse_event_filter가 읽는 형식으로 변환'''
-        return {'sector': self.sector, 'event_types': list(self.event_types), 'months': self.months,
-                'start_date': self.start and self.start.isoformat(), 'end_date': self.end and self.end.isoformat()}
+        return {'sector': self.sector, 'event_types': list(self.event_types), **self.period()}
 
     def window(self, last: date) -> tuple[date, date]:
         '''조회할 첫날과 마지막 날. 기준일보다 뒤는 잘라냄'''
@@ -52,6 +57,7 @@ class EventAnswer:
     keys: list[str]
     more: dict | None = None  # 표시하지 못한 항목을 이어서 조회할 조건. 모두 표시했으면 None
     stocks: list[str] | None = None  # 조건에 맞는 회사 전체의 종목코드. 회사 목록이 아니면 None
+    period: dict | None = None  # 회사 목록을 찾은 기간(EventFilter.period)
 
 
 _RECENT_FILINGS_QUESTION = re.compile(
@@ -303,7 +309,7 @@ def answer_events(db: Session, report: Report, filters: EventFilter, offset: int
     window = f'{start}~{end}'
     scope = scope_name(sector, codes, group)
     if not rows:
-        return EventAnswer(f'{scope}에서 {window}에 해당하는 {labels} 공시는 0건이에요.', [], [], stocks=[])
+        return EventAnswer(f'{scope}에서 {window}에 해당하는 {labels} 공시는 0건이에요.', [], [], stocks=[], period=filters.period())
 
     stocks = [row['stock_code'] for row in rows]
     event_count, company_count = sum(row['events_per_company'] for row in rows), len(rows)
@@ -324,4 +330,4 @@ def answer_events(db: Session, report: Report, filters: EventFilter, offset: int
     if company_count > shown:
         lines.append(rest_line(company_count - shown, '곳'))
         more = {'kind': 'events', 'offset': shown, 'filter': filters.raw(), 'codes': codes, 'group': group}
-    return EventAnswer('\n'.join(lines), sources, keys, more, stocks)
+    return EventAnswer('\n'.join(lines), sources, keys, more, stocks, filters.period())

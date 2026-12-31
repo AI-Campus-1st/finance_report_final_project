@@ -298,6 +298,42 @@ def test_stock_report_searches_by_its_code(client, use, stock_report):
     assert asked == ['000001']
 
 
+OTHER = {'stock': '다른전자', 'search_query': '다른전자 전환사채 공시', 'event_filter': None}
+
+
+class CarryingLLM(ReportLLM):
+    '''앞 대화가 있으면 앞 대화의 회사로 분류하는 LLM'''
+
+    def complete_json(self, system, messages, max_tokens):
+        raw = super().complete_json(system, messages, max_tokens)
+        return {**raw, **OTHER} if len(self.calls) == 1 and len(messages) > 1 else raw
+
+
+def ask_after_other(client, use, rid, question, retriever=None):
+    ask_stock(client, use, rid, '다른전자 전환사채 공시는?', OTHER)
+    llm = CarryingLLM({'answer': '', 'citations': []})
+    llm.route = {**STOCK_ROUTE, 'stock': '회사000001', 'event_filter': CB_FILTER}
+    use(llm, retriever or FakeRetriever([]))
+    return ask_report(client, rid, question).json(), llm
+
+
+@pytest.mark.parametrize('question', ['이 회사 전환사채 공시는?', '전환사채 공시 알려 줘', '이 회사 중요한 전환사채 공시는?'])
+def test_stock_report_is_not_answered_with_earlier_company(client, use, stock_report, question):
+    '''분류가 앞 대화의 회사를 적으면 앞 대화를 빼고 다시 분류해 열어 본 종목으로 답변'''
+    data, llm = ask_after_other(client, use, stock_report, question)
+    assert data['answer'].startswith('회사000001의 ') and '총 2건' in data['answer']
+    assert len(llm.calls) == 2 and [m['content'] for m in llm.calls[1][1]] == [question]
+
+
+@pytest.mark.parametrize('question', ['그 회사 전환사채 금액은?', '그럼 전환사채 금액은?', '왜 그렇게 많아?', '다른 전자 전환사채 금액은?', '이 회사들 중 전환사채를 낸 곳은?'])
+def test_earlier_company_is_kept_when_continued(client, use, stock_report, question):
+    retriever = FakeRetriever([], corp='00000003')
+    asked = []
+    retriever.find_corp = lambda value: asked.append(value) or '00000003'
+    ask_after_other(client, use, stock_report, question, retriever)
+    assert asked[0] == '다른전자'
+
+
 def test_particle_is_not_this_company(client, use, stock_report):
     '''"주식이 회사에"의 "이 회사"는 열어 본 종목을 가리키는 말이 아님'''
     retriever = FakeRetriever([chunk(1, 'press')])

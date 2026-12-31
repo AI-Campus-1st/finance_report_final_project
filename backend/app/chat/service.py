@@ -38,7 +38,7 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
-from app.chat.events import (DATED, LISTED, LISTED_WATCHED, WATCHED, EventAnswer, answer_events, answer_stock_events,
+from app.chat.events import (DATED, LISTED, LISTED_WATCHED, OWN_PERIOD, WATCHED, EventAnswer, answer_events, answer_stock_events,
                              asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
 from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
@@ -61,7 +61,12 @@ from app.watchlist import get_watchlist_entries
 
 ROUTER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 분류 결과가 비어 503이 됨
 # 종목 리포트를 열고 그 종목을 가리키는 말. 분류 LLM이 회사명 대신 그대로 옮기는 경우에도 사용
-THIS_STOCK = re.compile(r'(?<![가-힣])이\s*(?:종목|회사|기업|주식)')
+# '이 회사들', '이 회사 중에서'는 앞 답변의 목록을 가리키므로 제외
+THIS_STOCK = re.compile(r'(?<![가-힣])이\s*(?:종목|회사|기업|주식)(?!\s*들|\s*중(?:에|(?![가-힣])))')
+# 회사를 적지 않아도 열어 본 종목을 묻는 것으로 보는 말. '왜 높아?'처럼 앞 답변을 이어서 묻는 질문은 제외
+STOCK_TOPIC = re.compile(r'주가|종가|시세|등락|수익률|거래량|시가총액|공시|증자|사채|최대주주|감자|분할|배당|실적|매출|이익|부채|자본|재무|감사의견')
+# 열어 본 종목이 아니라 앞 대화의 회사를 이어서 묻는 말
+EARLIER_STOCK = re.compile(r'(?<![가-힣])그\s*(?:회사|종목|기업|주식|곳)|거기|아까|방금|(?:앞|위)의?\s*(?:회사|종목|기업)|그럼|그러면|그렇다면')
 WATCHLIST = re.compile(r'관심\s*종목')
 EARLIER_LIST = re.compile(r'그\s*중|거기서|그\s*(?:회사|종목|기업)들?')  # 앞 답변의 관심 종목을 이어서 묻는 말
 # 앞 답변의 회사 목록 안에서 다시 찾는 말. '집중', '이 산업 중'은 제외
@@ -86,12 +91,13 @@ class ChatResult:
     cited_keys: list[str] = field(default_factory=list)  # 인용한 근거의 source_key (업종 신호용, 응답에는 넣지 않음)
     more: dict | None = None  # 이어 볼 목록의 조건 (응답에는 넣지 않고 대화에 저장)
     stocks: list[str] | None = None  # 답변한 회사 목록 전체의 종목코드. "그중" 질문에 사용 (응답에는 넣지 않고 대화에 저장)
+    period: dict | None = None  # 회사 목록을 찾은 공시 기간. 기간을 적지 않은 "그중" 질문에 사용 (응답에는 넣지 않고 대화에 저장)
 
 
 def list_result(answer: EventAnswer, report: Report | None) -> ChatResult:
     '''표에서 조회한 답변. 이어 볼 때 같은 기준일로 조회하도록 리포트 번호를 함께 기록'''
     more = {**answer.more, 'report_id': report.report_id} if answer.more and report is not None else None
-    return ChatResult(answer.text, 'events', answer.sources, cited_keys=answer.keys, more=more, stocks=answer.stocks)
+    return ChatResult(answer.text, 'events', answer.sources, cited_keys=answer.keys, more=more, stocks=answer.stocks, period=answer.period)
 
 
 def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
@@ -137,7 +143,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
     answered_at = state.now_utc().isoformat()
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
                                     'sources': result.sources, 'term_notes': result.term_notes, 'at': answered_at,
-                                    'more': result.more, 'stocks': result.stocks})
+                                    'more': result.more, 'stocks': result.stocks, 'period': result.period})
     db.commit()
     if result.cited_keys:
         record_chat_signals(db, user_id, f'chat:{answered_at}', result.cited_keys)
@@ -207,8 +213,17 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
             system += prompts.STOCK_SECTOR_RULE.format(sector=position['sector'])
     raw_route = llm.complete_json(system, [*context, {'role': 'user', 'content': question}], ROUTER_TOKENS)
     route = parse_route(raw_route, question)
+    if (stock_report is not None and listed is None and _carried_over(route.stock, question, context)
+            and not _asks_report_stock(route, question, stock_name, stock_report.stock_code)):
+        # 열어 본 종목을 물었는데 앞 대화의 다른 회사로 분류했으면 앞 대화를 빼고 한 번 더 분류
+        raw_route = llm.complete_json(system, [{'role': 'user', 'content': question}], ROUTER_TOKENS)
+        route = parse_route(raw_route, question)
     has_filter = bool(raw_route.get('event_filter') or raw_route.get('finding_filter'))
     narrowing = listed is not None and has_filter
+    period = turns[-1].get('period') if narrowing else None
+    if period and isinstance(raw_route.get('event_filter'), dict) and raw_route['event_filter'] and not OWN_PERIOD.search(question):
+        # 이어 보기나 다른 조건을 거치면 분류 LLM이 앞 질문의 기간을 놓치므로 저장한 기간 사용
+        raw_route = {**raw_route, 'event_filter': {**raw_route['event_filter'], **period}}
     if narrowing and route.stock and route.stock not in question:
         route = replace(route, stock=None, stock_code=None)  # 앞 답변의 회사가 1곳이면 그 이름을 적기도 함
     about_report_stock = stock_report is not None and _asks_report_stock(route, question, stock_name, stock_report.stock_code)
@@ -258,7 +273,7 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         # 산업군을 2개 물으면 한 번에 조회할 수 없으므로 전체 산업군으로 답하지 않음
         result = answer_findings(db, report, finding, **scope) if finding.sector or len(sectors) < 2 else None
         if result is not None:
-            return list_result(result, report)
+            return replace(list_result(result, report), period=period)
 
     events = None
     if report is not None and not route.advice:
@@ -367,6 +382,15 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
     return ChatResult(f'{prompts.GENERAL_NOTICE}\n{answer.strip()}', 'general')
 
 
+def _carried_over(stock: str | None, question: str, context: list[dict]) -> bool:
+    '''종목 리포트를 열고 회사를 적지 않은 질문에 분류 LLM이 앞 대화의 회사를 적었는지. "그 회사"처럼 이어서 물었으면 False'''
+    about_open_stock = THIS_STOCK.search(question) or (STOCK_TOPIC.search(question) and not PREVIOUS_LIST.search(question))
+    if stock is None or EARLIER_STOCK.search(question) or not about_open_stock:
+        return False
+    name, asked, earlier = (re.sub(r'\s', '', text).casefold() for text in (stock, question, ' '.join(m['content'] for m in context)))
+    return name not in asked and name in earlier
+
+
 def _asks_report_stock(route: Route, question: str, name: str, code: str) -> bool:
     '''열어 본 종목 리포트의 회사를 묻는 질문인지. 회사명이 없으면 "이 종목" 같은 말로 판단'''
     if route.stock is None:
@@ -403,7 +427,7 @@ def _next_page(db: Session, turn: dict, question: str, user_id: int | None) -> C
         return None
     more = turn['more']
     if more is None:
-        return ChatResult(prompts.LIST_END_MESSAGE, 'events', stocks=turn.get('stocks'))
+        return ChatResult(prompts.LIST_END_MESSAGE, 'events', stocks=turn.get('stocks'), period=turn.get('period'))
     try:
         report, _ = load_report(db, more['report_id'], user_id)
     except AppError:  # 그 사이 지워진 리포트
