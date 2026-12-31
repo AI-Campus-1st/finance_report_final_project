@@ -21,6 +21,7 @@ KST = timezone(timedelta(hours=9))
 HISTORY_TURNS = 20          # 세션에 보관하는 최근 대화 수 (화면 표시용)
 CONTEXT_TURNS = 3           # LLM에 함께 보내는 최근 대화 수 (맥락 유지용)
 DEV_SESSION_HOURS = 12
+LAST_TURN_ONLY = ('more', 'stocks')  # 바로 앞 답변의 목록을 이어서 묻는 데만 쓰는 항목
 
 
 def now_utc() -> datetime:
@@ -68,7 +69,8 @@ def history(row: ServerSession) -> list[dict]:
 
 def append_turn(row: ServerSession, turn: dict) -> None:
     # JSON 열은 내부 값만 바꾸면 변경으로 감지되지 않으므로 새 dict를 할당
-    row.data = {**row.data, 'chat': (history(row) + [turn])[-HISTORY_TURNS:]}
+    earlier = [{k: v for k, v in old.items() if k not in LAST_TURN_ONLY} for old in history(row)]
+    row.data = {**row.data, 'chat': (earlier + [turn])[-HISTORY_TURNS:]}
 
 
 def context_messages(row: ServerSession) -> list[dict]:
