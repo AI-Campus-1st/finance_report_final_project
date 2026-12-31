@@ -28,20 +28,24 @@ ITEMS = {
 UNITS = {'연%': '%'}
 
 
-def fetch(item, start, end, key):
+def fetch(item, start, end, key, stat=STAT_CODE, cycle='D'):
+    '''통계표의 항목 1개를 조회. cycle은 D(일) 또는 M(월)'''
+    fmt = '%Y%m' if cycle == 'M' else '%Y%m%d'
     url = (f'https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100000/'
-           f'{STAT_CODE}/D/{start:%Y%m%d}/{end:%Y%m%d}/{item}')
+           f'{stat}/{cycle}/{start:{fmt}}/{end:{fmt}}/{item}')
     for attempt in range(3):
+        if attempt:
+            time.sleep(5 * attempt)
         try:
             data = requests.get(url, timeout=60).json()
-            break
         except (requests.RequestException, ValueError):
-            time.sleep(5 * (attempt + 1))
-    else:
-        raise RuntimeError(f'{item}: 호출 실패')
-    if 'StatisticSearch' not in data:  # 오류 응답은 {"RESULT": {"CODE": ..., "MESSAGE": ...}}
-        raise RuntimeError(f'{item}: {data.get("RESULT")}')
-    return data['StatisticSearch'].get('row', [])
+            error = '호출 실패'
+            continue
+        if 'StatisticSearch' in data:
+            return data['StatisticSearch'].get('row', [])
+        # 오류 응답은 {"RESULT": {"CODE": ..., "MESSAGE": ...}}. 자료가 있어도 가끔 INFO-200(자료 없음)이 와서 다시 시도
+        error = data.get('RESULT')
+    raise RuntimeError(f'{item}: {error}')
 
 
 def to_rows(item, rows):
@@ -56,6 +60,17 @@ def to_rows(item, rows):
         }
 
 
+def write_csv(path, fields, rows):
+    '''다 받은 뒤에 바꿔 써서 중간 실패 시 이전 파일 유지'''
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix('.tmp')
+    with open(tmp, 'w', encoding='utf-8', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    tmp.replace(path)
+
+
 def run(today=None):
     key = ENV.get('ECOS_API_KEY')
     if not key:
@@ -68,13 +83,7 @@ def run(today=None):
         print(f'{ITEMS[item]}: {len(got):,}행', flush=True)
         rows += got
         time.sleep(0.3)
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = OUT_PATH.with_suffix('.tmp')
-    with open(tmp, 'w', encoding='utf-8', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=['indicator_code', 'obs_date', 'value', 'unit', 'item_code', 'item_name'])
-        writer.writeheader()
-        writer.writerows(rows)
-    tmp.replace(OUT_PATH)  # 다 받은 뒤에 바꿔 써서 중간 실패 시 이전 파일 유지
+    write_csv(OUT_PATH, ['indicator_code', 'obs_date', 'value', 'unit', 'item_code', 'item_name'], rows)
     print(f'완료: {start} ~ {today}, {len(rows):,}행', flush=True)
 
 
