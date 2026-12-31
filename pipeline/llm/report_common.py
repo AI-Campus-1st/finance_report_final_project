@@ -10,7 +10,7 @@
   - 기간: 제목에 강세·약세나 수익률을 쓰면 하루인지 1개월인지 함께 표시
   - 조건: 재무 부담 회사는 부채비율과 자금 조달 공시 조건을 모두 만족한 회사이므로 두 조건을 함께 표시
   - 비교 기간: 분기·반기보고서로 판단한 실적 전환은 어느 기간의 영업이익인지 함께 표시
-  - 감사: 회사와 함께 쓴 감사 사유가 그 회사의 저장된 사유와 같아야 함
+  - 감사와 상장 위험: 회사와 함께 쓴 사유가 그 회사의 저장된 사유와 같아야 함. 상장폐지는 결정된 회사에만 결정으로 쓰고, 횡령·배임 혐의는 혐의로 표시
   - 방향: 음수를 상승으로 쓰거나 부호를 빠뜨림, 산업군과 같은 방향인데 반대로 씀
 - `save`: 여러 산업군을 묶은 분석 문장은 문장에 나온 산업군과 사건 종류의 근거만 저장 (`match_evidence`)
 - 애널리스트 의견 목록과 이슈는 LLM에 보내지 않고 `body`에 그대로 저장
@@ -27,18 +27,20 @@ from load_raw import log
 from news_brief import KST, parse_json
 from sector_rules import BURDEN_MONTHS, BURDEN_TOP, CRITERIA, ONTOLOGY, RULE_VERSION, RULES, SECTOR_MOVE
 
-# v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함, v3: 다가온 일정과 일정 전 움직임 추가, v4: 실적 전환의 비교 기간을 빠뜨리지 않게 함
-PROMPT_VERSION = 'report-v4'
+# v2: 재무 부담의 두 조건과 제목의 기간을 빠뜨리지 않게 함, v3: 다가온 일정과 일정 전 움직임 추가, v4: 실적 전환의 비교 기간을 빠뜨리지 않게 함,
+# v5: 상장 위험의 단계를 그대로 쓰게 함
+PROMPT_VERSION = 'report-v5'
 HEADLINE_MAX = 60  # reports.headline VARCHAR(60)
 LINE_MAX = 160
 MAX_TOKENS = 6000
-MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 6, 5, 5, 3
-CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk')
+MAX_CLAIMS, MAX_ITEMS, MAX_EVIDENCE, NAME_COUNT = 7, 5, 5, 3
+CLAIM_ORDER = ('sector_move', 'stock_move', 'event_surge', 'opinion_gap', 'financial_burden', 'earnings_turn', 'audit_risk',
+               'listing_risk')
 SECTOR_RULES = ('sector_move', 'event_surge')  # 판단 대상이 회사가 아닌 산업군인 규칙
 RISK_RULES = {key for key, rule in ONTOLOGY['rules'].items() if rule.get('risk')}
 
-# 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외
-UNCERTAIN = ['예상', '전망', '때문', '인해', '영향으로', '덕분']
+# 권유·전망, 원인 단정. 의견 비교 문장은 사실에 있는 표현만 예외. '확인해야'가 걸리지 않도록 '인해'는 앞의 띄어쓰기까지 확인
+UNCERTAIN = ['예상', '전망', '때문', ' 인해', '영향으로', '덕분']
 BANNED = [*ADVICE, *UNCERTAIN, '선반영']  # 일정 전 움직임은 값만 알리고 일정이 반영된 결과라고 해석하지 않음
 UP = re.compile('상승|높|올라|올랐|오른|오름|웃|증가|강세|강한|강했')
 FALL = re.compile('하락|내림|내려|내렸|내린|감소|떨어')
@@ -47,12 +49,15 @@ TREND_WORD = re.compile('강세|약세|부진|선방|수익률|낙폭|마이너�
 PERIOD_WORD = re.compile('하루|오늘|개월|한 달')
 PROFIT_TURN = re.compile('영업이익.*(흑자|적자)|(흑자|적자).*영업이익|(흑자|적자) ?전환')
 INTERIM = re.compile('분기|상반기')
+DECIDED = re.compile(r'상장폐지(?:가|이)?\s?(?:결정|확정)')
 OPPOSITE = re.compile('반대|다른 방향')
 NUMBER = re.compile(r'(\d[\d,]*(?:\.\d+)?)\s*(만|억|조)?\s*(개월|개|건|곳|종목|년|월|일|-)?')
 PERCENT = re.compile(r'(?P<sign>[+-]?)(?P<value>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>%p?)(?=(?P<tail>[^\d.,+-]{0,12}))')
 WORD_COUNT = re.compile(r'(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s?(곳|개|건|배|회사|종목|산업군)|절반')
 # 감사 사유. 뒤에 회사 수가 붙으면 회사별 설명이 아니므로 제외. '한정된', '한정돼'는 일반 단어
 AUDIT_WORD = re.compile(r'(한정(?![된될됩되돼됐적하해했할])|부적정|거절|계속기업)(?![^<]*\d\s*(?:개(?!월)|곳))')
+# 상장 위험 사유. 사유별 회사 수를 적은 말은 제외
+LISTING_WORD = re.compile(r'(상장폐지(?:가|이)?\s?(?:결정|확정)|상장폐지|회생|횡령|배임|벌점|불성실공시)(?![^<]*\d\s*(?:개(?!월)|곳))')
 CLAUSE = re.compile(r';|\.\s|(?<!>),|,(?!\s*<)|[고며]\s|지만\s')  # <이름>, <이름>처럼 이름을 나열한 쉼표에서는 나누지 않음
 EXAMPLE = re.compile(r'>\s?등|이나\s|또는')  # 'A 등 7개', '의견거절이나 계속기업 불확실성'은 이름을 쓰지 않은 회사의 사유도 포함
 PERIODS = {'개월', '년', '월', '일'}  # '3개월'의 3을 '3건'과 같은 값으로 보지 않도록 구분
@@ -75,6 +80,7 @@ SYSTEM = '''너는 주식 초보에게 산업 분석 리포트를 쓰는 작성�
 - 의견과 흐름을 비교하는 항목에는 증권사의 의견이 무엇이었는지 꼭 써
 - 재무 부담 항목의 회사 수는 두 조건을 모두 만족한 회사의 수야. summary에 쓸 때도 '부채비율이 산업군 {burden_top}이고 최근 {burden_months}개월에 자금 조달 공시를 낸 회사'처럼 두 조건을 꼭 함께 써
 - 실적 전환 항목은 항목에 적힌 기간(예: '2026년 1~3분기')을 그대로 쓰고 전년 같은 기간과 비교했다고 써. 한 해 전체의 실적처럼 쓰지 마
+- 상장 위험 항목은 회사마다 적힌 단계를 그대로 써. '상장폐지 사유 발생'이나 '심사 대상 결정'을 상장폐지가 결정된 것처럼 쓰지 말고, 횡령·배임 '혐의'는 꼭 혐의라고 써
 - 숫자만 나열하지 마. 먼저 무엇이 어떻다는 뜻을 쓰고, 근거가 되는 숫자를 1~3개만 붙여
   - 나쁜 예: 'A 바이 의견, 최근 1개월 -4.70%, 시장 +2.41%로 달랐어요'
   - 좋은 예: 'A는 증권사의 바이 의견과 달리 최근 1개월 동안 -4.70%로 시장보다 약했어요'
@@ -125,10 +131,13 @@ def group_claims(findings, stocks):
                        'reclassified': [i['stock_name'] for i in items if i.get('reclassified')]}  # 화면의 안내 문구에 표시할 회사
         elif rule == 'audit_risk':
             values['reasons'] = dict(Counter(reason for i in items for reason in audit_reasons(i)))
+        elif rule == 'listing_risk':
+            values |= {'reasons': dict(Counter(reason['kind'] for i in items for reason in i['reasons']).most_common()),
+                       'not_traded': sum(i['not_traded'] for i in items)}
         claims.append({'rule': rule, 'rule_name': RULES[rule], 'tone': tone, 'values': values, 'evidence': pick_evidence(found)})
         if rule in SECTOR_RULES:
             claims[-1]['found'] = found  # 문장을 쓴 뒤 근거를 다시 고를 때 사용. 저장하지 않음
-    if len(claims) > MAX_CLAIMS:  # 7종이 모두 있으면 산업 동반 움직임과 겹치는 종목 고유 움직임 제외
+    if len(claims) > MAX_CLAIMS:  # 8종이 모두 있으면 산업 동반 움직임과 겹치는 종목 고유 움직임 제외
         claims = [c for c in claims if c['rule'] != 'stock_move']
     return claims
 
@@ -208,6 +217,8 @@ def item_line(rule, i):
         return f'{i["stock_name"]} ' + ('자본잠식' if i['capital_impaired'] else f'부채비율 {i["debt_ratio"]:.2f}%')
     if rule == 'earnings_turn':
         return f'{i["stock_name"]} 영업이익 {i["turn"]}' + (' (손익 재분류 영향 있음)' if i.get('reclassified') else '')
+    if rule == 'listing_risk':
+        return f'{i["stock_name"]} {", ".join(r["stage"] for r in i["reasons"])}' + (' (거래 없음)' if i['not_traded'] else '')
     return f'{i["stock_name"]} {", ".join(audit_reasons(i))}'
 
 
@@ -229,6 +240,10 @@ def claim_text(claim):
         lead = '평소보다 늘어난 공시가 있어요'
     elif rule == 'opinion_gap':
         lead = f'증권사 의견과 최근 1개월 흐름이 다른 대상이 {v["count"]}개 있어요'
+    elif rule == 'listing_risk':
+        reasons = ', '.join(f'{kind} {count}개' for kind, count in v['reasons'].items())
+        halted = f'. 시세 기준일에 거래가 없던 회사는 {v["not_traded"]}개예요' if v['not_traded'] else ''
+        return f'공시로 볼 때 상장 유지 여부를 확인해야 하는 회사가 {v["count"]}개예요: {reasons}{halted}'
     else:
         year = items[0]['fiscal_year']
         if rule == 'earnings_turn':
@@ -370,20 +385,34 @@ def check_profit_period(text, items):
         raise ValueError(f'실적 전환에 비교한 기간({items[0]["period"]})이 빠짐: {text}')
 
 
-def check_audit(text, items, pattern, subject):
-    '''회사와 함께 쓴 감사 사유가 저장된 사유와 같은지 구절마다 검사. 이름이 없는 구절은 앞 구절의 회사와 대조'''
-    reasons = {i['stock_name']: ', '.join(audit_reasons(i)) for i in items}
+def check_reasons(text, reasons, word, label, pattern, subject):
+    '''회사와 함께 쓴 사유가 저장된 사유와 같은지 구절마다 검사. 이름이 없는 구절은 앞 구절의 회사와 대조
+
+    reasons: {회사 이름: 저장된 사유}. word: 사유를 찾는 정규식
+    '''
     marked = pattern.sub(lambda m: f'<{m[0]}>' if m[0] in reasons or (len(m[0]) > 2 and m[0] != subject) else m[0], text)
     names = []
     for part in CLAUSE.split(marked):
         names = re.findall('<(.+?)>', part) or ([] if '회사' in part else names)  # '의견거절을 받은 회사'는 앞 구절과 다른 회사
-        own, words = {n: reasons.get(n, '없음') for n in names}, AUDIT_WORD.findall(part)
+        own, words = {n: reasons.get(n, '없음') for n in names}, [DECIDED.sub('상장폐지 결정', w) for w in word.findall(part)]
         if not own or not words:
             continue
         wrong_name = any(not any(w in r for w in words) for r in own.values())
         wrong_word = any(not any(w in r for r in own.values()) for w in words)
         if wrong_name or (wrong_word and not EXAMPLE.search(part)):
-            raise ValueError(f'회사의 감사 사유가 다름 (저장된 사유 {own}): {text}')
+            raise ValueError(f'회사의 {label} 사유가 다름 (저장된 사유 {own}): {text}')
+
+
+def check_audit(text, items, pattern, subject):
+    check_reasons(text, {i['stock_name']: ', '.join(audit_reasons(i)) for i in items}, AUDIT_WORD, '감사', pattern, subject)
+
+
+def check_listing(text, items, pattern, subject):
+    '''상장 위험의 사유와 단계 검사. 혐의만 있는 횡령·배임을 사실로 쓰지 않았는지도 확인'''
+    reasons = {i['stock_name']: ', '.join(r['stage'] for r in i['reasons']) for i in items}
+    check_reasons(text, reasons, LISTING_WORD, '상장 위험', pattern, subject)
+    if '혐의' not in text and {'횡령', '배임'} & set(LISTING_WORD.findall(text)) and not any('횡령·배임 확인' in r for r in reasons.values()):
+        raise ValueError(f'횡령·배임이 혐의라는 표시가 빠짐: {text}')
 
 
 def check(draft, written):
@@ -417,6 +446,9 @@ def check(draft, written):
     for items in (c['values']['items'] for c in claims if c['rule'] == 'audit_risk'):
         for text in (written['headline'], *written['summary'], *texts):
             check_audit(text, items, pattern, subject)
+    for items in (c['values']['items'] for c in claims if c['rule'] == 'listing_risk'):
+        for text in (written['headline'], *written['summary'], *texts):
+            check_listing(text, items, pattern, subject)
 
 
 def read_answer(content, model, count):

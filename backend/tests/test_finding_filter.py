@@ -13,7 +13,8 @@ from tests.test_report_chat import ReportLLM, ask_report, with_facts
 
 GOODS, BIO = '자본재', '제약 및 바이오'
 BASE, FILING = date(2026, 12, 28), date(2026, 12, 29)
-CRITERIA = {'audit_risk': '감사 기준', 'financial_burden': '부담 기준', 'earnings_turn': '실적 기준', 'event_surge': '공시 기준'}
+CRITERIA = {'audit_risk': '감사 기준', 'financial_burden': '부담 기준', 'earnings_turn': '실적 기준', 'event_surge': '공시 기준',
+            'listing_risk': '상장 기준'}
 
 
 def audit(*opinions, going=False):
@@ -26,6 +27,11 @@ def burden(ratio=250.5):
 
 def turn(name):
     return 'earnings_turn', {'fiscal_year': 2025, 'operating_income': 1, 'previous_operating_income': -1, 'turn': name}
+
+
+def listing(*reasons, not_traded=True):
+    return 'listing_risk', {'not_traded': not_traded, 'reasons': [
+        {'kind': kind, 'stage': stage, 'date': '2026-11-02', 'rcept_no': '20261102000001'} for kind, stage in reasons]}
 
 
 def annual(code):
@@ -100,6 +106,23 @@ def test_different_rules_must_all_match(db_session):
     assert result.keys == [annual('000001'), '20261220000001', annual('000003'), '20261220000003']
     assert [s['title'] for s in result.sources[:2]] == ['회사000001 · 사업보고서 (2025.12)', '회사000001 · 전환사채 공시']
     assert result.sources[0]['published_at'] == '2026-03-20' and [s['n'] for s in result.sources] == [1, 2, 3, 4]
+
+
+def test_listing_risk(db_session):
+    rid = open_report(db_session)
+    decided, court = ('상장폐지', '상장폐지 결정'), ('회생절차', '회생절차 개시 결정')
+    with db_session() as db:
+        save(db, [('000001', GOODS, listing(decided, court)), ('000002', GOODS, listing(('상장폐지', '상장폐지 사유 발생'))),
+                  ('000003', BIO, listing(('횡령·배임', '횡령·배임 혐의 금액 자기자본의 30.6%'), not_traded=False)), ('000001', GOODS, audit('한정'))])
+    result = answer(db_session, rid, ['상장 위험'])
+    assert listed(result) == ['회사000001', '회사000002', '회사000003']
+    assert '조건: 상장 위험 (상장 기준)' in result.text and '기준: 시세 2026-12-28, 공시 2026-12-29' in result.text
+    assert '구분: 상장폐지 2곳, 회생절차 1곳, 횡령·배임 1곳 (한 회사가 여러 항목에 해당할 수 있어요)' in result.text
+    assert '이 중 2곳은 시세 기준일에 거래가 없었어요' in result.text and '매매 판단은 아니에요' in result.text
+    assert '- 회사000001 · 자본재 · 상장폐지 결정 · 회생절차 개시 결정 · 거래 없음' in result.text
+    assert listed(answer(db_session, rid, ['회생절차', '횡령·배임'])) == ['회사000001', '회사000003']
+    assert listed(answer(db_session, rid, ['상장폐지', '감사 위험'])) == ['회사000001']
+    assert listed(answer(db_session, rid, ['불성실공시'])) == []
 
 
 def test_quarter_report_is_named_with_the_annual_report(db_session):

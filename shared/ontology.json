@@ -1,5 +1,5 @@
 {
-  "version": "ontology-v2",
+  "version": "ontology-v3",
   "entities": {
     "market": {"name": "시장", "table": "raw_indicators", "key": ["indicator_code"]},
     "sector": {"name": "산업군", "table": "stock_sectors", "key": ["sector_name"]},
@@ -87,6 +87,15 @@
       "paths": [["sector", "company", "audit"]],
       "thresholds": {"opinions": ["한정", "부적정", "의견거절"]},
       "watch": "다음 감사보고서의 의견과 계속기업 관련 기재"
+    },
+    "listing_risk": {
+      "name": "상장 위험",
+      "judgment": "상장 유지 여부의 확인이 필요한 회사",
+      "criteria": "최근 {months}개월 공시의 마지막 상태가 상장폐지 사유·심사·결정이거나 회생절차 진행 또는 폐지, 횡령·배임 금액이 자기자본의 {embezzlement_pct}% 이상, 불성실공시 누계 벌점 {penalty_points}점 이상 중 하나에 해당. 주가·시가총액 미달 우려 안내는 제외",
+      "risk": true,
+      "paths": [["sector", "company", "disclosure"]],
+      "thresholds": {"months": 12, "embezzlement_pct": 5, "penalty_points": 10},
+      "watch": "상장폐지 심사, 회생절차, 횡령·배임 사건의 다음 공시"
     }
   }
 }

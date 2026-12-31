@@ -128,7 +128,9 @@ def test_report_content(client, factory):
     add_filing(factory, '20261230000003', '000003', '불성실공시법인지정예고       (공시번복)', FILING)
     add_filing(factory, '20261229000004', '000001', '기준일 이전 공시', BASE)
     add_press(factory, '1', '가나전자 하도급법 위반 제재')
-    add_findings(factory, ('000003', 'audit_risk', {'fiscal_year': 2025, 'opinions': [], 'going_concern': True}),
+    add_findings(factory, ('000003', 'listing_risk', {'not_traded': True, 'reasons': [
+        {'kind': '상장폐지', 'stage': '상장폐지 사유 발생', 'date': '2026-12-01', 'rcept_no': '20261201000001'}]}),
+                 ('000003', 'audit_risk', {'fiscal_year': 2025, 'opinions': [], 'going_concern': True}),
                  ('000003', 'earnings_turn', TURN))
     with factory.begin() as db:
         db.add(Report(report_date=DAY, base_date=BASE, kind='sector', sector_name='금융', headline='금융', summary=[],
@@ -146,7 +148,7 @@ def test_report_content(client, factory):
                                  '먼저 확인할 종목: 마바유통, 다라바이오, 가나전자', '새 공시 3건, 관련 소식 2건이 있어요']
     assert [(f['stock_name'], f['label']) for f in body['first']] == [
         ('마바유통', '주요 공시'), ('다라바이오', '사건 공시'), ('가나전자', '보도자료')]
-    assert body['first'][0]['reason'].endswith('2026년 1~3분기 영업이익이 흑자로 바뀌었어요. 감사 위험에도 해당해요')
+    assert body['first'][0]['reason'].endswith('2026년 1~3분기 영업이익이 흑자로 바뀌었어요. 상장 위험·감사 위험에도 해당해요')
     assert body['first'][1]['reason'] == '유상증자 결정 공시가 나왔어요. 시세 기준일에 -6.82% 움직였어요'
     # 등록한 종목은 모두 표시. 많이 움직인 순서이고 거래가 없던 종목은 마지막
     assert [(m['stock_code'], m['change'], m['index_gap']) for m in body['moves']] == [
@@ -156,7 +158,7 @@ def test_report_content(client, factory):
         ('다라바이오', 2, '주요사항보고서(유상증자결정)'), ('마바유통', 1, '불성실공시법인지정예고 (공시번복)')]
     assert [(n['kind'], n['names']) for n in body['news']] == [('company', ['가나전자']), ('sector', ['자차금융'])]
     assert [d['stock_code'] for d in body['different']] == ['000002']
-    assert [(r['stock_code'], r['name']) for r in body['risks']['items']] == [('000003', '감사 위험')]
+    assert [(r['stock_code'], r['name']) for r in body['risks']['items']] == [('000003', '상장 위험'), ('000003', '감사 위험')]
     assert body['risks']['checked'] and body['risks']['audit_unknown'] == ['자차금융']
     assert body['unchanged'] == ['자차금융']  # 산업군 소식만 있는 종목은 변화 없는 종목
 
@@ -247,6 +249,12 @@ def test_risk_sentence():
     assert risk_text(audit) == '2025년 감사의견이 의견거절이고 감사보고서에 계속기업 불확실성이 적혀 있어요'
     audit.values = {'fiscal_year': 2025, 'opinions': ['한정'], 'going_concern': False}
     assert risk_text(audit) == '2025년 감사의견이 한정이에요'
+    listing = RuleFinding(rule='listing_risk', evidence=[], values={'not_traded': True, 'reasons': [
+        {'kind': '상장폐지', 'stage': '상장폐지 개선기간 부여', 'date': '2026-10-02'}, {'kind': '회생절차', 'stage': '회생절차 개시 결정', 'date': '2026-11-03'}]})
+    assert risk_text(listing) == ('상장폐지 개선기간 부여(2026-10-02 공시), 회생절차 개시 결정(2026-11-03 공시). '
+                                  '시세 기준일에 거래가 없었어요')
+    listing.values = {**listing.values, 'not_traded': False}
+    assert not risk_text(listing).endswith('없었어요')
 
 
 @pytest.mark.parametrize('previous,base,filing_day,expected', [

@@ -2,7 +2,7 @@
 
 - 질문 분류 LLM은 조건만 고르고, 회사 수와 목록은 이 파일이 작성
 - 같은 규칙의 조건은 하나라도 해당하면 포함 (의견거절 또는 한정), 다른 규칙의 조건은 모두 해당해야 포함 (감사 위험 + 재무 부담)
-- 리포트에 대상이 최대 5개만 저장되는 규칙 중 회사가 많은 3개만 사용
+- 리포트에 대상이 최대 5개만 저장되는 규칙 중 회사가 많은 4개만 사용
 '''
 
 from collections import Counter
@@ -16,6 +16,12 @@ from app.chat.events import NEXT_PAGE, WATCHED, EventAnswer, disclosure_source, 
 from app.models import Report, RuleFinding
 
 WHOLE = '전체'
+
+
+def has_reason(kind):
+    return lambda values: any(reason['kind'] == kind for reason in values['reasons'])
+
+
 # 조건 이름: (규칙, 계산 값의 조건). 값의 조건이 없으면 규칙에 해당하는 회사 전체
 CONDITIONS = {
     '재무 부담': ('financial_burden', None),
@@ -27,6 +33,8 @@ CONDITIONS = {
     '실적 전환': ('earnings_turn', None),
     '흑자 전환': ('earnings_turn', lambda v: v['turn'] == '흑자 전환'),
     '적자 전환': ('earnings_turn', lambda v: v['turn'] == '적자 전환'),
+    '상장 위험': ('listing_risk', None),
+    **{kind: ('listing_risk', has_reason(kind)) for kind in ('상장폐지', '회생절차', '횡령·배임', '불성실공시')},
 }
 RULE_NAMES = {rule: name for name, (rule, test) in CONDITIONS.items() if test is None}
 DETAIL_LIMIT, DETAIL_LIMIT_BURDEN = 10, 5  # 값과 출처를 표시할 회사 수. 재무 부담은 회사마다 출처가 2개라 줄임
@@ -72,12 +80,21 @@ def details(rule: str, values: dict) -> list[str]:
         return [*values['opinions'], *(['계속기업 불확실성'] if values['going_concern'] else [])]
     if rule == 'earnings_turn':
         return [f'영업이익 {values["turn"]}']
+    if rule == 'listing_risk':
+        return [*(reason['stage'] for reason in values['reasons']), *(['거래 없음'] if values['not_traded'] else [])]
     return ['자본잠식' if values['capital_impaired'] else f'부채비율 {values["debt_ratio"]:,.2f}%']
 
 
+def labels(rule: str, values: dict) -> list[str]:
+    '''회사 수를 셀 구분. 상장 위험은 단계나 비율 대신 사유의 종류로 셈'''
+    return [reason['kind'] for reason in values['reasons']] if rule == 'listing_risk' else details(rule, values)
+
+
 def receipts(finding: RuleFinding) -> list[tuple[str, str]]:
-    '''(접수번호, 제목이 없을 때 쓸 이름). 재무 부담은 정기보고서와 가장 늦은 자금 조달 공시'''
+    '''(접수번호, 제목이 없을 때 쓸 이름). 재무 부담은 정기보고서와 가장 늦은 자금 조달 공시, 상장 위험은 사유마다 1건'''
     filed = [e for e in finding.evidence if e.get('type') == 'disclosure' and e.get('rcept_no')]
+    if finding.rule == 'listing_risk':
+        return [(e['rcept_no'], e.get('title') or '공시') for e in filed]
     found = [(e['rcept_no'], finding.values.get('report_name') or '사업보고서') for e in filed if not e.get('event_type')][:1]
     funding = max((e for e in filed if e.get('event_type')), key=lambda e: e['rcept_no'], default=None)
     return found + ([(funding['rcept_no'], f'{funding["event_type"]} 공시')] if funding else [])
@@ -127,10 +144,14 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter, offset:
 
     if len(asked) == 1 and not offset:
         [rule] = asked
-        counts = Counter(label for rows in matched for label in details(rule, rows[rule].values)) if rule != 'financial_burden' else {}
+        counts = Counter(label for rows in matched for label in labels(rule, rows[rule].values)) if rule != 'financial_burden' else {}
         if len(counts) > 1:
             overlap = ' (한 회사가 여러 항목에 해당할 수 있어요)' if sum(counts.values()) > len(matched) else ''
             lines.append('구분: ' + ', '.join(f'{label} {n}곳' for label, n in counts.most_common()) + overlap)
+
+    halted = sum(bool(rows['listing_risk'].values['not_traded']) for rows in matched if 'listing_risk' in rows)
+    if halted and not offset:
+        lines.append(('모두' if halted == len(matched) else f'이 중 {halted}곳은') + ' 시세 기준일에 거래가 없었어요. 거래가 정지됐을 수 있어요.')
 
     changed = [rows['earnings_turn'].stock_name for rows in matched
                if 'earnings_turn' in rows and rows['earnings_turn'].values.get('reclassified')]
@@ -162,7 +183,7 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter, offset:
     if rest:
         named = not offset and (sector is not None or len(matched) <= NAME_LIMIT)
         lines.append('이름만 적은 회사의 자세한 값은 "나머지 보여 줘"라고 물으면 이어서 볼 수 있어요.' if named else rest_line(len(rest), '곳'))
-    if asked.keys() & {'audit_risk', 'financial_burden'}:
+    if asked.keys() & {'audit_risk', 'financial_burden', 'listing_risk'}:
         lines.append('조건에 해당하는지만 확인한 결과이고, 매매 판단은 아니에요.')
 
     titles = {row.rcept_no: row.report_nm for row in db.execute(TITLES, {'keys': list(cited)})} if cited else {}

@@ -19,6 +19,7 @@ LIST_NAMES = {
     'sector_move': '함께 움직인 산업군', 'stock_move': '산업군보다 크게 움직인 종목', 'event_surge': '평소보다 늘어난 공시(산업군과 공시 종류별)',
     'opinion_gap': '증권사 의견과 흐름이 다른 대상', 'financial_burden': '부채비율이 높고 자금 조달 공시를 낸 회사',
     'earnings_turn': '영업이익이 흑자나 적자로 바뀐 회사', 'audit_risk': '감사보고서에 주의할 내용이 있는 회사',
+    'listing_risk': '공시로 볼 때 상장 유지 여부를 확인해야 하는 회사',
 }
 PERIOD_RETURN = re.compile(r'최근 \d+개월 수익률 ')
 MAX_SECTORS = 2  # 리포트를 열지 않은 질문에 함께 쓰는 산업군 리포트 수

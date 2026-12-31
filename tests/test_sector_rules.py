@@ -1,4 +1,4 @@
-'''산업군별 값 계산과 분석 규칙 7종 테스트 (합성 데이터, 규칙마다 해당하는 경우와 아닌 경우)'''
+'''산업군별 값 계산과 분석 규칙 8종 테스트 (합성 데이터, 규칙마다 해당하는 경우와 아닌 경우)'''
 import ast
 import json
 import sys
@@ -23,6 +23,7 @@ COLUMNS = {
     'opinions': ['broker', 'post_id', 'published_at', 'target_type', 'stock_code', 'sector', 'opinion'],
     'financials': ['stock_code', 'fs_div', 'sj_div', 'row_no', 'account_id', 'account_nm', 'rcept_no', 'amount', 'previous'],
     'audits': ['stock_code', 'opinion_group', 'emphasis', 'rcept_no'],
+    'listing_filings': ['rcept_no', 'rcept_dt', 'stock_code', 'report_nm', 'body'],
 }
 
 
@@ -113,6 +114,9 @@ def test_load_reads_events_and_opinions_until_filing_date():
 
     filed = date(2026, 12, 4)
     assert sr.load(Conn(), BASE, filed)['filing_date'] == filed
+    listing = next(params for sql, params in calls if sr.TITLES in params)
+    assert listing == (filed, 12, filed, sr.TITLES)
+    calls = [(sql, params) for sql, params in calls if sr.TITLES not in params]
     used = {table: set(params) for table in ('FROM events', 'FROM raw_analyst_opinions', 'FROM raw_disclosures') for sql, params in calls if table in sql}
     assert used == {'FROM events': {filed, f'{filed:%Y%m%d}'},
                    'FROM raw_analyst_opinions': {filed}, 'FROM raw_disclosures': {BASE}}
@@ -138,6 +142,25 @@ def test_audit_risk():
     audits = [('A1', '의견거절', None, 'n1'), ('A2', '적정', '계속 기업 관련 중요한 불확실성', 'n2'), ('A3', '적정', '해당사항 없음', 'n3')]
     assert [(c, v['opinions'], v['going_concern']) for _, c, v in found(sr.compute(data(audits=audits)), 'audit_risk')] == [
         ('A1', ['의견거절'], False), ('A2', [], True)]
+
+
+def test_listing_risk_with_trading_state():
+    title = '기타시장안내 (상장적격성 실질심사 사유 발생) '
+    filings = [(f'2026110200000{n}', date(2026, 11, 2), code, title, None) for n, code in enumerate(('A1', 'A2', 'Z9'), 1)]
+    filings.append(('20261103000001', date(2026, 11, 3), 'A1', '회생절차개시결정', None))
+    source = data(volume={'A1': 0}, listing_filings=filings)
+    result = sr.compute(source)
+    reasons = [{'kind': '상장폐지', 'stage': '상장폐지 사유 발생', 'date': '2026-11-02', 'rcept_no': '20261102000001'},
+               {'kind': '회생절차', 'stage': '회생절차 개시 결정', 'date': '2026-11-03', 'rcept_no': '20261103000001'}]
+    assert found(result, 'listing_risk')[0] == (CHIP, 'A1', {'reasons': reasons, 'not_traded': True})
+    assert [(c, v['not_traded']) for _, c, v in found(result, 'listing_risk')] == [('A1', True), ('A2', False)]
+    evidence = next(f for f in result['sectors'][CHIP]['findings'] if f['rule'] == 'listing_risk')['evidence']
+    assert evidence == [{'type': 'disclosure', 'rcept_no': '20261102000001', 'title': title.strip()},
+                        {'type': 'disclosure', 'rcept_no': '20261103000001', 'title': '회생절차개시결정'}]
+    json.dumps(result, allow_nan=False)
+    prices = source['prices']  # 기준일의 시세가 없으면 상장폐지가 끝난 회사
+    source['prices'] = prices[(prices['stock_code'] != 'A2') | (prices['trade_date'] != BASE)]
+    assert [c for _, c, _ in found(sr.compute(source), 'listing_risk')] == ['A1']
 
 
 def test_audit_unknown_counts_companies_without_confirmed_opinion():

@@ -1,4 +1,4 @@
-'''산업군별 값 계산과 분석 규칙 7종 (기획안 3-3)
+'''산업군별 값 계산과 분석 규칙 8종 (기획안 3-3)
 
 - 리포트에 쓰는 숫자와 판단을 LLM이 아닌 코드로 계산. 24개 산업군(KRICS 중분류) 전체 대상
 - 산업군 값
@@ -12,6 +12,8 @@
   - 사건 집중: 사건 종류별 최근 1개월 건수가 최소 건수 이상이고 이전 12개월 월평균보다 크게 많음
   - 재무 부담: 부채비율이 산업군 상위권이고 최근에 자금 조달 공시 있음. 금융은 부채비율이 원래 높아 제외
   - 감사 위험: 감사의견이 한정·부적정·의견거절이거나 강조사항에 계속기업 불확실성 있음
+  - 상장 위험: 상장폐지, 회생절차, 횡령·배임, 불성실공시 공시로 본 회사의 지금 상태. 단계 판정은 `listing_risk.py`
+    - 해당 회사는 대부분 거래가 정지돼 있어 시세 기준일에 거래가 없었는지 `not_traded`로 함께 저장
   - 의견과 흐름 비교: 최근 1개월 의견이 긍정인데 1개월 수익률이 시장보다 크게 낮음, 또는 반대
     - 종목은 KOSPI·KOSDAQ 지수, 산업군은 시장 전체 수익률과 비교
   - 실적 전환: 연초부터 누적한 영업이익이 전년 같은 기간과 부호가 바뀜. 손익 재분류의 영향이 있으면 `reclassified`로 표시
@@ -40,10 +42,12 @@ from psycopg.types.json import Jsonb
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'process')]
+from listing_risk import TITLES, listing_risks  # noqa: E402
 from sector_trend import WINDOWS  # noqa: E402
 
 OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
-RULE_VERSION = 'sector-rules-v4'  # v3: 기간 수익률에 검증한 KRX 기준가격 반영, v4: 재무 부담과 실적 전환에 최근 분기·반기보고서 사용
+# v3: 기간 수익률에 검증한 KRX 기준가격 반영, v4: 재무 부담과 실적 전환에 최근 분기·반기보고서 사용, v5: 상장 위험 추가
+RULE_VERSION = 'sector-rules-v5'
 ONTOLOGY = json.loads((ROOT / 'shared' / 'ontology.json').read_text(encoding='utf-8'))  # 개체, 관계, 규칙의 정의
 RULES = {key: rule['name'] for key, rule in ONTOLOGY['rules'].items()}
 
@@ -60,6 +64,7 @@ BURDEN_QUANTILE, BURDEN_MONTHS, FUNDING_TYPES, NO_DEBT_RULE = limits(
     'financial_burden', 'debt_ratio_quantile', 'event_months', 'event_types', 'excluded_sectors')
 BAD_AUDITS = set(*limits('audit_risk', 'opinions'))
 UNKNOWN_AUDIT = '확인 불가'
+LISTING_LIMITS = limits('listing_risk', 'months', 'embezzlement_pct', 'penalty_points')
 OPINION_GAP, = limits('opinion_gap', 'market_gap_pp')
 BURDEN_TOP = f'상위 {round((1 - BURDEN_QUANTILE) * 100)}%'  # 재무 부담의 부채비율 조건
 # [근거 보기]에 표시할 규칙별 기준 문장. 기준값은 온톨로지의 thresholds에서 채움
@@ -131,7 +136,7 @@ def recent_report(quarters, stock_codes):
 def load(conn, base_date=None, filing_date=None):
     '''계산에 필요한 표를 DB에서 읽음 (읽기 전용). base_date가 없으면 시세의 마지막 거래일
 
-    사건과 의견은 filing_date(공시 기준일)까지, 나머지는 base_date까지 조회. filing_date가 없으면 base_date 사용
+    사건, 상장 위험 공시, 의견은 filing_date(공시 기준일)까지, 나머지는 base_date까지 조회. filing_date가 없으면 base_date 사용
     '''
     def frame(sql, *params):
         cur = conn.execute(sql, params)
@@ -172,6 +177,10 @@ def load(conn, base_date=None, filing_date=None):
             WHERE rcept_dt <= %s AND rcept_dt >= (
                 SELECT max(trade_date) FROM raw_prices WHERE source = 'krx' AND trade_date < %s)
             ORDER BY rcept_no''', base_date, base_date),
+        'listing_filings': frame('''
+            SELECT rcept_no, rcept_dt, stock_code, report_nm, body FROM raw_disclosures
+            WHERE rcept_dt > %s::date - make_interval(months => %s) AND rcept_dt <= %s AND stock_code IS NOT NULL AND report_nm ~ %s''',
+            filing_date, LISTING_LIMITS[0], filing_date, TITLES),
         'opinions': frame('''
             SELECT broker, post_id, published_at, target_type, stock_code, sector, opinion FROM raw_analyst_opinions
             WHERE published_at > %s::date - INTERVAL '1 month' AND published_at <= %s
@@ -382,8 +391,14 @@ def compute(data):
     going_concern = audits['emphasis'].fillna('').str.replace(r'\s', '', regex=True).str.contains('계속기업')
     confirmed = set(audits.loc[audits['opinion_group'].notna() & (audits['opinion_group'] != UNKNOWN_AUDIT), 'stock_code'])
     risky = audits[audits['opinion_group'].isin(BAD_AUDITS) | going_concern].groupby('stock_code')
+    listing = listing_risks(data.get('listing_filings', pd.DataFrame()), filing, *LISTING_LIMITS)
     for code in stocks.index:
         sector = sector_of[code]
+        if code in listing and code in today.index:  # 시세가 없는 회사는 상장폐지가 끝난 것으로 봄
+            reasons = listing[code]
+            add('listing_risk', sector,
+                {'reasons': [{k: v for k, v in r.items() if k != 'title'} for r in reasons], 'not_traded': not today.at[code, 'volume'] > 0},
+                [disclosure(r['rcept_no'], r['title']) for r in reasons], code)
         if sector not in NO_DEBT_RULE and debt_rank.get(code, 0) > BURDEN_QUANTILE and code in funding.groups:
             inputs = {
                 name: {'amount': recent_accounts.at[code, f'{name}_source_amount'],

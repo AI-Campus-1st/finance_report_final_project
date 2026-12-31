@@ -52,6 +52,10 @@ export const auditReasons = (item) => [
   ...(item.going_concern ? ['계속기업 불확실성'] : []),
 ]
 
+// 상장 위험 회사의 사유와 단계. 항목은 pipeline/process/listing_risk.py의 값
+export const listingReasons = (item) => item.reasons.map((r) => r.stage)
+export const NOT_TRADED = '시세 기준일에 거래 없음'
+
 // 판단에 쓴 재무 자료의 기간과 시점. 분기·반기보고서를 쓰기 전에 만든 리포트에는 사업연도만 있음
 export const profitPeriod = (item) => item.period ?? `${item.fiscal_year}년`
 // 실적 전환 회사 옆에 붙이는 표시. 판단은 그대로이고, 앞 보고서와 손익 분류가 달라져 흑자와 적자가 바뀐 회사

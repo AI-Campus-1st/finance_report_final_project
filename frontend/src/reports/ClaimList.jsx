@@ -2,7 +2,9 @@
 // - 근거 보기: 문장마다 적용한 규칙, 계산 값, 공시·시세·의견 근거를 펼쳐서 표시
 import { IconChevron } from '../components/icons.jsx'
 import ClaimChart, { hasClaimChart } from './ClaimChart.jsx'
-import { Change, RECLASSIFIED, SignedText, SourceLink, auditReasons, balanceDate, dartUrl, profitPeriod, receiptDate, signed } from './common.jsx'
+import {
+  Change, NOT_TRADED, RECLASSIFIED, SignedText, SourceLink, auditReasons, balanceDate, dartUrl, listingReasons, profitPeriod, receiptDate, signed,
+} from './common.jsx'
 
 // 규칙 이름이 저장되지 않은 리포트에 사용 (shared/ontology.json의 이름과 같음)
 const RULE_NAMES = {
@@ -13,6 +15,7 @@ const RULE_NAMES = {
   financial_burden: '재무 부담',
   earnings_turn: '실적 전환',
   audit_risk: '감사 위험',
+  listing_risk: '상장 위험',
 }
 const TONES = { positive: '긍정적 근거', negative: '부정적 근거' }
 
@@ -32,6 +35,7 @@ const ITEM_TEXT = {
         (i.sector_cutoff == null ? '' : `, 산업군 기준 ${i.sector_cutoff.toFixed(2)}%`),
   earnings_turn: (i) => `${profitPeriod(i)} 영업이익 ${i.turn}${i.reclassified ? `, ${RECLASSIFIED}` : ''}`,
   audit_risk: (i) => `${i.fiscal_year}년 ${auditReasons(i).join(', ')}`,
+  listing_risk: (i) => [...listingReasons(i), ...(i.not_traded ? [NOT_TRADED] : [])].join(', '),
 }
 
 function EvidenceItem({ evidence: e, items }) {
