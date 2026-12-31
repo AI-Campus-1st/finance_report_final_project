@@ -6,7 +6,7 @@
 
 ## 1. 설계 방향
 
-스톡냥이의 구조를 그대로 사용: 배치가 계산과 문장 작성을 끝내 DB에 저장하고, 백엔드는 저장된 값을 조회하고, 화면은 API 응답을 표시. 종목 리포트(RPT-06)와 관심 종목 종합 리포트(WAT-03)만 백엔드가 요청을 받을 때 생성
+스톡냥이의 구조를 그대로 사용: 배치가 계산과 문장 작성을 끝내 DB에 저장하고, 백엔드는 저장된 값을 조회하고, 화면은 API 응답을 표시. 종목 리포트(RPT-06)와 관심 종목 종합 리포트(WAT-03)만 백엔드가 요청을 받을 때 생성하고, 종목 리포트의 현재가와 핵심 지표, 관심 종목의 현재가는 저장하지 않고 외부에서 조회
 
 ### 1-1. 스톡냥이 구조에 추가한 것
 
@@ -14,7 +14,7 @@
 |---|---|---|
 | 서버, 컨테이너 | EC2용 `docker-compose.prod.yml`의 `caddy` (HTTPS 인증서) | 기존 `docker-compose.yml`의 4개 서비스 |
 | DB 표, 열 | 표 9개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
-| 외부 패키지 | 없음 | `openai`, `pandas`, `recharts`, `react-router-dom` |
+| 외부 패키지 | 없음 | `openai`, `httpx`, `pandas`, `recharts`, `react-router-dom` |
 | 환경 변수 | EC2용 `SITE_ADDRESS`, `COMPOSE_FILE` | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
 | 실행 주기 | 없음 | `news` 주기가 리포트 생성과 급변일 연결을 맡고, `daily`에 이어서 실행 |
 
@@ -37,13 +37,14 @@
             llm:     이슈, 문장, 검사, 임베딩        v
                                           backend (FastAPI) ─> frontend (React, nginx)
                                                  │
-                                                 └─> OpenAI API (챗봇 질문)
+                                                 ├─> OpenAI API (챗봇 질문)
+                                                 └─> 네이버페이 증권 (실시간 시세)
 ```
 
 | 계층 | 책임 | 하지 않는 일 |
 |---|---|---|
 | `pipeline/` | 숫자 계산, 규칙 적용, 문장 작성과 검사, 저장 | 사용자 정보 사용 |
-| `backend/` | 저장된 리포트 조회, 로그인 확인, 챗봇 답변, 사건 건수와 사건 뒤 수익률의 중앙값 조회, 종목 리포트 생성과 업종 비교, 관심 종목 종합 리포트 생성 | 시장·산업군 리포트의 수익률·재무 재계산과 문장 생성 |
+| `backend/` | 저장된 리포트 조회, 로그인 확인, 챗봇 답변, 사건 건수와 사건 뒤 수익률의 중앙값 조회, 종목 리포트 생성과 업종 비교, 관심 종목 종합 리포트 생성, 실시간 시세 조회와 핵심 지표 계산 | 시장·산업군 리포트의 수익률·재무 재계산과 문장 생성 |
 | `frontend/` | API 응답 표시, 화면 이동 | 투자 판단에 쓰이는 값 계산 |
 | `shared/ontology.json` | 개체, 관계, 규칙 이름과 기준 문장, 기준값 | - |
 
@@ -272,6 +273,15 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - 상세 화면의 차트(5-8)와 비슷한 사례(5-9)는 리포트에 저장하지 않고 열 때마다 조회
 - 재무비율 계산은 `peers.py`의 `ratios_from_rows`, 의견 분류는 `analyst.py`의 `stock_opinions` 사용
 
+현재가와 핵심 지표 (`backend/app/stock_quote.py`)
+
+- `GET /api/reports/{report_id}/quote`를 받을 때 네이버페이 증권에서 조회해 계산. 주소, 유효 시간, 계산식은 데이터 명세서 3-6
+- 받은 값은 백엔드 프로세스의 메모리에 두고 유효 시간 동안 다시 요청하지 않음. 외부 요청은 한 번에 1건만 보내고 5초까지 기다림. 받지 못하면 10초 뒤의 요청부터 다시 시도
+- 외부 응답을 기다리기 전에 DB 연결을 반환
+- 응답 형식이 바뀌어 읽지 못한 경우도 받지 못한 것으로 처리하고 로그에 기록
+- `reports`에 저장하지 않고 챗봇에 전달하지 않음
+- 관심 종목 목록의 현재가는 `watchlist.py`가 같은 파일의 `live_quotes`로 조회. 유효 시간 안의 재사용은 등록한 종목 구성이 같은 요청끼리만 적용
+
 ### 5-8. 급변일과 같은 시기의 자료 연결 (DAT-06)
 
 `pipeline/process/event_links.py`. 이슈를 그날 저장한 리포트에서 읽으므로 `news` 주기에서 리포트 생성 다음에 실행
@@ -455,6 +465,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `GET /api/reports?sector_name=&limit=30` | 필요 | 지난 리포트 목록, 최신순. `limit`은 1~30. 항목은 홈 카드(7-1)와 같음 |
 | `POST /api/reports/stocks/{code}` | 필요 | 종목 리포트 번호. 같은 종목을 생성 중이면 202와 `{"report_id": null}` |
 | `GET /api/reports/{report_id}/similar-cases` | 필요 | 종목 리포트의 비슷한 사례 (7-5) |
+| `GET /api/reports/{report_id}/quote` | 필요 | 종목 리포트의 현재가와 핵심 지표 (7-7) |
+| `GET /api/me/watchlist/quotes` | 필요 | 등록한 종목의 현재가와 등락률 (7-7) |
 | `GET /api/reports/event-returns?event_type=&as_of=` | 필요 | 사건 종류 1개의 기간별 수익률 (7-5). 화면에서는 호출하지 않음 |
 | `GET /api/market/indices` | 불필요 | 코스피·코스닥의 종가, 변화율, 최근 20거래일 종가 |
 | `GET /api/calendar?month=YYYY-MM` | 불필요 | 그 달의 금융 일정 (7-6) |
@@ -518,7 +530,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 비로그인으로 산업군·종목 리포트나 지난 리포트 조회 | `401 UNAUTHORIZED` |
 | 리포트가 없는 산업군의 지난 리포트 | 빈 목록 |
 | KRX 시세가 없는 종목의 종목 리포트 | `404 STOCK_PRICE_NOT_FOUND` |
-| 종목 리포트가 아닌 번호로 비슷한 사례 조회 | `404 REPORT_NOT_FOUND` |
+| 종목 리포트가 아닌 번호로 비슷한 사례, 현재가 조회 | `404 REPORT_NOT_FOUND` |
+| 실시간 시세를 받지 못함 | `502 QUOTE_UNAVAILABLE` |
 | 사건 5종이 아닌 `event_type` | `422 INVALID_EVENT_TYPE` |
 
 ### 7-5. 비슷한 사례
@@ -546,6 +559,22 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 날짜, 시장 일정, 회사 일정 순서. `kind`는 데이터 명세서 12장. 회사 일정만 `stock_code`와 `rcept_no`가 있음
 - `month`의 형식이 다르거나 없으면 422
+
+### 7-7. 현재가와 핵심 지표
+
+```json
+{
+  "price": 176500, "change": -4600, "change_pct": -2.54, "status": "closed", "as_of": "2026-12-30T20:00:00+09:00",
+  "market_cap": 1031868174312000, "source_url": "https://m.stock.naver.com/domestic/stock/005930/total",
+  "metrics": {"per": 5.55, "pbr": 1.9, "roe": 34.24, "dividend_yield": 3.35, "eps": 31809, "bps": 92903, "dividend": 5913,
+              "earnings_basis": "2026.09", "dividend_basis": "2025.12"}
+}
+```
+
+- 금액 단위는 원, `change_pct`, `roe`, `dividend_yield`는 %, `per`, `pbr`는 배
+- `status`: `open`(장 중), `closed`(장 마감), `halted`(거래정지)
+- `metrics`: 실적을 받지 못하면 `null`. 계산할 수 없는 지표와 출처에 없는 값도 `null`
+- `GET /api/me/watchlist/quotes`: 회원이 등록한 종목의 `{종목코드: {price, change, change_pct, status, as_of}}`. 값의 뜻은 위와 같음. 시세가 없는 종목은 빠지고, 등록한 종목이 없으면 빈 객체
 
 ## 8. 챗봇
 
@@ -757,6 +786,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/StockTimeline.jsx` | 종목 리포트의 주가 차트 자리와 급변일별 공시·이슈 목록 |
 | `reports/PriceChart.jsx` | 종목 시세의 선·캔들 차트. 기간, 이동평균선 선택과 툴팁. 필요할 때만 내려받음 |
 | `reports/StockProfile.jsx` | 종목 리포트의 업종 내 위치와 재무 비교, 감사의견, 애널리스트 의견 |
+| `reports/StockQuote.jsx` | 종목 리포트의 현재가와 핵심 지표. 응답 1건을 두 자리에서 함께 사용 |
+| `hooks/useQuote.js` | 실시간 시세의 조회와 자동 갱신. 종목 리포트와 관심 종목 목록에서 사용 |
 | `reports/SimilarCases.jsx` | 종목 리포트의 비슷한 사례 표. 상세와 따로 조회하고, 실패하면 이 자리에만 [다시 시도] 표시 |
 | `reports/UpcomingEvents.jsx` | 예정된 일정과 일정 전 움직임. 세 종류의 리포트에서 사용 |
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
@@ -809,7 +840,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 기능 | 구현한 범위 | 남은 작업 |
 |---|---|---|
-| RPT-06 종목 리포트 | 종목 등락, 공시·실적, 업종 요약, 종가와 등락률, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 3개 |
+| RPT-06 종목 리포트 | 종목 등락, 공시·실적, 업종 요약, 종가와 등락률, 현재가와 핵심 지표, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 3개 |
 | RPT-07 관계 보기 | `claims`의 값과 근거로 그린 연결 그림 | - |
 | DAT-06 급변일 연결 | 적재와 화면 표시(5-8) | - |
 | DAT-07 사건 뒤 수익률 | 적재와 화면 표시(5-9) | - |
@@ -835,6 +866,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - 로그인 시도 제한은 기능 명세서 ACC-01, 질문 수 제한은 CHT-02의 기준. 모두 스톡냥이 코드 사용
 - API 키와 DB 비밀번호는 `.env`에만 저장하고 저장소에 올리지 않음
 - 산업군·종목 리포트의 로그인 확인은 서버에서 처리. 화면의 잠금 표시는 안내용
+- 네이버페이 증권에는 종목코드만 보냄. 관심 종목은 등록한 종목코드를 한 번에 보내며, 회원 정보는 보내지 않음
 - 이슈의 기사 주소는 `http(s)`만 저장하고 새 창에서 `rel="noopener noreferrer"`로 엶
 - LLM이 고른 조건은 허용 목록으로 확인한 뒤 바인딩 값으로만 조회. LLM이 SQL을 만들지 않음
 - 서버 DB에 반영할 작업은 로컬 DB에서 시험하고 승인받은 뒤 진행
@@ -870,6 +902,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_event_filter.py` | 조건 검증, 철회 제외, 리포트와 같은 건수, 0건 |
 | `backend/tests/test_chat_lists.py` | 이어 보기의 순서와 끝, 날짜 지정 기간과 철회, 날짜가 없는 질문의 지시문 유지, 관심 종목 제한, 앞 답변의 회사 안에서 다시 찾기, 회사 하나의 부채비율 질문과 유상증자를 함께 묻는 질문, 공시 뒤 주가 질문의 구분 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |
+| `backend/tests/test_stock_quote.py` | 핵심 지표 계산, 적자와 자본잠식, 거래정지, 유효 시간 동안 요청 공유, 시세나 실적을 받지 못한 경우, 비로그인 401, 404, 관심 종목의 시세를 요청 1건으로 조회 |
 | `backend/tests/test_watchlist_report.py` | 두 글자 이름과 일반 낱말의 보도자료 연결, 먼저 확인할 종목의 순서, 새 공시 기간, 시장 리포트가 바뀔 때만 재생성, 회원별 분리. 동시 요청과 탈퇴 시 삭제는 `WATCHLIST_REPORT_TEST_DATABASE_URL`이 필요해 CI에서는 건너뜀 |
 | `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 종목·업종 요약과 이슈 선택, 주요 공시 선택과 실적 문장, 값이 없을 때의 문장, 늦게 저장된 시장·산업군 리포트 반영, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. |
 
@@ -895,6 +928,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | 쓰지 않는 코드 제거 | 10장 | - |
 | 분기 누적 금액의 서버 적재 | 서버 DB의 `thstrm_add_amount`, `frmtrm_add_amount`가 비어 있으면 분기보고서의 원본 파일(`financials.jsonl`)로 `load_raw.py financials` 실행. 서버에 원본이 있는지 확인 필요 | 채우기 전까지 서버의 재무 부담과 실적 전환은 2025년 사업보고서로 판단 |
 | 금융 캘린더의 서버 반영 | EC2에 마이그레이션 `0011`과 새 코드 배포. 첫 `update_calendar`는 최근 60일 공시 약 1,100건을 읽어 10분 안팎 추가 | 배포 전까지 서버의 화면과 리포트에 일정이 없음 |
+| 장 중과 장외 시간의 실시간 시세 확인 | `stock_quote.py`의 `parse_quote`. 2026-12-31 휴장일의 응답과 가짜 응답으로만 확인 | 2027-01-04 장 중에 장 상태와 10초 갱신, 16:00 ~ 20:00에 현재가와 시각을 확인해야 함 |
 | 서버 운영 검증 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) | EC2에서 `daily` 뒤에 이어서 실행하는 `news`, 일요일 `weekly`의 첫 예약 실행 | `daily`의 첫 예약 실행은 2026-12-30 06:00 ~ 06:06에 모두 성공. `news`는 12-31, `weekly`는 2027-01-03이 첫 실행 |
 
 ## 15. 확정이 필요한 항목

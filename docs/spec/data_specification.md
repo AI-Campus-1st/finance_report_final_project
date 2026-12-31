@@ -142,6 +142,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | DART | 개인 키 하루 20,000회 | 키마다 하루 19,000회에서 중단. 공시 제목과 원문 링크 표시 |
 | 공공데이터포털 시세·지수 | 한국거래소 자료. 공공누리 유형은 안내마다 달라 재확인 필요 | 지수 값, 계산한 수익률, 종목 리포트의 종가와 최근 2년 시세 차트 표시. 원본 시세는 외부에 배포하지 않음 |
 | 한국은행 ECOS | 재가공과 배포 가능. ECOS에서 제공한 정보임을 표시해야 함. 상업적 이용을 제한한 통계는 작성기관의 승인 필요. 인증키는 발급일부터 2년이고 연장 신청 가능 | 국고채 금리 값 표시. 투자자별 순매수(한국거래소 작성)는 화면에 표시하지 않음 |
+| 네이버페이 증권 (3-6) | 비공식 주소. 이용 허락을 받지 않았고, 예고 없이 바뀌거나 막힐 수 있음 | 소수 지인 범위에서 로그인한 회원에게만 표시. DB에 저장하지 않고, 종목 리포트의 요청은 모든 회원이 함께 사용 |
 | 증권사 API (종목별 투자자 매매) | 키움증권은 시세를 본인 업무에만 쓰고 제3자에게 제공하지 못함. LS증권은 다른 서비스에 다시 쓰면 이용 제한 | 수집하지 않음 |
 | 미래에셋증권 게시판 | 자동 대량 수집 금지 고지 있음 | 하루 1회, 새 글의 제목만 수집. PDF 미수집, 목표주가 미저장 |
 | 한국거래소, KIND | 사전 동의 없는 복제·배포 금지 | 챗봇에 짧은 인용과 원문 링크만 표시 |
@@ -172,6 +173,33 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 - 매년 12월에 다음 해 날짜를 추가. 한국 휴장일은 거래일 계산에도 쓰므로 반드시 추가
 - 임시공휴일이 정해지거나 회의 날짜가 바뀌면 파일을 고침. 다음 `daily`부터 반영
 - 조기 폐장은 넣지 않음
+
+### 3-6. 실시간 시세와 최신 실적 (RPT-06, WAT-01)
+
+네이버페이 증권의 비공식 주소를 `backend/app/stock_quote.py`가 화면 요청을 받을 때 조회
+
+| 자료 | 주소 | 사용하는 값 | 서버 메모리의 유효 시간 |
+|---|---|---|---|
+| 시세 | `https://polling.finance.naver.com/api/realtime/domestic/stock/{종목코드}` | 현재가, 전 거래일 대비 금액과 등락률, 시가총액, 장 상태, 거래정지, 시세 시각 | 10초 |
+| 실적 | `https://m.stock.naver.com/api/stock/{종목코드}/integration` | `eps`, `bps`, `dividend`와 각각의 기준 연월(`valueDesc`) | 1시간 |
+
+| 지표 | 계산식 | 표시하지 않는 경우 |
+|---|---|---|
+| PER | 현재가 ÷ EPS | EPS가 없거나 0 이하 (적자) |
+| PBR | 현재가 ÷ BPS | BPS가 없거나 0 이하 (자본잠식) |
+| ROE | EPS ÷ BPS × 100 | BPS가 없거나 0 이하 |
+| 배당수익률 | 주당배당금 ÷ 현재가 × 100 | 주당배당금이 없음 |
+| 시가총액 | 출처의 값 (현재가 × 상장주식 수) | - |
+
+- 시세는 종목코드를 쉼표로 이어 여러 종목을 한 번에 조회. 출처에 없는 종목은 응답에서 빠짐. 관심 종목은 등록한 종목 전체(최대 30개)를 요청 1건으로 조회
+- EPS는 최근 4분기 순이익, BPS는 마지막 분기 말 자본 기준. 2026-12-31에 36개 종목으로 확인
+  - EPS: 34개 종목에서 네이버 분기 EPS 4개의 합과 5% 이내로 같음
+  - BPS: DART 2026년 3분기 지배기업 자본을 상장주식 수(우선주 포함)로 나눈 값과의 차이는 중앙값 0.46%, 3개 종목은 10% 초과. 자기주식을 세는 방법이 다른 것으로 추정
+- ROE는 네이버 화면의 값과 다름. 네이버의 분기 ROE는 적자인데 양수인 종목이 있어(우리기술 EPS -162원, ROE 19.05%) 함께 표시하는 EPS, BPS로 계산
+- `raw_financials`를 쓰지 않는 이유: 2026년 분기 누적 금액(7-1)이 로컬과 서버 DB에 채워져 있지 않아(2026-12-31) 최근 4분기 순이익을 계산할 수 없고, 재무제표는 매주 수집
+- Yahoo Finance(`https://query1.finance.yahoo.com/v8/finance/chart/{종목코드}.KS`)를 쓰지 않는 이유: 응답은 하지만 2026-12-30 삼성전자의 마지막 값이 15:30의 176,100원으로 네이버의 176,500원(20:00)과 다르고, 장 상태와 EPS, BPS가 없음
+- 전 거래일 대비 값은 KRX 공식 종가 기준. 장이 끝난 뒤의 현재가는 다음 영업일에 공개되는 KRX 공식 종가와 다를 수 있음
+- 로컬과 서버(EC2)에서 모두 응답 확인. 휴장일에 확인했으므로 장 중과 16:00 ~ 20:00의 응답은 확인 전
 
 ## 4. 보유 자료와 사용 범위
 
@@ -690,7 +718,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 
 | 기능 | 추가한 표, 열 | 사용하는 자료 |
 |---|---|---|
-| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns`, `mart_price_adjust_events`, 시장·산업군 리포트의 `reports.body` |
+| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns`, `mart_price_adjust_events`, 시장·산업군 리포트의 `reports.body`. 현재가와 핵심 지표는 네이버페이 증권 (3-6) |
 | RPT-07 관계 보기 | 없음 | `report_claims.values`, `report_claims.evidence` |
 | DAT-06 움직임과 공시·이슈 연결 | `event_links` | `raw_prices`, `raw_indicators`(`KS11`), `mart_price_adjust_events`, `raw_disclosures`, `stock_sectors`(종목 이름), `reports.body.issues` |
 | DAT-07 사건 뒤 주가 변화 | `event_returns` | `events`, `raw_disclosures.rcept_time`, `raw_prices`, `mart_price_adjust_events`, `stock_sectors` |
@@ -758,4 +786,5 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | 서버 DB에만 있는 용어 186개 | `shared/glossary_terms.csv`에 추가 | CSV로 새 DB를 만들면 챗봇의 용어 답변과 검색 자료에서 빠짐 |
 | KRICS 파일 갱신 주기 | 월 1회와 발표 전 1회 | 새로 상장한 종목이 산업군에서 빠짐. 자동 수집 금지라 담당자 필요 |
 | 탈퇴한 회원의 `llm_usage` | 탈퇴할 때 함께 삭제 | 회원 번호와 질문 수만 남지만 삭제 규칙이 없음 |
+| 실시간 시세의 주소 | 네이버페이 증권을 사용하고, 더 나은 주소를 찾으면 교체 | 비공식 주소라 예고 없이 막힐 수 있음 |
 | 외부 자료의 이용 조건 | 배포 전 확인 | 시세의 공공누리 유형, 증권사 게시판, 빅카인즈의 LLM 입력, 용어 사전 원천 |

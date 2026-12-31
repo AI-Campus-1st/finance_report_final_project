@@ -16,6 +16,7 @@
 - 추가 오류: 업종표에 없는 종목 404 STOCK_NOT_FOUND, 이미 등록 409 ALREADY_IN_WATCHLIST, 30종목 초과 409 WATCHLIST_FULL
   - 같은 종목 추가가 동시에 두 번 오면(버튼 두 번 누름) 두 번째는 저장 때 기본 키 중복으로 막혀 409 ALREADY_IN_WATCHLIST
 - 삭제는 등록하지 않은 종목이어도 204 (결과가 같으므로)
+- 현재가와 등락률은 `/quotes`로 따로 조회 (app/stock_quote.py). 시세를 받지 못해도 목록은 표시
 '''
 
 from datetime import date
@@ -31,6 +32,7 @@ from app.auth import get_current_user_id
 from app.db import get_db
 from app.errors import AppError
 from app.models import RawPrice, StockSector, UserWatchlist
+from app.stock_quote import LiveQuote, live_quotes
 
 WATCHLIST_LIMIT = 30
 SEARCH_LIMIT = 10
@@ -157,6 +159,13 @@ def get_stock_search(q: str = '', db: Session = Depends(get_db)):
 @router.get('/me/watchlist', response_model=Watchlist)
 def get_watchlist(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     return Watchlist(items=watch_items(db, get_watchlist_entries(db, user_id)), limit=WATCHLIST_LIMIT)
+
+
+@router.get('/me/watchlist/quotes')
+def get_watchlist_quotes(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> dict[str, LiveQuote]:
+    codes = [e.stock_code for e in get_watchlist_entries(db, user_id)]
+    db.close()  # 외부 응답을 기다리는 동안 DB 연결을 잡고 있지 않음
+    return live_quotes(codes) if codes else {}
 
 
 @router.post('/me/watchlist', response_model=WatchItem, status_code=201)
