@@ -655,3 +655,20 @@ a.relation-node .relation-label { text-decoration: underline; text-decoration-co
   .calendar-mark { display: none; }
   .calendar-count { display: block; }
 }
+
+/* 관심 종목 종합 리포트 (WAT-03) */
+.entry-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.pick-list { list-style: none; }
+.list-row > .pick { display: flex; gap: 14px; }
+.pick-number { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--wine-tint); color: var(--wine); font-size: 0.875rem; }
+.move-table .change { white-space: nowrap; }
+.stock-group { padding: 16px 0; }
+.stock-group:last-child { padding-bottom: 0; }
+.stock-group h3 { margin: 0; font-size: 1rem; }
+.stock-group .source-row { padding: 12px 0; }
+@media (max-width: 639px) {
+  .entry-card { grid-template-columns: 1fr; }
+  .pick-list .list-row { flex-direction: column; align-items: stretch; }
+  .pick-list .button { align-self: flex-start; margin-left: 42px; }
+  .move-table th:last-child, .move-table td:last-child { padding-right: 0; }
+}

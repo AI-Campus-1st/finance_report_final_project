@@ -50,6 +50,7 @@ export const api = {
   watchlist: () => request('/api/me/watchlist'),
   addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
   removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
+  openWatchlistReport: () => request('/api/me/watchlist/report', { method: 'POST' }), // 종합 리포트 (WAT-03)
   watchlistSectorTrends: () => request('/api/me/watchlist/sector-trends'),
 
   // 챗봇 (CHT-01~CHT-05)

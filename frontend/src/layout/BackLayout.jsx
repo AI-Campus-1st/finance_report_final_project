@@ -5,7 +5,7 @@ import { IconBack } from '../components/icons.jsx'
 
 function parentPath(pathname) {
   if (pathname.startsWith('/sectors/')) return '/sectors'
-  if (pathname.startsWith('/reports/stocks/')) return '/watchlist'
+  if (pathname.startsWith('/reports/stocks/') || pathname.startsWith('/watchlist/')) return '/watchlist'
   if (/^\/reports\/[^/]+\/relations\/?$/.test(pathname)) return pathname.replace(/\/relations\/?$/, '')
   return '/home'
 }
