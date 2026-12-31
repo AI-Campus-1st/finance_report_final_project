@@ -102,6 +102,66 @@ docker compose --profile batch run --rm pipeline python pipeline/run_all.py --sc
 docker compose --profile batch run --rm pipeline python pipeline/llm/report.py --force
 ```
 
+### 분기 누적 금액 확인과 채우기
+
+재무 부담과 실적 전환은 분기·반기보고서의 누적 금액을 사용 (기술 명세서 5-2). 값이 비어 있으면 오류 없이 사업보고서로 판단하므로 새 코드를 배포할 때 한 번 확인
+
+1. 서버에서 누적 금액 확인. 아무것도 바꾸지 않음
+
+```bash
+docker compose exec -T db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB' <<'SQL'
+SELECT reprt_code, count(DISTINCT corp_code) AS "보고서가 있는 회사",
+       count(DISTINCT corp_code) FILTER (WHERE thstrm_add_amount IS NOT NULL AND account_id IN
+         ('dart_OperatingIncomeLoss', 'ifrs-full_ProfitLossFromOperatingActivities')) AS "누적 영업이익이 있는 회사"
+FROM raw_financials WHERE bsns_year = 2026 AND reprt_code <> '11011' GROUP BY 1 ORDER BY 1;
+SQL
+```
+
+- 두 수가 비슷하면 이미 채워진 상태이므로 2번을 건너뜀. `11014`가 3분기, `11012`가 반기, `11013`이 1분기보고서
+- 두 번째 수가 0이거나 크게 적으면 2번 실행
+
+2. 비어 있을 때만 실행. 서버 DB를 만든 팀원 PC의 원본 파일에서 분기·반기보고서만 보내 적재. 회사 수가 적은 PC의 파일을 쓰면 그 PC에 없는 회사는 채워지지 않음
+
+PC의 저장소 폴더에서 실행 (Git Bash)
+
+```bash
+grep -E '"reprt_code": "1101[234]"' data/raw/dart/full/financials.jsonl | gzip -1 | ssh -i <키.pem> ubuntu@<IP> 'mkdir -p finance_report_final_project/data/fill/full && gunzip > finance_report_final_project/data/fill/full/financials.jsonl'
+```
+
+서버에서 실행. `daily`나 `weekly`가 실행 중이 아닐 때 진행
+
+```bash
+docker compose --profile batch run --rm pipeline python -c "
+import sys; sys.path.insert(0, 'pipeline/collect')
+from pathlib import Path
+import load_raw
+load_raw.DART_DIR = Path('data/fill')
+with load_raw.connect() as conn:
+    load_raw.load_financials(conn)
+"
+```
+
+- 서버의 `data/raw/dart/full/financials.jsonl`은 이어받기 기록이므로 덮어쓰지 않음. 그래서 `data/fill`에 따로 둠
+- 보고서 단위로 교체하므로 다시 실행해도 중복되지 않음. 서버가 더 늦은 정정본을 가지고 있으면 서버의 값 유지
+- 압축해서 약 57MB 전송. 123만 행 적재에 PC의 임시 DB에서 약 100초 걸림. 서버의 소요 시간은 측정하지 않음
+- 1번을 다시 실행해 확인한 뒤 서버에서 `rm -r data/fill` 실행
+
+3. 새 코드를 배포한 뒤 어느 보고서로 판단하는지 확인. DB와 리포트는 바꾸지 않고 LLM도 사용하지 않음
+
+```bash
+docker compose --profile batch run --rm pipeline python pipeline/process/sector_rules.py
+docker compose --profile batch run --rm pipeline python -c "
+import json
+rows = [f for s in json.load(open('data/processed/sector_rules.json', encoding='utf-8'))['sectors'].values() for f in s['findings']]
+for rule in ('earnings_turn', 'financial_burden'):
+    found = [f for f in rows if f['rule'] == rule]
+    print(rule, len(found), sorted({f['values']['report_name'] for f in found}))
+"
+```
+
+- 두 줄 모두 `2026년 3분기보고서`가 나오면 정상. `2025년 사업보고서`가 나오면 1번부터 다시 확인
+- 새 기준은 다음에 만드는 리포트부터 반영. 시세 기준일이 같은 리포트가 이미 있으면 다시 만들지 않으므로 바로 바꾸려면 위의 `report.py --force` 실행 (LLM 비용 발생)
+
 ### 금융 캘린더 일정 추가
 
 - 매년 12월에 데이터 명세서 3-5의 출처에서 다음 해 날짜를 확인해 `shared/financial_calendar.csv`에 추가하고 배포. 다음 `daily`부터 반영
