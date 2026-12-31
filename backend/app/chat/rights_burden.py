@@ -173,6 +173,14 @@ def asks_other_period(question: str, year: int) -> bool:
     return DATED.search(rest) is not None
 
 
+def peer_line(stock: StockSector, metric: dict) -> str:
+    '''같은 시장·산업군 회사의 중앙값과 비교한 문장. metric은 financial_comparison의 비율 하나'''
+    center = round(metric['peer_median'], 1)
+    gap = round(metric['value'] - center, 1)  # 화면에 표시한 두 값의 차이
+    compared = f'이보다 {abs(gap):,.1f}%p {"높아요" if gap > 0 else "낮아요"}' if gap else '이와 같아요'
+    return f'같은 {stock.market} {stock.sector_name} 회사 {metric["sample_count"]}곳의 중앙값은 {center:,.1f}%이고, {compared}.'
+
+
 def answer_company_burden(db: Session, report: Report, code: str, question: str) -> EventAnswer | None:
     '''회사 하나의 부채비율만 묻거나 유상증자 공시와 함께 묻는 질문을 최근 사업보고서로 답변. 표현할 수 없는 조건이 있으면 None
 
@@ -209,10 +217,7 @@ def answer_company_burden(db: Session, report: Report, code: str, question: str)
         if stock.sector_name == FINANCIAL_SECTOR:
             lines.append('금융업은 부채비율로 재무 부담을 판단하지 않아요.')
         elif ratio >= 0 and debt['sample_count'] >= MIN_PEERS:
-            center = round(debt['peer_median'], 1)
-            gap = round(ratio - center, 1)  # 화면에 표시한 두 값의 차이
-            compared = f'이보다 {abs(gap):,.1f}%p {"높아요" if gap > 0 else "낮아요"}' if gap else '이와 같아요'
-            lines.append(f'같은 {stock.market} {stock.sector_name} 회사 {debt["sample_count"]}곳의 중앙값은 {center:,.1f}%이고, {compared}.')
+            lines.append(peer_line(stock, debt))
     if both:
         rights = answer_stock_events(db, code, stock.stock_name, last, EventFilter(None, ('유상증자',), COMPANY_MONTHS))
         lines.append(rights.text)

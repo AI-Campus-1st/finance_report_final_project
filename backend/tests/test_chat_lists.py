@@ -400,12 +400,66 @@ def test_company_profit_uses_annual_report(client, use, profit, question):  # no
 
 @pytest.mark.parametrize('question', [
     '회사000001 영업이익이 왜 늘었어?', '회사000001 2023년 영업이익은?', '회사000001 재작년 영업이익은?', '회사000001 3분기 영업이익은?',
-    '회사000001 최근 3년 영업이익은?', '회사000001 영업이익률은?', '회사000001 매출과 영업이익은?', '회사000001 영업이익 전망은?',
+    '회사000001 최근 3년 영업이익은?', '회사000001 최근 3개년 영업이익률은?', '회사000001 영업이익률 상위 몇 %야?', '회사000001 순이익률과 영업이익률은?', '회사000001 매출과 영업이익은?', '회사000001 영업이익 전망은?',
     '회사000001과 회사000003 영업이익 비교해 줘', '회사000001 반도체 부문 영업이익은?', '회사000001 영업이익이 업종 평균보다 높아?'])
 def test_other_profit_questions_use_existing_flow(client, use, profit, question):  # noqa: F811
     profit(52_789_167_779)
     data, _ = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
     assert '사업보고서(' not in data['answer']
+
+
+@pytest.fixture
+def margin(db_session, profit, compared):
+    '''회사000001의 영업이익률 10%(전년 8%)와 같은 산업군 회사의 5%, 6%, 9%'''
+    def revenue(corp, amount, before=None):
+        with db_session() as db:
+            db.add(RawFinancial(corp_code=corp, bsns_year=2025, reprt_code='11011', fs_div='CFS', sj_div='IS', row_no=1, account_id='ifrs-full_Revenue',
+                                account_nm='매출액', thstrm_amount=amount, frmtrm_amount=before, currency='KRW', rcept_no='20260320000001'))
+            db.commit()
+    profit(20_000_000_000, 8_000_000_000)
+    revenue('00000001', 200_000_000_000, 100_000_000_000)
+    for code, percent in (('000003', 5), ('000005', 6), ('000007', 9)):
+        profit(percent, corp_code=f'00{code}')
+        revenue(f'00{code}', 100)
+
+
+MARGIN = ['영업이익률은 2025년 사업보고서(연결) 기준 10.0%예요.', '전년(2024년) 8.0%보다 2.0%p 높아졌어요.',
+          f'같은 KOSPI {BATTERY} 회사 3곳의 중앙값은 6.0%이고, 이보다 4.0%p 높아요.']
+
+
+@pytest.mark.parametrize('question', [
+    '회사000001 영업이익률은?', '회사000001 영업 이익률 높아?', '회사000001 영업이익률이 업종 평균보다 높아?', '회사000001 작년 영업이익률은?',
+    '회사000001 영업이익률이 전년보다 올랐어?'])
+def test_company_margin_uses_annual_report(client, use, margin, question):  # noqa: F811
+    data, llm = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([chunk(1, 'press')], corp='00000001'))
+    assert data['answer'].split('\n') == ['회사000001의 ' + MARGIN[0], *MARGIN[1:]]
+    assert [s['url'][-14:] for s in data['sources']] == ['20260320000001'] and len(llm.calls) == 1
+
+
+def test_profit_and_margin_together(client, use, margin):  # noqa: F811
+    data, _ = chat(client, use, '회사000001 영업이익과 영업이익률은?', {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    lines = data['answer'].split('\n')
+    assert lines[0] == '회사000001의 영업이익은 2025년 사업보고서(연결) 기준 200억 원 흑자예요.' and lines[2:] == MARGIN
+
+
+@pytest.mark.parametrize('amount', [None, 0])
+def test_margin_without_revenue(client, use, profit, db_session, amount):  # noqa: F811
+    profit(20_000_000_000)
+    if amount is not None:
+        with db_session() as db:
+            db.add(RawFinancial(corp_code='00000001', bsns_year=2025, reprt_code='11011', fs_div='CFS', sj_div='IS', row_no=1, account_id='',
+                                account_nm='매출액', thstrm_amount=amount, rcept_no='20260320000001'))
+            db.commit()
+    data, _ = chat(client, use, '회사000001 영업이익률은?', {'stock': '회사000001'}, FakeRetriever([chunk(1, 'press')], corp='00000001'))
+    assert data['answer'] == '회사000001의 영업이익률은 2025년 사업보고서에서 매출액을 확인할 수 없어 계산할 수 없어요.'
+
+
+def test_financial_company_margin_is_not_compared(client, use, margin, db_session):  # noqa: F811
+    with db_session() as db:
+        db.get(StockSector, (BASE, '000001')).sector_name = '금융'
+        db.commit()
+    data, _ = chat(client, use, '회사000001 영업이익률은?', {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    assert data['answer'].split('\n') == ['회사000001의 ' + MARGIN[0], MARGIN[1]]
 
 
 @pytest.mark.parametrize('now,before,expected', [
