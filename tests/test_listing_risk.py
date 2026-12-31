@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'pipeline' / 'process'))
-from listing_risk import listing_risks, listing_states, split_solved  # noqa: E402
+from listing_risk import TITLES, listing_risks, listing_states, split_solved  # noqa: E402
 
 UNTIL = date(2026, 12, 28)
 DELIST = '기타시장안내 (상장적격성 실질심사 사유 발생)'
@@ -164,3 +164,8 @@ def test_solved_reasons_are_kept_apart():
 
 def test_no_filings():
     assert listing_risks(pd.DataFrame(), UNTIL, 12, 36, 5, 10) == {}
+
+
+def test_server_check_reads_same_titles():
+    '''서버 확인용 조회문이 규칙과 같은 공시를 세는지 확인. 제목이 바뀌면 문서의 조회문과 기준 건수를 함께 수정'''
+    assert f"report_nm ~ '{TITLES}'" in (ROOT / 'docs' / 'ops' / 'data_collection.md').read_text(encoding='utf-8')

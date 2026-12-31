@@ -162,6 +162,79 @@ for rule in ('earnings_turn', 'financial_burden'):
 - 두 줄 모두 `2026년 3분기보고서`가 나오면 정상. `2025년 사업보고서`가 나오면 1번부터 다시 확인
 - 새 기준은 다음에 만드는 리포트부터 반영. 시세 기준일이 같은 리포트가 이미 있으면 다시 만들지 않으므로 바로 바꾸려면 위의 `report.py --force` 실행 (LLM 비용 발생)
 
+### 상장 위험 공시 확인
+
+상장 위험은 최근 36개월의 공시와 본문을 사용 (기술 명세서 5-2). 빠져 있으면 오류 없이 해당 회사가 목록에서 빠지므로 새 코드를 배포하거나 DB를 옮길 때 한 번 확인. EC2의 DB에는 빠진 공시와 본문이 없음 (2026-12-31)
+
+서버에서 실행. 읽기 전용이라 아무것도 바꾸지 않음. EC2에서 약 10초 걸림
+
+```bash
+docker compose exec -T db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB' <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '60s';
+
+-- 1. 기간마다 공시와 본문이 기준 이상인지
+WITH expected (since, until, filings, bodies) AS (VALUES
+  (date '2024-01-01', date '2024-03-31', 478, 474), ('2024-04-01', '2024-06-30', 622, 587),
+  ('2024-07-01', '2024-09-30', 450, 433), ('2024-10-01', '2024-12-31', 444, 425),
+  ('2025-01-01', '2025-03-31', 608, 594), ('2025-04-01', '2025-06-30', 689, 645),
+  ('2025-07-01', '2025-09-30', 469, 448), ('2025-10-01', '2025-12-31', 383, 363),
+  ('2026-01-01', '2026-03-31', 536, 527), ('2026-04-01', '2026-06-30', 876, 838),
+  ('2026-07-01', '2026-09-30', 658, 632), ('2026-10-01', '2026-11-30', 446, 429),
+  ('2026-12-01', current_date, NULL, NULL)  -- 아직 늘어나는 기간이라 기준 없음
+), filing AS (
+  SELECT rcept_dt, coalesce(octet_length(body), 0) > 0 AS has_body,
+         regexp_replace(report_nm, '\s|\[[^]]*\]', '', 'g')
+           ~ '^횡령[ㆍ·]배임|^불성실공시법인지정(?!예고|유예)|실질심사결과안내|^주권매매거래정지$' AS needs_body
+  FROM raw_disclosures
+  WHERE rcept_dt >= '2024-01-01' AND stock_code IS NOT NULL
+    AND report_nm ~ '상장폐지|상장적격성|개선기간|상장유지|정리매매|주권매매거래정지|불성실공시법인|횡령|배임|회생'
+), counted AS (
+  SELECT e.*, count(f.rcept_dt) AS found, count(*) FILTER (WHERE f.has_body) AS with_body,
+         count(*) FILTER (WHERE f.needs_body AND NOT f.has_body) AS missing_body
+  FROM expected e LEFT JOIN filing f ON f.rcept_dt BETWEEN e.since AND e.until
+  GROUP BY e.since, e.until, e.filings, e.bodies
+)
+SELECT since AS "시작", until AS "끝", found AS "공시", with_body AS "본문 있음", missing_body AS "꼭 필요한 본문 없음",
+       CASE WHEN found < filings THEN '공시 ' || filings - found || '건 부족'
+            WHEN with_body < bodies THEN '본문 ' || bodies - with_body || '건 부족'
+            WHEN filings IS NULL AND (missing_body > 0 OR with_body < found * 0.9) THEN '본문 확인 필요' ELSE '정상' END AS "판정"
+FROM counted ORDER BY since;
+
+-- 2. 최근 36개월에 공시가 하나도 없는 거래일, 오래 거래가 없는 회사를 찾는 데 쓰는 시세
+WITH day AS (
+  SELECT DISTINCT trade_date FROM raw_prices WHERE source = 'krx' AND trade_date >= current_date - interval '36 months'
+), gap AS (
+  SELECT trade_date FROM day EXCEPT SELECT rcept_dt FROM raw_disclosures
+)
+SELECT (SELECT max(rcept_dt) FROM raw_disclosures) AS "마지막 공시일", (SELECT max(trade_date) FROM day) AS "마지막 거래일",
+       (SELECT count(*) FROM day) AS "36개월 거래일",
+       (SELECT count(*) FROM day WHERE trade_date >= (SELECT max(trade_date) FROM day) - 220) AS "220일 거래일",
+       (SELECT count(*) FROM gap) AS "공시 없는 거래일", (SELECT string_agg(trade_date::text, ', ' ORDER BY trade_date) FROM gap) AS "그 날짜";
+
+-- 3. 저장된 판단
+SELECT base_date AS "시세 기준일", filing_date AS "공시 기준일", rule_version AS "규칙 버전",
+       count(*) FILTER (WHERE rule = 'listing_risk') AS "상장 위험 회사",
+       count(*) FILTER (WHERE rule = 'listing_risk' AND values @> '{"reasons": [{"kind": "상장폐지"}]}') AS "상장폐지",
+       count(*) FILTER (WHERE rule = 'listing_risk' AND values @> '{"reasons": [{"kind": "회생절차"}]}') AS "회생절차",
+       count(*) FILTER (WHERE rule = 'listing_risk' AND values @> '{"reasons": [{"kind": "횡령·배임"}]}') AS "횡령·배임",
+       count(*) FILTER (WHERE rule = 'listing_risk' AND values @> '{"reasons": [{"kind": "불성실공시"}]}') AS "불성실공시"
+FROM rule_findings GROUP BY 1, 2, 3 ORDER BY 1 DESC, 2 DESC LIMIT 5;
+ROLLBACK;
+SQL
+```
+
+| 표 | 정상 | 정상이 아닐 때 |
+|---|---|---|
+| 1. 기간별 공시와 본문 | 모든 줄이 "정상" | "공시 부족"인 기간의 회사가 빠짐. "본문 부족"이면 횡령·배임, 불성실공시, 실질심사 결과를 판단하지 못하거나 자회사의 공시를 회사의 일로 잘못 판단할 수 있음 |
+| 2. 공시가 없는 거래일 | 0일. "220일 거래일"은 150일 안팎 | 적힌 날짜의 공시가 빠짐. 거래일 수가 훨씬 적으면 거래 중인 회사를 오래 거래가 없는 회사로 볼 수 있음 |
+| 3. 저장된 판단 | 규칙 버전 `sector-rules-v6`에서 상장 위험 107곳 안팎 (상장폐지 100, 회생절차 19, 횡령·배임 12, 불성실공시 17) | 규칙 버전이 v6보다 낮거나 줄이 없으면 새 코드로 만든 리포트가 아직 없음. v6인데 크게 적으면 1, 2번을 다시 확인 |
+
+- 1번의 기준은 팀원 PC의 DB에서 센 건수 (2026-12-31). 1건만 적어도 부족으로 표시. 원문이 없어 본문을 받지 못한 공시는 기준에서 뺌
+- "꼭 필요한 본문 없음"은 2026년 3분기의 2건(인베니아, 에스아이리소스)이 정상
+- 2026년 12월은 아직 늘어나는 기간이라 건수를 비교하지 않음. 하루치 전체가 아니라 일부만 빠진 공시는 찾지 못함
+- 3번의 수는 시세 기준일 2026-12-24, 공시 기준일 2026-12-29로 계산한 값이라 날짜에 따라 달라짐. 한 회사가 여러 종류에 해당할 수 있음
+
 ### 금융 캘린더 일정 추가
 
 - 매년 12월에 데이터 명세서 3-5의 출처에서 다음 해 날짜를 확인해 `shared/financial_calendar.csv`에 추가하고 배포. 다음 `daily`부터 반영
