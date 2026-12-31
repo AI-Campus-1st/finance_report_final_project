@@ -5,6 +5,7 @@
 - 산업군과 회사는 `names`에 있는 이름만 연결
 - 금지 표현이 있는 이슈는 제외. 원인 단정과 전망도 포함
 - 주가·지수의 등락률을 쓴 이슈도 제외. 리포트의 시세 기준일과 날짜가 다르고 코드로 대조할 수 없음
+- 기준일이나 검색하지 못한 보도를 설명한 이슈도 제외. LLM의 조사 과정이며 있었던 일이 아님
 - 모든 시도에 실패하면 빈 목록을 돌려주고 리포트는 이슈 없이 생성
 - 모델: `.env`의 `LLM_NEWS_MODEL`, 없으면 `LLM_CHAT_MODEL`
 '''
@@ -19,6 +20,8 @@ from report_common import UNCERTAIN
 MAX_ISSUES, MAX_SOURCES, TEXT_MAX = 3, 3, 100
 BANNED = [*ADVICE, *UNCERTAIN]
 PRICE_MOVE = re.compile(r'(주가|지수|코스피|코스닥|KOSPI|KOSDAQ).*\d\s*(%|포인트)|\d\s*(%|포인트).*(주가|지수|코스피|코스닥|KOSPI|KOSDAQ)')
+# '배당 기준일'이나 '원인은 확인되지 않았어요' 같은 기사 내용은 제외하지 않음
+SEARCH_NOTE = re.compile(r'현재 기준일|검색 결과|(보도|기사)[은는이가를을]?\s*(아직\s*)?(확인할 수 없|확인하지 못|확인되지 않|찾을 수 없|찾지 못)')
 SYSTEM = '''너는 국내 주식시장의 최근 이슈를 정리하는 조사원이야. 웹 검색으로 최근 언론 기사를 찾아 많이 다룬 주제를 골라.
 규칙:
 - issues: 서로 다른 주제 최대 3개. 찾지 못하면 빈 목록
@@ -27,6 +30,7 @@ SYSTEM = '''너는 국내 주식시장의 최근 이슈를 정리하는 조사�
 - companies: 기사에 나온 관련 국내 상장회사 이름. 없으면 빈 목록
 - sources: 실제로 검색에서 찾은 기사 1~3개. title, url, publisher
 - 확인한 사실만 써. 주가가 움직인 원인으로 단정하지 마. '때문', '인해', '영향으로', '덕분'은 쓰지 마
+- 기준일, 검색 과정, 찾지 못한 보도는 text에 쓰지 마
 - 주가나 지수가 오르고 내린 일은 이슈로 쓰지 마. 시세는 리포트의 다른 항목에서 따로 보여 줘
 - 매수·매도 권유, 추천, 목표주가, '예상'·'전망' 같은 미래 예측은 쓰지 마
 응답은 다른 말 없이 JSON 객체 하나:
@@ -66,7 +70,8 @@ def pick(answer, found, names, sector=None):
             if url in found and s.get('title'):
                 sources.setdefault(url, {'title': str(s['title']), 'url': url, 'publisher': s.get('publisher') or None})
         reason = ('출처 없음' if not sources else '문장 길이' if not 0 < len(text) <= TEXT_MAX
-                  else '금지 표현' if any(word in text for word in BANNED) else '등락률' if PRICE_MOVE.search(text) else None)
+                  else '금지 표현' if any(word in text for word in BANNED) else '등락률' if PRICE_MOVE.search(text)
+                  else '조사 설명' if SEARCH_NOTE.search(text) else None)
         if reason:
             log(f'  이슈 제외 ({reason}): {text[:TEXT_MAX]}')
             continue

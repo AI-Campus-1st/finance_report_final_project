@@ -19,7 +19,7 @@ FILING = '2026-12-31'
 @pytest.fixture
 def tables(db_session):
     with db_session() as db:
-        db.execute(text('CREATE TABLE raw_disclosures (rcept_no text PRIMARY KEY, report_nm text NOT NULL)'))
+        db.execute(text('CREATE TABLE raw_disclosures (rcept_no text PRIMARY KEY, report_nm text NOT NULL, stock_code text, rcept_dt date)'))
         db.execute(text('''CREATE TABLE events (
             rcept_no text PRIMARY KEY REFERENCES raw_disclosures(rcept_no), corp_code text NOT NULL,
             stock_code text, event_type text NOT NULL, event_date date NOT NULL, withdrawn_on date
@@ -32,7 +32,7 @@ def sector_row(code, sector=BATTERY, day=BASE):
 
 
 def filing(db, code, receipt, day, *, kind='전환사채', withdrawn=None, corp=None):
-    db.execute(text('INSERT INTO raw_disclosures VALUES (:receipt, :title)'), {'receipt': receipt, 'title': f'{kind} 결정'})
+    db.execute(text('INSERT INTO raw_disclosures (rcept_no, report_nm) VALUES (:receipt, :title)'), {'receipt': receipt, 'title': f'{kind} 결정'})
     db.execute(text('INSERT INTO events VALUES (:receipt, :corp, :stock, :kind, :day, :withdrawn)'),
                {'receipt': receipt, 'corp': corp or code, 'stock': code, 'kind': kind, 'day': day, 'withdrawn': withdrawn})
 

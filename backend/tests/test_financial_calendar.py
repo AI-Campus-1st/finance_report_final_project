@@ -38,6 +38,7 @@ def open_report(client, db_session, monkeypatch, references):
     monkeypatch.setattr(stock_reports, 'today_kst', lambda: TODAY)
     with db_session.begin() as db:
         db.execute(text('CREATE TABLE raw_indicators (indicator_code TEXT, obs_date DATE, value NUMERIC)'))
+        db.execute(text('CREATE TABLE raw_disclosures (rcept_no text, stock_code text, rcept_dt date, report_nm text)'))
         for code, day, value in (('KS11', SINCE, 4000), ('KS11', BASE, 4100), ('KQ11', SINCE, 1), ('KQ11', BASE, 2)):
             db.execute(text('INSERT INTO raw_indicators VALUES (:c, :d, :v)'), {'c': code, 'd': day.isoformat(), 'v': value})
         db.add(StockSector(stock_code='005930', base_date=BASE, stock_name='가나전자', market='KOSPI', sector_name='반도체', market_cap=1))

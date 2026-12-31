@@ -230,21 +230,24 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 ### 5-7. 종목 리포트 (RPT-06)
 
-`backend/app/stock_reports.py`. 배치가 아니라 `POST /api/reports/stocks/{code}`를 받을 때 생성. 규칙 버전 `stock-price-v3`. LLM을 호출하지 않으며 `status`는 항상 `data_only`
+`backend/app/stock_reports.py`. 배치가 아니라 `POST /api/reports/stocks/{code}`를 받을 때 생성. 규칙 버전 `stock-price-v4`. LLM을 호출하지 않으며 `status`는 항상 `data_only`
 
 1. 종목코드와 그 종목의 마지막 KRX 거래일로 저장된 리포트를 찾아 있으면 번호 응답
 2. 없으면 PostgreSQL 트랜잭션 잠금을 얻은 요청 한 건만 생성. 나머지 요청에는 202와 `Retry-After: 2` 응답
 3. 종가와 등락률은 `backend/app/stock_prices.py`의 `price_facts`가 계산
-4. `backend/app/stock_summary.py`의 `stock_summary`가 같은 `base_date`의 시장 리포트와 종목이 속한 산업군 리포트를 읽어 요약 최대 3줄 작성. 날짜가 다른 리포트가 여러 건이면 `report_date`가 가장 늦은 1건 사용
-5. `backend/app/stock_profile.py`의 `stock_profile`이 계산한 업종 비교와 공개 자료를 `body.profile`에 저장
+4. `backend/app/stock_profile.py`의 `stock_profile`이 계산한 업종 비교와 공개 자료를 `body.profile`에 저장
+5. `backend/app/stock_summary.py`의 `stock_summary`가 최근 공시, `profile`의 재무 비교, 같은 `base_date`의 시장 리포트와 종목이 속한 산업군 리포트를 읽어 요약 최대 3줄 작성. 날짜가 다른 리포트가 여러 건이면 `report_date`가 가장 늦은 1건 사용
 
 | 요약 줄 | 사용하는 값 | 값이 없을 때 |
 |---|---|---|
-| 시장 | 시장 리포트의 `body.market.indices`, 시장 리포트의 이슈 1개 | 줄을 만들지 않음 |
+| 종목 등락 | KRX 기준가격 등락률과 `median_1d`의 차이, 최근 20거래일 등락률 | 기준가격이나 `median_1d`가 없으면 `price_facts`의 등락률 문장 |
+| 종목 공시 | `raw_disclosures`에서 `base_date`까지 최근 1개월의 공시 중 제목이 `MAJOR`에 맞는 공시 | 실적 줄 사용 |
+| 종목 실적 | `profile.financial`의 매출 성장률, 영업이익률과 업종 중앙값의 차이 | 있는 값만 사용. 둘 다 없으면 줄을 만들지 않음 |
 | 업종 | 시장 리포트의 `body.sectors`에서 그 업종의 `median_1d`, `excess_1m`, 산업군 리포트의 이슈 1개 | 있는 값만 사용. 둘 다 없으면 줄을 만들지 않음 |
-| 종목 | KRX 기준가격 등락률과 `median_1d`의 차이, 최근 20거래일 등락률 | 기준가격이나 `median_1d`가 없으면 `price_facts`의 등락률 문장 |
 
-- 3줄이 되지 않으면 `price_facts`의 문장으로 채움. 시장 리포트가 없으면 앞의 문장 3개 사용
+- 3줄이 되지 않으면 `price_facts`의 문장으로 채움
+- 시장 리포트는 업종의 값을 읽는 데만 사용하고, 지수와 시장 이슈는 요약, `facts`, `issues`에 넣지 않음
+- 공시나 실적 줄은 `report_claims`에도 저장 (6-3)
 - 예정된 일정은 요약에 넣지 않고 `body.calendar`와 `facts`에 저장 (5-10)
 - 이슈는 `companies`에 종목 이름이 있는 이슈를 먼저 고르고, 없으면 첫 번째 이슈 사용. 고른 이슈는 출처와 함께 `body.issues`에 저장
 
@@ -430,7 +433,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `analyst_opinion` | `broker`, `post_id`, `published_at`, `sector_name`. 종목 의견은 `stock_code`, `stock_name` 추가 |
 
 - `sector_name`은 관계 보기(RPT-07)에서 회사를 산업군에 연결할 때 사용. 이 항목을 추가하기 전에 만든 리포트와 종목 리포트에는 없음
-- 종목 리포트의 문장은 규칙 키 `stock_price_change`, `values`는 `{rule_name, change}`, 근거는 문장마다 `price` 1건
+- 종목 리포트의 등락률 문장은 규칙 키 `stock_price_change`, `values`는 `{rule_name, change}`, 근거는 문장마다 `price` 1건. 공시나 실적 문장은 `stock_highlight`, `values`는 `{rule_name}`, 근거는 `disclosure` 최대 5건
 - 종목 리포트의 `price` 근거는 `date`, `stock_code`, `stock_name`, `close`, `change`, `method`와 아래 항목. 화면은 `method`에 따라 비교 대상을 다르게 표시
 
 | `method` | 계산 | 추가 항목 |
@@ -612,7 +615,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - `numbers_supported`: 답변의 숫자가 인용한 근거에 모두 있는지 확인. "0.007%p 내렸고"처럼 말로 적은 하락은 음수로 바꿔 비교
 - 공시의 `source_key`는 접수번호. `public_docs`의 키와 같아 업종 관심 신호 적립(`record_chat_signals`)을 수정 없이 사용
 - 예정된 일정은 `body.facts`에 들어 있어 세 종류의 리포트 모두 일정 이름, 날짜, 일정 전 움직임으로 답변 가능
-- 종목 리포트는 상세 화면과 같은 `load_report`로 읽으므로 다시 계산한 등락률과 시장·업종 값(5-7)을 사용
+- 종목 리포트는 상세 화면과 같은 `load_report`로 읽으므로 다시 계산한 등락률과 요약에 쓴 값(5-7)을 사용
 - `body.facts`가 없는 리포트는 6번을 건너뛰고 다음 단계로 진행
 
 ### 8-3. 조건으로 찾는 질문 (CHT-05)
@@ -806,7 +809,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 기능 | 구현한 범위 | 남은 작업 |
 |---|---|---|
-| RPT-06 종목 리포트 | 시장·업종·종목 요약, 종가와 등락률, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 3개 |
+| RPT-06 종목 리포트 | 종목 등락, 공시·실적, 업종 요약, 종가와 등락률, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 3개 |
 | RPT-07 관계 보기 | `claims`의 값과 근거로 그린 연결 그림 | - |
 | DAT-06 급변일 연결 | 적재와 화면 표시(5-8) | - |
 | DAT-07 사건 뒤 수익률 | 적재와 화면 표시(5-9) | - |
@@ -845,7 +848,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_sector_rules.py` | 규칙 7종, 재무 규칙에 쓸 보고서 선택, `filing_date`까지의 사건 집계, `audit_unknown`, 백엔드와 같은 상수 |
 | `tests/test_report_build.py` | `body`와 `values`의 항목이 예시 자료와 같은 형식, 새 사건의 순서 |
 | `tests/test_report_common.py` | 문장 검사, 기본 문장, 문장에 맞는 근거 선택, `facts`, `values`의 `rule_name`과 `criteria`. 기준 문장을 LLM에 보내지 않음 |
-| `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률 제외. 2회 실패하면 빈 목록 |
+| `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률, 조사 과정 설명 제외. 2회 실패하면 빈 목록 |
 | `tests/test_report_run.py` | 날짜 인자, 건너뛰기, 사건 추출 확인, 판단 저장 순서, 일부 실패 시 계속 진행 |
 | `tests/test_rule_findings.py` | 판단의 모든 대상과 근거 저장, 같은 기준일 교체, 저장 실패 시 이전 판단 유지. `RULE_FINDINGS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_ontology.py` | 온톨로지의 표, 키, 관계, 사건 종류가 DB 구조와 일치. 모든 규칙의 `criteria`가 `thresholds`의 항목을 빠짐없이 사용 |
@@ -868,7 +871,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_chat_lists.py` | 이어 보기의 순서와 끝, 날짜 지정 기간과 철회, 날짜가 없는 질문의 지시문 유지, 관심 종목 제한, 앞 답변의 회사 안에서 다시 찾기, 회사 하나의 부채비율 질문과 유상증자를 함께 묻는 질문, 공시 뒤 주가 질문의 구분 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |
 | `backend/tests/test_watchlist_report.py` | 두 글자 이름과 일반 낱말의 보도자료 연결, 먼저 확인할 종목의 순서, 새 공시 기간, 시장 리포트가 바뀔 때만 재생성, 회원별 분리. 동시 요청과 탈퇴 시 삭제는 `WATCHLIST_REPORT_TEST_DATABASE_URL`이 필요해 CI에서는 건너뜀 |
-| `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 시장·업종·종목 요약과 이슈 선택, 값이 없을 때의 문장, 늦게 저장된 시장·산업군 리포트 반영, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. |
+| `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 종목·업종 요약과 이슈 선택, 주요 공시 선택과 실적 문장, 값이 없을 때의 문장, 늦게 저장된 시장·산업군 리포트 반영, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. |
 
 - 백엔드의 사건 5종 목록(`chat/events.py`)이 `shared/ontology.json`과 같은지는 테스트로 확인하지 않음
 
