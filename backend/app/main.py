@@ -21,6 +21,7 @@ from app.errors import register_error_handlers
 from app.event_returns import router as event_returns_router
 from app.glossary import router as glossary_router
 from app.interest import router as interest_router
+from app.market import router as market_router
 from app.news import router as news_router
 from app.peers import router as peers_router
 from app.report_detail import router as report_detail_router
@@ -56,6 +57,7 @@ app.include_router(peers_router)
 app.include_router(chat_router)
 app.include_router(glossary_router)
 app.include_router(data_status_router)
+app.include_router(market_router)
 
 
 @app.get('/api/health')

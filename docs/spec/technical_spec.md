@@ -375,6 +375,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `GET /api/reports/event-returns?event_type=&as_of=` | 필요 | 사건 종류 1개의 기간별 수익률 (7-5). 화면에서는 호출하지 않음 |
 | `GET /api/sectors/overview` | 불필요 | 24개 산업군의 흐름 |
 | `GET /api/sectors/news-counts` | 불필요 | 산업군별 최근 1개월 뉴스 수 |
+| `GET /api/market/indices` | 불필요 | 코스피·코스닥의 종가, 변화율, 최근 20거래일 종가 |
 | `POST /api/chat` | 필요 | 답변. 요청은 `question`, `report_id`, `web_search` |
 
 스톡냥이에서 가져온 API. 응답 형식은 같고, 수료한 회원만 쓰던 관심 종목 API를 로그인한 회원이 모두 사용
@@ -419,6 +420,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 응답: `report_date`, `base_date`, `sectors`. 산업군마다 `sector_trend`와 같은 값에 최신 리포트 번호 `report_id`(없으면 `null`) 추가
 - 최신 시장 리포트의 `body.sectors`를 사용하고 다시 계산하지 않음
+- `GET /api/market/indices`: `[{code, name, date, value, change, closes}]`. `raw_indicators`의 `KS11`, `KQ11` 종가. `change`는 전 거래일 대비 변화율(%), `closes`는 오래된 날부터. 종가가 2일보다 적은 지수는 제외
 - `GET /api/sectors/news-counts`: `{news_from, news_to, counts: {산업군 이름: 기사 수}}`. `raw_news`의 최신 날짜부터 1개월 안의 기사 중 기관명에 그 산업군 종목 이름이 있는 기사 수. 한 기사에 같은 산업군 종목이 여러 개 나와도 1건. 화면에서 최근 관심순을 골랐을 때만 호출
 
 ### 7-4. 오류
@@ -601,6 +603,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 파일 | 내용 |
 |---|---|
+| `layout/IndexTicker.jsx` | 헤더의 코스피·코스닥. 선 그래프는 SVG로 직접 그림 |
 | `reports/ReportCards.jsx` | 홈 카드 2개와 산업군 흐름 카드 |
 | `reports/ReportPage.jsx` | 날짜, 제목, 요약, 리포트 종류별 항목, 분석, 확인할 점, 근거 목록. 401이면 로그인 안내, 404면 홈으로 가는 안내 |
 | `reports/ClaimList.jsx` | 분석 문장과 [근거 보기]. HTML `<details>` 사용 |
@@ -706,6 +709,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_dart_corrected.py` | 정정된 사업보고서의 대상 선택, 보고서 단위 교체, 오래된 파일을 다시 적재해도 정정된 값 유지, 한 사업연도에 사업보고서가 2개인 회사. DB를 쓰는 3개는 `DART_CORRECTED_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_collect_incremental.py` | 공시, 재무제표, 시세의 이어받기. 시세 CSV의 변환, 기준가격과 원천 등락률이 맞지 않거나 없으면 둘 다 저장하지 않음. 전일 대비 값이 없는 CSV를 다시 적재해도 저장된 기준가격 유지 |
 | `tests/test_crontab.py`, `tests/test_run_all.py` | 실행 시각, `daily` 뒤 `news` 실행, 중복 실행 방지 |
+| `backend/tests/test_market.py` | 코스피·코스닥의 순서와 변화율, 최근 20거래일만 사용, 자료가 부족한 지수 제외, 비로그인 조회 |
 | `backend/tests/test_reports.py` | 최신 리포트 선택, 관심 업종 대체 순서 |
 | `backend/tests/test_report_detail.py` | `facts` 제외, 저장된 `rule_name`과 `criteria`, 두 값이 없는 리포트의 `null`, 비로그인 401, 404 |
 | `backend/tests/test_sector_reports.py` | 산업군 흐름, 지난 리포트의 순서와 개수, 리포트마다 맞는 추천 질문 |
