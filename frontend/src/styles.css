@@ -399,6 +399,11 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .report > .section > :first-child { padding-bottom: var(--space-sm); border-bottom: 1px solid var(--line); }
 .report > .section .eyebrow { padding: 6px 12px; border-radius: var(--radius-sm); background: var(--surface); }
 @media (max-width: 639px) { .report > .section { padding: 20px 16px; } }
+/* 접는 항목: 제목 줄 전체가 여닫는 버튼. grid의 gap은 접은 뒤에도 남아 block으로 바꾸고 펼쳤을 때만 간격을 둠 */
+.section-fold { display: block; }
+.section-fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; }
+.section-fold[open] > summary { margin-bottom: var(--space-md); }
+.report > .section-fold:not([open]) > summary { padding-bottom: 0; border-bottom: none; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-md); margin: 0; }
 .stats dd, .claim-evidence dd { margin: 0; }
 .stat-value { font-size: 1.5rem; font-weight: 750; line-height: 1.35; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
@@ -432,9 +437,9 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
   .bars-plot { grid-column: 1 / -1; grid-row: 2; }
 }
 .claim-evidence > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--wine); font-size: 0.9375rem; font-weight: 650; cursor: pointer; list-style: none; }
-.claim-evidence > summary::-webkit-details-marker { display: none; }
-.claim-evidence .icon-chevron { transform: rotate(90deg); transition: transform 0.16s ease; }
-.claim-evidence[open] .icon-chevron { transform: rotate(-90deg); }
+.claim-evidence > summary::-webkit-details-marker, .section-fold > summary::-webkit-details-marker { display: none; }
+.claim-evidence .icon-chevron, .section-fold .icon-chevron { transform: rotate(90deg); transition: transform 0.16s ease; }
+.claim-evidence[open] .icon-chevron, .section-fold[open] .icon-chevron { transform: rotate(-90deg); }
 .claim-evidence > dl { display: grid; gap: var(--space-md); margin: 0 0 var(--space-xs); }
 .claim-evidence dt { margin-bottom: 4px; color: var(--gray); font-weight: 650; }
 .evidence-items { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
