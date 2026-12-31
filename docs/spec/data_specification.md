@@ -14,7 +14,7 @@
 |---|---|---|
 | 외부 출처, API 키 | 없음 | 스톡냥이의 수집 코드와 `.env` 항목. 이슈는 기존 뉴스 카드의 웹 검색 사용 |
 | 수집 범위 | 2026년부터 분기·반기 재무제표 | 같은 DART API와 `raw_financials` |
-| DB 표 | `events`(`0002`), `reports`, `report_claims`(`0004`), `event_links`(`0006`), `event_returns`(`0007`), `rule_findings`(`0009`) | 항목별 값은 JSONB 열에 저장 |
+| DB 표 | `events`(`0002`), `reports`, `report_claims`(`0004`), `event_links`(`0006`), `event_returns`(`0007`), `rule_findings`(`0009`), `user_sector_folder`(`0010`) | 항목별 값은 JSONB 열에 저장 |
 | DB 열 | `raw_financials`의 누적·전년 동기 금액 3개(`0003`), `reports.stock_code`(`0005`), `raw_prices`의 `reference_price`, `source_change_pct`(`0008`) | - |
 | 정의 파일 | `shared/ontology.json` (개체, 관계, 규칙) | - |
 
@@ -169,9 +169,9 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|---|---|
 | 2,786건 | 2,185건 | 1,068건 | 417건 | 162건 |
 
-### 4-2. 표 39개의 사용 구분
+### 4-2. 표 40개의 사용 구분
 
-`0001`의 33개와 이 저장소에서 추가한 5개
+`0001`의 33개와 이 저장소에서 추가한 7개
 
 | 구분 | 표 | 개수 |
 |---|---|---|
@@ -179,7 +179,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 유지: 가공 자료 | `stock_sectors`, `mart_sector_trend`, `mart_analyst_summaries`, `mart_disclosure_labels`, `mart_price_adjust_events`, `glossary` | 6 |
 | 유지: 회원 | `users`, `sessions`, `login_attempts`, `llm_usage`, `user_watchlist`, `user_sector_prefs`, `user_sector_signals`, `user_activity_days` | 8 |
 | 유지: 검색, 운영 | `public_docs`, `pipeline_runs` | 2 |
-| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns`, `rule_findings` | 6 |
+| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns`, `rule_findings`, `user_sector_folder` | 7 |
 | 화면에서 호출하지 않는 API만 조회 | `news_briefs` | 1 |
 | 적재되지만 서비스에서 조회하지 않음 | `raw_corp_info`, `mart_sector_leaders`, `raw_market_actions`, `mart_price_jumps` | 4 |
 | 비어 있음 | `corp_master`, `raw_kind_managed`, `raw_delisting` | 3 |
@@ -541,6 +541,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `llm_usage` | 회원 번호, 날짜, 질문 수 | 삭제 규칙 없음. 탈퇴해도 남음 |
 | `user_watchlist` | 종목코드, 등록일 | 탈퇴할 때까지 |
 | `user_sector_prefs` | 관심 업종 1개 | 탈퇴할 때까지 |
+| `user_sector_folder` | 내 폴더에 담은 산업군, 담은 시각 | 탈퇴할 때까지 |
 | `user_sector_signals` | 챗봇 답변에 나온 산업군, 시각 | 탈퇴할 때까지. 계산에는 최근 30일만 사용 |
 | `user_activity_days` | 접속한 날짜와 시각 | 탈퇴할 때까지 |
 

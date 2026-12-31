@@ -2,19 +2,28 @@
 // - 정렬: 수익률순(선택한 기간), 최근 관심순(최근 1개월 뉴스 수, GET /api/sectors/news-counts), 가나다순
 //   - 수익률순은 시장 대비 차이로 정렬. 모든 산업군에서 같은 시장 수익률을 뺀 값이라 수익률과 순서가 같음. 값이 없는 산업군은 맨 뒤
 //   - 뉴스 수는 최근 관심순을 골랐을 때만 조회
-// - 기간과 정렬은 주소(?period=&sort=)에 두어 산업군을 보고 돌아와도 유지
+// - 내 폴더: 줄마다 담기 버튼, [내 폴더]에서 담은 산업군만 표시. 정렬과 기간은 전체 목록과 같음. 로그인 사용자만
+// - 보기, 기간, 정렬은 주소(?view=&period=&sort=)에 두어 산업군을 보고 돌아와도 유지
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
+import { useAuth } from '../auth.jsx'
 import { IconChevron } from '../components/icons.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import useRequest from '../hooks/useRequest.js'
+import RequireLogin from '../pages/RequireLogin.jsx'
 import { Change, PERIODS, shortDate } from '../reports/common.jsx'
+import { FolderButton, useSectorFolder } from './SectorFolder.jsx'
 import { sectorPath } from './paths.js'
 
 const SORTS = [
   ['return', '수익률순'],
   ['interest', '최근 관심순'],
   ['name', '가나다순'],
+]
+
+const VIEWS = [
+  ['all', '전체'],
+  ['folder', '내 폴더'],
 ]
 
 const byName = (a, b) => a.sector_name.localeCompare(b.sector_name, 'ko')
@@ -27,9 +36,10 @@ function sortNote(sort, news) {
   return `소속 종목이 나온 뉴스가 많은 순서예요. ${shortDate(news.news_from)}부터 ${shortDate(news.news_to)}까지의 기사예요`
 }
 
-function SectorRow({ sector, period, newsCount }) {
+function SectorRow({ sector, period, newsCount, folder }) {
   return (
-    <li>
+    <li className="sector-row">
+      <FolderButton name={sector.sector_name} folder={folder} />
       <Link to={sectorPath(sector.sector_name)} className="list-row">
         <span>
           <span className="list-title">{sector.sector_name}</span>
@@ -56,7 +66,12 @@ export default function SectorsPage() {
   const period = PERIODS.some(([key]) => key === params.get('period')) ? params.get('period') : PERIODS[0][0]
 
   const sort = SORTS.some(([key]) => key === params.get('sort')) ? params.get('sort') : SORTS[0][0]
-  const change = (name, value) => setParams({ period, sort, [name]: value }, { replace: true })
+  const view = params.get('view') === 'folder' ? 'folder' : 'all'
+  const change = (name, value) => setParams({ view, period, sort, [name]: value }, { replace: true })
+
+  const { isLoggedIn } = useAuth()
+  const folder = useSectorFolder()
+  const added = data?.sectors.filter((s) => folder.has(s.sector_name)) ?? []
 
   const isInterest = sort === 'interest'
   const news = useRequest(() => (isInterest ? api.sectorNewsCounts() : Promise.resolve({})), String(isInterest))
@@ -66,8 +81,58 @@ export default function SectorsPage() {
     interest: byValue((s) => counts?.[s.sector_name] ?? 0),
     name: byName,
   }
-  const sectors = data && [...data.sectors].sort(order[sort])
+  const sectors = [...(view === 'folder' ? added : data?.sectors ?? [])].sort(order[sort])
   const isReady = !isInterest || counts != null
+
+  const list = (
+    <div className="section">
+      <div className="chips" role="group" aria-label="기간">
+        {PERIODS.map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={key === period} onClick={() => change('period', key)}>
+            최근 {label}
+          </button>
+        ))}
+      </div>
+      <div className="sort-bar">
+        <p className="small muted">{isReady && sortNote(sort, news.data)}</p>
+        <select className="plain-select" aria-label="정렬" value={sort} onChange={(e) => change('sort', e.target.value)}>
+          {SORTS.map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!isReady && news.error && (
+        <ErrorState message={`뉴스 수를 불러오지 못했어요. ${news.error.message}`} onRetry={news.reload} />
+      )}
+      {!isReady && !news.error && <Loading lines={5} label="뉴스 수를 불러오는 중이에요" />}
+      {isReady && (
+        <ol className="list">
+          {sectors.map((s) => (
+            <SectorRow key={s.sector_name} sector={s} period={period} newsCount={counts?.[s.sector_name]} folder={folder} />
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+
+  function folderView() {
+    if (folder.error) return <ErrorState message={`내 폴더를 불러오지 못했어요. ${folder.error.message}`} onRetry={folder.reload} />
+    if (!folder.ready) return <Loading lines={3} label="내 폴더를 불러오는 중이에요" />
+    if (added.length > 0) return list
+    return (
+      <Empty
+        title="아직 담은 산업군이 없어요"
+        hint="산업군 이름 앞의 + 버튼을 누르면 여기에 모아 보여 드려요"
+        action={
+          <button type="button" className="primary" onClick={() => change('view', 'all')}>
+            전체 산업군 보기
+          </button>
+        }
+      />
+    )
+  }
 
   return (
     <section className="page">
@@ -79,38 +144,19 @@ export default function SectorsPage() {
       </div>
       {error && <ErrorState message={`산업군 흐름을 불러오지 못했어요. ${error.message}`} onRetry={reload} />}
       {!data && !error && <Loading lines={5} label="산업군 흐름을 불러오는 중이에요" />}
-      {sectors?.length === 0 && <Empty title="산업군 흐름을 준비 중이에요" />}
-      {sectors?.length > 0 && (
-        <div className="section">
-          <div className="chips" role="group" aria-label="기간">
-            {PERIODS.map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={key === period} onClick={() => change('period', key)}>
-                최근 {label}
+      {data?.sectors.length === 0 && <Empty title="산업군 흐름을 준비 중이에요" />}
+      {data?.sectors.length > 0 && (
+        <>
+          <div className="tabs" role="group" aria-label="보기">
+            {VIEWS.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={key === view} onClick={() => change('view', key)}>
+                {label}
+                {key === 'folder' && isLoggedIn && folder.ready && ` ${added.length}`}
               </button>
             ))}
           </div>
-          <div className="sort-bar">
-            <p className="small muted">{isReady && sortNote(sort, news.data)}</p>
-            <select className="plain-select" aria-label="정렬" value={sort} onChange={(e) => change('sort', e.target.value)}>
-              {SORTS.map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-          {!isReady && news.error && (
-            <ErrorState message={`뉴스 수를 불러오지 못했어요. ${news.error.message}`} onRetry={news.reload} />
-          )}
-          {!isReady && !news.error && <Loading lines={5} label="뉴스 수를 불러오는 중이에요" />}
-          {isReady && (
-            <ol className="list">
-              {sectors.map((s) => (
-                <SectorRow key={s.sector_name} sector={s} period={period} newsCount={counts?.[s.sector_name]} />
-              ))}
-            </ol>
-          )}
-        </div>
+          {view === 'all' ? list : <RequireLogin title="내 폴더">{folderView()}</RequireLogin>}
+        </>
       )}
     </section>
   )

@@ -3,6 +3,9 @@
 - 업종 목록 (GET /api/sectors): stock_sectors 최신 기준일의 KRICS 중분류, 업종명순. 로그인 불필요
 - 선택 업종 (GET·PUT /api/me/sector): 가입 직후 1개 선택(ACC-03), 계정 화면에서 변경. 목록에 없으면 404 SECTOR_NOT_FOUND
   - 선택 전이면 계정 API가 sector_required = true를 응답 (app/accounts.py)
+- 내 폴더 (GET /api/me/sector-folder, PUT·DELETE /api/me/sector-folder/{업종명}): 산업군 화면(RPT-04)에서 담은 업종. 개수 제한 없음
+  - 홈 카드의 선택 업종, 개인화 업종과 별개. 폴더에 담아도 홈 카드는 바뀌지 않음
+  - 이미 담은 업종을 다시 담거나 담지 않은 업종을 빼도 204 (결과가 같으므로). 목록에 없는 업종을 담으면 404 SECTOR_NOT_FOUND
 - 개인화 업종(personal_sector): 최근 30일(한국 시간, 오늘 포함) 신호 수가 가장 많은 업종
   - 같으면 마지막 신호가 최근인 업종, 신호가 없으면 선택 업종
   - 파이프라인 news_brief.PERSONAL_SECTOR_SQL과 같은 규칙 (그날 만들 업종 카드를 정할 때 사용)
@@ -13,7 +16,7 @@
 
 from datetime import date, datetime, time, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -23,7 +26,7 @@ from app.activity import KST, today_kst
 from app.auth import get_current_user_id, now_utc
 from app.db import get_db
 from app.errors import AppError
-from app.models import StockSector, UserSectorPref, UserSectorSignal
+from app.models import StockSector, UserSectorFolder, UserSectorPref, UserSectorSignal
 
 SIGNAL_DAYS = 30
 
@@ -122,6 +125,24 @@ def choose_sector(db: Session, user_id: int, sector_name: str, today: date) -> M
     return my_sector(db, user_id, today)
 
 
+def folder_sectors(db: Session, user_id: int) -> list[str]:
+    '''폴더에 담은 업종 (담은 순서)'''
+    return list(db.scalars(select(UserSectorFolder.sector_name).where(UserSectorFolder.user_id == user_id)
+                           .order_by(UserSectorFolder.added_at, UserSectorFolder.sector_name)))
+
+
+def add_to_folder(db: Session, user_id: int, sector_name: str) -> None:
+    if db.get(UserSectorFolder, (user_id, sector_name)) is not None:
+        return
+    if sector_name not in latest_sector_names(db):
+        raise AppError(404, 'SECTOR_NOT_FOUND', '목록에 없는 산업군이에요')
+    db.add(UserSectorFolder(user_id=user_id, sector_name=sector_name))
+    try:
+        db.commit()
+    except IntegrityError:  # 같은 요청이 동시에 들어와 먼저 저장된 경우
+        db.rollback()
+
+
 @router.get('/sectors', response_model=list[str])
 def get_sectors(db: Session = Depends(get_db)):
     return latest_sector_names(db)
@@ -135,3 +156,23 @@ def get_my_sector(user_id: int = Depends(get_current_user_id), db: Session = Dep
 @router.put('/me/sector', response_model=MySector)
 def put_my_sector(body: SectorIn, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     return choose_sector(db, user_id, body.sector_name, today_kst())
+
+
+@router.get('/me/sector-folder', response_model=list[str])
+def get_folder(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    return folder_sectors(db, user_id)
+
+
+@router.put('/me/sector-folder/{sector_name}', status_code=204)
+def put_folder(sector_name: str, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    add_to_folder(db, user_id, sector_name)
+    return Response(status_code=204)
+
+
+@router.delete('/me/sector-folder/{sector_name}', status_code=204)
+def delete_folder(sector_name: str, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    entry = db.get(UserSectorFolder, (user_id, sector_name))
+    if entry is not None:
+        db.delete(entry)
+        db.commit()
+    return Response(status_code=204)
