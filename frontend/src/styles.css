@@ -287,6 +287,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .table th, .table td { padding: 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 .table th:first-child, .table td:first-child { padding-left: 0; text-align: left; }
+.table.is-wrap th, .table.is-wrap td { white-space: normal; } /* 가로로 넘기지 않고 줄바꿈하는 표 */
 .table thead th { border-bottom-color: var(--line-strong); color: var(--gray); font-size: 0.8125rem; font-weight: 650; }
 .table tbody th { font-weight: 500; }
 .table tr.is-key > * { color: var(--wine); font-weight: 750; }
@@ -362,16 +363,43 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 /* 카드 안의 표는 가로로 넘기지 않으므로 오른쪽 여백 없이 카드 끝에 맞춤 */
 .card > .table th:last-child, .card > .table td:last-child { padding-right: 0; }
 
-/* 리포트 상세 */
+/* 리포트 상세: 항목마다 테두리로 감싸고 제목 아래에 선을 넣어 구분 */
+.report { gap: var(--space-lg); }
+.report > .section { gap: var(--space-md); padding: 24px 28px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); }
+.report > .section > :first-child { padding-bottom: var(--space-sm); border-bottom: 1px solid var(--line); }
+.report > .section .eyebrow { padding: 6px 12px; border-radius: var(--radius-sm); background: var(--surface); }
+@media (max-width: 639px) { .report > .section { padding: 20px 16px; } }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-md); margin: 0; }
 .stats dd, .claim-evidence dd { margin: 0; }
 .stat-value { font-size: 1.5rem; font-weight: 750; line-height: 1.35; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .ranks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg) var(--space-2xl); }
 .change.is-up { color: var(--up); }
 .change.is-down { color: var(--down); }
+.hero .change.is-up, .hero .change.is-down { color: inherit; } /* 와인색 면에서는 빨강과 파랑이 보이지 않아 부호로만 구분 */
 .rank-value { display: grid; justify-items: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .source-row { display: grid; justify-items: start; gap: 4px; padding: 16px 0; }
-.claim { padding: 16px 0 8px; }
+.claim { padding: 20px 0 8px; }
+.claim-main { display: grid; gap: var(--space-md) var(--space-2xl); align-items: start; }
+.claim-main.has-chart { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.claim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); margin-bottom: 4px; }
+.claim-figure { min-width: 0; margin: 0; }
+@media (max-width: 1039px) { .claim-main.has-chart { grid-template-columns: minmax(0, 1fr); } }
+
+/* 분석 문장의 막대: 0에서 시작하고 비교하는 값은 세로선. 639px 이하는 막대를 이름과 값 아래에 배치 */
+.bars { display: grid; grid-template-columns: minmax(0, auto) minmax(80px, 1fr) auto; gap: 0 var(--space-md); margin: var(--space-xs) 0 0; padding: 0; list-style: none; }
+.bars > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 6px 0; }
+.bars-name { font-size: 0.9375rem; font-weight: 600; line-height: 1.4; }
+.bars-plot { position: relative; height: 24px; }
+.bars-fill { position: absolute; top: 4px; bottom: 4px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--wine); }
+.bars-fill.is-left { border-radius: 4px 0 0 4px; }
+.bars-fill.is-up { background: var(--up); }
+.bars-fill.is-down { background: var(--down); }
+.bars-zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-strong); }
+.bars-target { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1px var(--canvas); }
+@media (max-width: 639px) {
+  .bars { grid-template-columns: minmax(0, 1fr) auto; }
+  .bars-plot { grid-column: 1 / -1; grid-row: 2; }
+}
 .claim-evidence > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--wine); font-size: 0.9375rem; font-weight: 650; cursor: pointer; list-style: none; }
 .claim-evidence > summary::-webkit-details-marker { display: none; }
 .claim-evidence .icon-chevron { transform: rotate(90deg); transition: transform 0.16s ease; }

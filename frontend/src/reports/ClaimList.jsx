@@ -1,6 +1,8 @@
-// 분석 문장과 [근거 보기] (RPT-03). 문장마다 적용한 규칙, 계산 값, 공시·시세·의견 근거를 펼쳐서 표시
+// 분석 문장, 그래프나 표(ClaimChart), [근거 보기] (RPT-03)
+// - 근거 보기: 문장마다 적용한 규칙, 계산 값, 공시·시세·의견 근거를 펼쳐서 표시
 import { IconChevron } from '../components/icons.jsx'
-import { SourceLink, auditReasons, dartUrl, receiptDate, signed } from './common.jsx'
+import ClaimChart, { hasClaimChart } from './ClaimChart.jsx'
+import { Change, SignedText, SourceLink, auditReasons, dartUrl, receiptDate, signed } from './common.jsx'
 
 // 규칙 이름이 저장되지 않은 리포트에 사용 (shared/ontology.json의 이름과 같음)
 const RULE_NAMES = {
@@ -50,7 +52,7 @@ function EvidenceItem({ evidence: e, items }) {
     return (
       <li>
         <span>
-          {e.stock_name} {pct(change)}
+          {e.stock_name} <Change value={change} unit="%" />
         </span>
         <span className="meta">
           <span>시세</span>
@@ -81,11 +83,22 @@ function EvidenceItem({ evidence: e, items }) {
 function Claim({ claim }) {
   const { count, items = [] } = claim.values
   const itemText = ITEM_TEXT[claim.rule]
+  const ruleName = claim.rule_name ?? RULE_NAMES[claim.rule]
+  const hasChart = hasClaimChart(claim)
   return (
     <li className="claim">
-      <p>
-        {claim.text} {TONES[claim.tone] && <span className="tag">{TONES[claim.tone]}</span>}
-      </p>
+      <div className={hasChart ? 'claim-main has-chart' : 'claim-main'}>
+        <div>
+          <p className="claim-head">
+            {ruleName && <strong>{ruleName}</strong>}
+            {TONES[claim.tone] && <span className="tag">{TONES[claim.tone]}</span>}
+          </p>
+          <p>
+            <SignedText>{claim.text}</SignedText>
+          </p>
+        </div>
+        {hasChart && <ClaimChart claim={claim} />}
+      </div>
       <details className="claim-evidence">
         <summary>
           근거 보기
@@ -95,7 +108,7 @@ function Claim({ claim }) {
           <div>
             <dt>적용한 규칙</dt>
             <dd>
-              {claim.rule_name ?? RULE_NAMES[claim.rule] ?? claim.rule}
+              {ruleName ?? claim.rule}
               {claim.criteria && <span className="muted"> {claim.criteria}</span>}
             </dd>
           </div>
@@ -106,7 +119,7 @@ function Claim({ claim }) {
                 <ul className="evidence-items">
                   {items.map((item, i) => (
                     <li key={i}>
-                      <strong>{item.stock_name ?? item.sector_name}</strong> {itemText(item)}
+                      <strong>{item.stock_name ?? item.sector_name}</strong> <SignedText>{itemText(item)}</SignedText>
                     </li>
                   ))}
                 </ul>

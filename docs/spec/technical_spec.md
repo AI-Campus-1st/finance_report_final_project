@@ -606,7 +606,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|
 | `reports/ReportCards.jsx` | 홈 카드 2개와 산업군 흐름 카드 |
 | `reports/ReportPage.jsx` | 날짜, 제목, 요약, 리포트 종류별 항목, 분석, 확인할 점, 근거 목록. 401이면 로그인 안내, 404면 홈으로 가는 안내 |
-| `reports/ClaimList.jsx` | 분석 문장과 [근거 보기]. HTML `<details>` 사용 |
+| `reports/ClaimList.jsx` | 분석 문장과 [근거 보기]. HTML `<details>` 사용. 문장 속 비율의 색은 `common.jsx`의 `SignedText` |
+| `reports/ClaimChart.jsx` | 분석 문장의 막대와 표. `report_claims.values`의 `items`만 사용하고 차트 라이브러리 없이 HTML과 CSS로 표시 |
 | `reports/MarketSections.jsx` | 지수·금리, 산업군 순위, 주요 공시, 이슈, 의견 |
 | `reports/SectorSections.jsx` | 흐름, 사건, 이슈, 대표 기업, 감사의견, 의견, 확인할 점. 대표 기업과 새 사건 공시의 종목명은 `/reports/stocks/:code`로 연결 |
 | `reports/TrendChart.jsx` | 1·3·6개월 산업군과 시장 수익률 막대 차트. 필요할 때만 내려받음 |

@@ -5,7 +5,7 @@ import { Suspense, lazy } from 'react'
 import { Link } from 'react-router-dom'
 import { IconChevron } from '../components/icons.jsx'
 import { Issues, OpinionList } from './MarketSections.jsx'
-import { PERIODS, SourceLink, TrendTable, auditReasons, dartUrl, shortDate, signed } from './common.jsx'
+import { Change, PERIODS, SignedText, SourceLink, TrendTable, auditReasons, dartUrl, shortDate } from './common.jsx'
 
 // 차트를 내려받지 못해도 화면 전체가 멈추지 않게 함. 같은 값이 옆의 표에 있음
 const TrendChart = lazy(() =>
@@ -72,7 +72,7 @@ function NewEvents({ events }) {
 function EventCounts({ events }) {
   if (Object.values(events).every((e) => e.recent === 0)) return <p className="muted">최근 1개월 사건이 없어요</p>
   return (
-    <table className="table">
+    <table className="table is-wrap">
       <caption>사건 종류별 공시 건수</caption>
       <thead>
         <tr>
@@ -116,7 +116,7 @@ function Leaders({ leaders, year }) {
             {leaders.map((s) => (
               <tr key={s.stock_code}>
                 <th scope="row"><StockLink code={s.stock_code}>{s.stock_name}</StockLink></th>
-                <td>{signed(s.revenue_growth, '%')}</td>
+                <td><Change value={s.revenue_growth} unit="%" /></td>
                 <td>{ratio(s.op_margin)}</td>
                 <td>{ratio(s.debt_ratio)}</td>
               </tr>
@@ -197,7 +197,7 @@ export function WatchPoints({ items = [] }) {
       <h2 className="section-title">확인할 점</h2>
       <ul className="report-summary">
         {items.map((text) => (
-          <li key={text}>{text}</li>
+          <li key={text}><SignedText>{text}</SignedText></li>
         ))}
       </ul>
     </section>
