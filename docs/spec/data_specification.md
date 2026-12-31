@@ -408,6 +408,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `raw_indicators` | `value` | `KS11`, `KQ11`, `KTB3Y`, `KTB10Y`, 투자자별 순매수 5종(3-1) | 시장 흐름, 의견과 흐름 비교, 투자자별 순매수 |
 | `events` | `event_type`, `event_date`, `withdrawn_on` | 최근 13개월, 철회 제외 | 사건 건수, 사건 집중, 재무 부담 |
 | `raw_disclosures` | `report_nm`, `rcept_dt` | 새 공시 기간의 주요사항보고서, 크게 움직인 종목의 직전 거래일 ~ `base_date` 공시, 근거로 쓴 접수번호 | 주요 사건, 종목 고유 움직임의 근거, 공시 제목 |
+| `raw_disclosures` | `report_nm`, `rcept_dt`, `body` | `filing_date`까지 최근 12개월의 상장폐지, 회생절차, 횡령·배임, 불성실공시 공시. 고르는 방법은 기술 명세서 5-2 | 상장 위험 |
 | `raw_financials` | `fs_div`, `sj_div`, `account_id`, `account_nm`, `thstrm_amount`, `frmtrm_amount` | 사업보고서(`11011`), 최근 사업연도, 연결 우선 | 대표 기업. 쓸 수 있는 분기·반기보고서가 없을 때의 재무 부담, 실적 전환 |
 | `raw_financials` | 위의 열과 `thstrm_add_amount`, `frmtrm_add_amount`, `frmtrm_q_amount` | 최근 분기·반기보고서(`11013`, `11012`, `11014`), 연결 우선. 선택 방법은 기술 명세서 5-2 | 재무 부담, 실적 전환 |
 | `raw_audit_opinions` | `opinion_group`, `emphasis` | 최근 사업연도, `term`이 `당기` 또는 `NULL` | 감사 위험, 확인 불가 회사 수 |
@@ -539,7 +540,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `claim_id`, `report_id`, `seq` | 번호, 리포트, 순서. 리포트를 지우면 함께 삭제 |
 | `text`, `tone` | 분석 문장, `positive`·`negative`·`neutral` |
 | `rule` | 규칙 키 |
-| `values` | `{rule_name, criteria, count, items}`. `criteria`는 리포트를 만들 때의 기준값을 넣은 문장. `rule_name`과 `criteria`는 이전에 만든 리포트에 없음. 실적 전환에는 `to_profit`, `to_loss`, `reclassified`(손익 재분류 영향이 있는 회사 이름 목록), 감사 위험에는 `reasons`(사유별 회사 수)가 함께 있음 |
+| `values` | `{rule_name, criteria, count, items}`. `criteria`는 리포트를 만들 때의 기준값을 넣은 문장. `rule_name`과 `criteria`는 이전에 만든 리포트에 없음. 실적 전환에는 `to_profit`, `to_loss`, `reclassified`(손익 재분류 영향이 있는 회사 이름 목록), 감사 위험에는 `reasons`(사유별 회사 수), 상장 위험에는 `reasons`(종류별 회사 수)와 `not_traded`(거래가 없던 회사 수)가 함께 있음 |
 | `evidence` | 근거 최대 5개. 형식은 기술 명세서 6-3 |
 
 `values.items`의 항목. 회사 단위 규칙에는 `stock_code`, `stock_name`이 있고, 모든 규칙에 `sector_name`이 있음
@@ -553,6 +554,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `financial_burden` 재무 부담 | 회사 | `fiscal_year`, `balance_date`(예: 2026년 9월 말), `report_name`, `debt_ratio`, `capital_impaired`, `sector_cutoff` |
 | `earnings_turn` 실적 전환 | 회사 | `fiscal_year`, `period`(예: 2026년 1~3분기), `previous_period`, `report_name`, `operating_income`, `previous_operating_income`, `turn`, `reclassified`(손익 재분류 영향 여부) |
 | `audit_risk` 감사 위험 | 회사 | `fiscal_year`, `opinions`, `going_concern` |
+| `listing_risk` 상장 위험 | 회사 | `reasons`(`kind`, `stage`, `date`, `rcept_no`. 횡령·배임은 `ratio`, 불성실공시는 `points` 추가), `not_traded`(`base_date`에 거래가 없었는지 여부) |
 
 - 종목 리포트의 공시나 실적 문장은 규칙 키가 `stock_highlight`이고 `values`는 `{rule_name}`. `rule_name`은 `최근 1개월 주요 공시`, `최근 사업연도 실적` 중 하나
 - 종목 리포트의 등락률 문장은 규칙 키가 `stock_price_change`이고 `values`는 `{rule_name, change}`. `rule_name`은 `KRX 기준가격 등락률`, `원 종가 비교`, `20거래일 KRX 기준가격 연결 등락률` 중 하나

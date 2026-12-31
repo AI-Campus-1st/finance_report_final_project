@@ -1,6 +1,6 @@
 // 분석 문장 옆의 그래프와 표 (RPT-01·RPT-02). 저장된 계산 값(claim.values)만 사용하고 새로 계산하지 않음
 // - 막대: 산업 동반 움직임, 종목 고유 움직임, 의견과 흐름 비교, 사건 집중, 재무 부담. 비교하는 값은 세로선으로 표시
-// - 표: 실적 전환(두 기간의 영업이익), 감사 위험(사유)
+// - 표: 실적 전환(두 기간의 영업이익), 감사 위험(사유), 상장 위험(사유와 공시일)
 // - 등락률 막대는 오르면 빨강, 내리면 파랑. 건수와 비율은 방향이 없어 와인색
 // - 값을 모두 글자로 함께 표시해 막대는 화면 읽기 프로그램에 읽히지 않음
 import { Change, RECLASSIFIED, auditReasons, signed } from './common.jsx'
@@ -177,7 +177,40 @@ function AuditTable({ items, note }) {
   )
 }
 
-const TABLES = { earnings_turn: EarningsTable, audit_risk: AuditTable }
+function ListingTable({ items, note }) {
+  return (
+    <div className="claim-figure">
+      <table className="table is-wrap">
+        <caption>최근 공시로 본 상태와 시세 기준일의 거래 여부{note}</caption>
+        <thead>
+          <tr>
+            <th scope="col">회사</th>
+            <th scope="col">사유와 공시일</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((i) => (
+            <tr key={i.stock_code}>
+              <th scope="row">
+                {i.stock_name}{' '}
+                {i.not_traded && <span className="small muted nowrap">거래 없음</span>}
+              </th>
+              <td>
+                {i.reasons.map((r) => (
+                  <div key={r.kind}>
+                    {r.stage} <span className="small muted nowrap">{r.date}</span>
+                  </div>
+                ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const TABLES = { earnings_turn: EarningsTable, audit_risk: AuditTable, listing_risk: ListingTable }
 
 export const hasClaimChart = ({ rule, values }) => (values.items ?? []).length > 0 && (rule in BARS || rule in TABLES)
 

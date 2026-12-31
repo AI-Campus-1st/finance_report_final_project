@@ -68,8 +68,10 @@ def test_group_claims_limits():
     turns = [finding('earnings_turn', str(n), f'회사{n}', fiscal_year=2025, turn='흑자 전환' if n % 3 else '적자 전환') for n in range(9)]
     audit = finding('audit_risk', 'A', '가나전자', fiscal_year=2025, opinions=['의견거절'], going_concern=True)
     together = finding('sector_move', sector_median=3.0, market_median=0.2, same_direction=4, stock_count=5)
-    claims = common.group_claims([*FINDINGS, *turns, audit, together], STOCKS)
-    assert len(claims) == 6 and 'stock_move' not in {c['rule'] for c in claims}
+    listing = listed('가나전자', '상장폐지 사유 발생')
+    assert len(common.group_claims([*FINDINGS, *turns, audit, together], STOCKS)) == 7
+    claims = common.group_claims([*FINDINGS, *turns, audit, together, listing], STOCKS)
+    assert len(claims) == 7 and 'stock_move' not in {c['rule'] for c in claims}
     turn = next(c for c in claims if c['rule'] == 'earnings_turn')
     assert (turn['values']['count'], turn['values']['to_profit'], turn['values']['to_loss']) == (9, 6, 3)
     assert len(turn['values']['items']) == len(turn['evidence']) == 5
@@ -81,7 +83,7 @@ def test_group_claims_limits():
     [marked] = common.group_claims([*turns, small], STOCKS)
     assert marked['values']['reclassified'] == ['작은회사']  # 표시하는 5곳 밖의 회사도 안내에 포함
     assert common.item_line('earnings_turn', small['values'] | {'stock_name': '작은회사'}) == '작은회사 영업이익 흑자 전환 (손익 재분류 영향 있음)'
-    assert common.claim_text(claims[-1]).endswith('감사의견 의견거절 1개, 계속기업 불확실성 1개')
+    assert common.claim_text(claims[-2]).endswith('감사의견 의견거절 1개, 계속기업 불확실성 1개')
     assert claims[0]['tone'] == 'positive'
 
 
@@ -307,6 +309,55 @@ def test_check_ignores_general_word_like_audit_reason():
     check_audit('제약', None, summary=['가나전자처럼 일부 회사에 한정된 변화예요'])
 
 
+def listed(name, *stages, not_traded=True):
+    kinds = [next(kind for kind in ('횡령·배임', '회생절차', '불성실공시', '상장폐지') if stage.startswith(kind[:2])) for stage in stages]
+    return finding('listing_risk', name, name, not_traded=not_traded,
+                   reasons=[{'kind': kind, 'stage': stage, 'date': '2026-11-02', 'rcept_no': '20261102000001'} for kind, stage in zip(kinds, stages)])
+
+
+LISTINGS = [listed('아이티켐', '상장폐지 사유 발생', '회생절차 개시 결정'), listed('유틸렉스', '상장폐지 결정에 대한 가처분 신청'),
+            listed('카이노스메드', '횡령·배임 혐의 금액 자기자본의 30.6%', not_traded=False), listed('캐리', '불성실공시 누계 벌점 12점', not_traded=False)]
+
+
+def check_listing(text=None, findings=LISTINGS, **change):
+    draft = make_draft(findings)
+    draft['names'] = [*draft['names'], *(f['stock_name'] for f in LISTINGS)]
+    common.check(draft, written([text or common.claim_text(draft['claims'][0])], **change))
+
+
+def test_listing_claim():
+    [claim] = make_draft(LISTINGS)['claims']
+    assert (claim['tone'], claim['values']['not_traded']) == ('negative', 2)
+    assert claim['values']['reasons'] == {'상장폐지': 2, '회생절차': 1, '횡령·배임': 1, '불성실공시': 1}
+    assert common.claim_lines(claim)[:2] == [
+        '공시로 볼 때 상장 유지 여부를 확인해야 하는 회사가 4개예요: 상장폐지 2개, 회생절차 1개, 횡령·배임 1개, 불성실공시 1개. '
+        '시세 기준일에 거래가 없던 회사는 2개예요', '아이티켐 상장폐지 사유 발생, 회생절차 개시 결정 (거래 없음)']
+
+
+@pytest.mark.parametrize('text', [
+    None,
+    '아이티켐은 상장폐지 사유가 발생했고 회생절차 개시 결정도 받았어요',
+    '유틸렉스는 상장폐지가 결정된 뒤 가처분을 신청했어요',
+    '카이노스메드는 횡령·배임 혐의 금액이 자기자본의 30.6%이고, 캐리는 불성실공시 벌점이 12점이에요',
+    '상장 유지 여부를 확인해야 하는 회사는 4개이고, 상장폐지 2개와 횡령·배임 1개가 포함돼요',
+])
+def test_check_accepts_listing_reasons(text):
+    check_listing(text)
+
+
+@pytest.mark.parametrize('text, reason', [
+    ('아이티켐은 상장폐지가 결정됐어요', '상장 위험 사유'),        # 사유만 발생한 회사
+    ('캐리는 회생절차가 진행 중이에요', '상장 위험 사유'),
+    ('아이티켐과 유틸렉스는 회생절차 개시 결정을 받았어요', '상장 위험 사유'),
+    ('카이노스메드는 횡령·배임 금액이 자기자본의 30.6%예요', '혐의라는 표시'),
+])
+def test_check_rejects_wrong_listing_reason(text, reason):
+    with pytest.raises(ValueError, match=reason):
+        check_listing(text)
+    with pytest.raises(ValueError, match=reason):
+        check_listing(summary=[text])
+
+
 @pytest.mark.parametrize('text, ok', [('2,001억원', True), ('0.2조원', True), ('2,000.5억원', True), ('2,100억원', False), ('2,000.5조원', False)])
 def test_amount_units(text, ok):
     assert (not common.missing(text, '금액 2,000.5억원', common.name_pattern(['가나전자']))) == ok
@@ -421,3 +472,9 @@ def test_quarter_claims_pass_check():
     common.check(draft, answer)
     with pytest.raises(ValueError, match='기간'):
         common.check(draft, {**answer, 'claims': [answer['claims'][0], '영업이익이 흑자로 바뀐 회사는 1개, 적자로 바뀐 회사는 0개예요']})
+
+
+def test_cause_word_is_banned_but_check_word_is_not():
+    check_listing('아이티켐은 회생절차 개시 결정을 받아 다음 공시를 확인해야 해요')
+    with pytest.raises(ValueError, match='금지 표현'):
+        check_listing('아이티켐은 회생절차로 인해 거래가 없었어요')

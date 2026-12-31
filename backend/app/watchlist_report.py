@@ -33,7 +33,7 @@ HEADLINE_MAX = 60
 NOTABLE = re.compile('상장폐지|상장적격성|관리종목|회생절차|횡령|배임|부도|불성실공시')
 EVENT_TEXT = {'유상증자': '유상증자 결정', '전환사채': '전환사채 발행 결정', '최대주주변경': '최대주주 변경',
               '감자': '감자 결정', '회사분할': '회사 분할 결정'}
-RISK_RULES = {'audit_risk': '감사 위험', 'financial_burden': '재무 부담'}
+RISK_RULES = {'listing_risk': '상장 위험', 'audit_risk': '감사 위험', 'financial_burden': '재무 부담'}
 FILINGS = text('''
     SELECT c.stock_code, d.rcept_no, d.report_nm, d.rcept_dt, e.event_type
     FROM raw_corp_codes c JOIN raw_disclosures d ON d.corp_code = c.corp_code
@@ -179,6 +179,9 @@ def related_news(stocks: list[WatchItem], press: dict[str, list[dict]], issues: 
 
 def risk_text(finding: RuleFinding) -> str:
     values = finding.values
+    if finding.rule == 'listing_risk':
+        stages = ', '.join(f"{r['stage']}({date.fromisoformat(r['date']):%Y-%m-%d} 공시)" for r in values['reasons'])
+        return stages + ('. 시세 기준일에 거래가 없었어요' if values['not_traded'] else '')
     year = f"{values['fiscal_year']}년"
     if finding.rule == 'audit_risk':
         reasons = [f"감사의견이 {'·'.join(values['opinions'])}"] if values['opinions'] else []
