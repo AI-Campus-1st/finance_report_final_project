@@ -1,8 +1,9 @@
 '''리포트 기준으로 공시 사건을 조회하고 답변 작성'''
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
+from decimal import Decimal
 
 from sqlalchemy import Date, String, bindparam, func, select, text
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ DATED = re.compile(r'\d{4}\s*년|(?<!\d)\d{1,2}\s*월|(?<!\d)\d{1,2}\s*일(?!\s*
 # 기간을 적은 말. 없으면 "그중" 질문에 앞 답변의 기간을 이어서 사용
 OWN_PERIOD = re.compile(DATED.pattern + r'|최근|요즘|요새|근래|오늘|이번|그동안|지금까지|이후|이전|전체\s*기간|\d+\s*(?:개월|달|주|일|년)'
                         r'|(?:한|두|세|석|넉)\s*달|반\s*년|일\s*년|일주일|보름')
+AMOUNT_TYPES = ('유상증자', '전환사채')  # 공시에 금액이 있는 사건
 # 산업군 이름에 없지만 뜻이 하나로 정해지는 말
 BATTERY = re.compile(r'(?:2|이)\s*차\s*전지')
 
@@ -35,13 +37,14 @@ class EventFilter:
     months: int
     start: date | None = None  # 질문이 날짜를 지정하면 months 대신 사용
     end: date | None = None    # None이면 리포트의 기준일
+    by_amount: bool = False    # 금액이 큰 순서. False면 최근 공시 순서
 
     def period(self) -> dict:
         return {'months': self.months, 'start_date': self.start and self.start.isoformat(), 'end_date': self.end and self.end.isoformat()}
 
     def raw(self) -> dict:
         '''이어 보기에 쓰도록 parse_event_filter가 읽는 형식으로 변환'''
-        return {'sector': self.sector, 'event_types': list(self.event_types), **self.period()}
+        return {'sector': self.sector, 'event_types': list(self.event_types), 'order': 'amount' if self.by_amount else None, **self.period()}
 
     def window(self, last: date) -> tuple[date, date]:
         '''조회할 첫날과 마지막 날. 기준일보다 뒤는 잘라냄'''
@@ -58,6 +61,7 @@ class EventAnswer:
     more: dict | None = None  # 표시하지 못한 항목을 이어서 조회할 조건. 모두 표시했으면 None
     stocks: list[str] | None = None  # 조건에 맞는 회사 전체의 종목코드. 회사 목록이 아니면 None
     period: dict | None = None  # 회사 목록을 찾은 기간(EventFilter.period)
+    links: list[dict] = field(default_factory=list)  # 앱 화면 링크 {label, path}
 
 
 _RECENT_FILINGS_QUESTION = re.compile(
@@ -77,12 +81,45 @@ def asks_recent_stock_disclosures(question: str) -> bool:
     return _RECENT_FILINGS_QUESTION.fullmatch(''.join(question.split())) is not None
 
 
+CURRENCIES = {None: '원', 'KRW': '원', 'USD': '달러'}
+
+
+def rounded(amount: Decimal | int) -> int:
+    '''화면에 표시할 단위로 반올림. 1조 이상은 억, 1만 이상은 만 단위'''
+    n = abs(int(amount))
+    step = 10 ** 8 if n >= 10 ** 12 else 10 ** 4 if n >= 10 ** 4 else 1
+    n = (n + step // 2) // step * step
+    return n if amount >= 0 else -n
+
+
+def amount_text(amount: Decimal | int, currency: str | None) -> str:
+    '''금액의 크기'''
+    n, unit, parts = abs(rounded(amount)), CURRENCIES.get(currency, currency), []
+    if n < 10 ** 4:
+        return f'{n:,}{unit}'
+    for name, size in (('조', 10 ** 12), ('억', 10 ** 8), ('만', 10 ** 4)):
+        if n >= size:
+            parts.append(f'{n // size:,}{name}')
+            n %= size
+    return f'{" ".join(parts)} {unit}'
+
+
 def page_size(offset: int) -> int:
     return NEXT_PAGE if offset else FIRST_PAGE
 
 
 def rest_line(rest: int, unit: str) -> str:
     return f'나머지 {rest}{unit}은 "나머지 보여 줘"라고 물으면 이어서 볼 수 있어요.'
+
+
+def join_answers(answers: list[EventAnswer | None]) -> EventAnswer | None:
+    '''여러 조회의 답변을 이어 붙임. 하나라도 답할 수 없으면 None. 같은 공시의 출처 카드는 하나'''
+    if not answers or None in answers:
+        return None
+    cards = {card['url']: card for answer in answers for card in answer.sources}
+    links = {link['path']: link for answer in answers for link in answer.links}
+    return EventAnswer('\n'.join(answer.text for answer in answers), [{**card, 'n': n} for n, card in enumerate(cards.values(), start=1)],
+                       list(dict.fromkeys(key for answer in answers for key in answer.keys)), links=list(links.values()))
 
 
 def disclosure_source(number: int, receipt: str, title: str, filed: str) -> dict:
@@ -128,7 +165,7 @@ def recent_stock_disclosures(db: Session, report: Report, offset: int = 0) -> Ev
 
 def parse_event_filter(raw) -> EventFilter | None:
     '''허용한 항목만 읽고 형식이 맞지 않으면 검색으로 전환'''
-    if not isinstance(raw, dict) or not raw or raw.keys() - {'sector', 'event_types', 'months', 'start_date', 'end_date'}:
+    if not isinstance(raw, dict) or not raw or raw.keys() - {'sector', 'event_types', 'months', 'start_date', 'end_date', 'order'}:
         return None
     sector = raw.get('sector')
     months = raw.get('months')
@@ -142,8 +179,11 @@ def parse_event_filter(raw) -> EventFilter | None:
         return None
     if (end and not start) or (start and (start < EVENT_START or (end and end < start))):
         return None
-    period = (start or None, end or None)
+    by_amount = raw.get('order') == 'amount'
+    period = (start or None, end or None, by_amount)
     types = raw.get('event_types')
+    if types is None and by_amount:
+        types = list(AMOUNT_TYPES)
     if types is None:
         return EventFilter((sector or '').strip() or None, EVENT_TYPES, months, *period)
     if not isinstance(types, list) or not types or len(types) > len(EVENT_TYPES):
@@ -156,16 +196,22 @@ def parse_event_filter(raw) -> EventFilter | None:
         if any(kind not in EVENT_TYPES for kind in mapped):
             return None
         resolved.extend(mapped)
+    if by_amount and set(resolved) - set(AMOUNT_TYPES):
+        return None
     return EventFilter((sector or '').strip() or None, tuple(dict.fromkeys(resolved)), months, *period)
 
 
 # 집계와 최신 공시 목록을 한 번의 조회로 계산
 EVENTS = text('''
-    WITH ranked AS (
-        SELECT e.rcept_no, e.event_date, e.event_type, e.stock_code, s.stock_name, d.report_nm,
+    WITH found AS (
+        SELECT rcept_no, corp_code, event_date, event_type, stock_code, withdrawn_on,
+               CASE WHEN :by_amount THEN CAST(COALESCE(details->>'amount', details->>'face_amount') AS NUMERIC) END AS amount
+        FROM events
+    ), ranked AS (
+        SELECT e.rcept_no, e.event_date, e.event_type, e.stock_code, s.stock_name, d.report_nm, e.amount,
                count(*) OVER (PARTITION BY e.corp_code) AS events_per_company,
-               row_number() OVER (PARTITION BY e.corp_code ORDER BY e.event_date DESC, e.rcept_no DESC) AS rank
-        FROM events e
+               row_number() OVER (PARTITION BY e.corp_code ORDER BY e.amount DESC NULLS LAST, e.event_date DESC, e.rcept_no DESC) AS rank
+        FROM found e
         JOIN stock_sectors s ON s.stock_code = e.stock_code AND s.base_date = :sector_date
         JOIN raw_disclosures d ON d.rcept_no = e.rcept_no
         WHERE e.event_date >= :start AND e.event_date <= :end
@@ -174,10 +220,10 @@ EVENTS = text('''
           AND (:all_sectors OR s.sector_name = :sector)
           AND (:all_stocks OR e.stock_code IN :codes)
     )
-    SELECT rcept_no, event_date, event_type, stock_code, stock_name, report_nm, events_per_company
+    SELECT rcept_no, event_date, event_type, stock_code, stock_name, report_nm, amount, events_per_company
     FROM ranked
     WHERE rank = 1
-    ORDER BY event_date DESC, rcept_no DESC
+    ORDER BY amount DESC NULLS LAST, event_date DESC, rcept_no DESC
 ''').bindparams(
     bindparam('event_types', expanding=True),
     bindparam('codes', expanding=True, type_=String),
@@ -307,7 +353,7 @@ def answer_events(db: Session, report: Report, filters: EventFilter, offset: int
     rows = db.execute(EVENTS, {
         'sector_date': sector_date, 'start': start, 'end': end, 'sector': sector or '',
         'all_sectors': sector is None, 'event_types': filters.event_types, 'as_of': last,
-        'all_stocks': codes is None, 'codes': codes or [],
+        'all_stocks': codes is None, 'codes': codes or [], 'by_amount': filters.by_amount,
     }).mappings().all()
 
     labels = event_labels(filters.event_types)
@@ -321,14 +367,19 @@ def answer_events(db: Session, report: Report, filters: EventFilter, offset: int
     rows = rows[offset:offset + page_size(offset)]
     lines = [f'{scope}에서 {window}에 해당하는 {labels} 공시는 총 {event_count}건, {company_count}개 회사예요.']
     shown = offset + len(rows)
-    lines.append(f'이 중 최근 순서로 {offset + 1}~{shown}번째 회사예요.' if offset
-                 else f'회사별 최신 공시를 최근 순서로 {len(rows)}개 표시했어요.')
+    if filters.by_amount:
+        lines.append(f'이 중 금액이 큰 순서로 {offset + 1}~{shown}번째 회사예요.' if offset
+                     else f'회사별로 금액이 가장 큰 공시를 금액이 큰 순서로 {len(rows)}개 표시했어요.')
+    else:
+        lines.append(f'이 중 최근 순서로 {offset + 1}~{shown}번째 회사예요.' if offset
+                     else f'회사별 최신 공시를 최근 순서로 {len(rows)}개 표시했어요.')
     sources, keys = [], []
     for n, row in enumerate(rows, start=1):
         receipt = row['rcept_no']
         filed = str(row['event_date'])
         label = EVENT_LABELS.get(row['event_type'], row['event_type'])
-        lines.append(f'- {row["stock_name"]} · {label} · {filed}')
+        money = f' · {amount_text(row["amount"], None) if row["amount"] else "금액 확인 불가"}' if filters.by_amount else ''
+        lines.append(f'- {row["stock_name"]} · {label} · {filed}{money}')
         keys.append(receipt)
         sources.append(disclosure_source(n, receipt, f'{row["stock_name"]} · {row["report_nm"]}', filed))
     more = None

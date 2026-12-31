@@ -365,7 +365,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 회사분할 | `method`, `new_company`, `split_date`, `decided_on` |
 
 - `details`에서 값을 찾지 못한 항목은 넣지 않음. `purposes`는 자금 목적별 금액(`facility`, `operating`, `debt_repayment` 등)
-- 리포트와 챗봇은 `details`를 사용하지 않음. 사건 건수, 회사, 날짜만 사용
+- 리포트는 `details`를 사용하지 않음. 사건 건수, 회사, 날짜만 사용. 챗봇은 금액이 큰 순서를 물을 때만 유상증자의 `amount`와 전환사채의 `face_amount` 사용
 - 건수 조건: 철회일이 없거나 기준일보다 뒤인 사건. 산업군은 `events.sector_name`이 아니라 리포트의 `base_date`에 맞는 `stock_sectors`로 연결
 - 실행할 때마다 전체를 다시 계산하고, 더 이상 나오지 않는 사건은 삭제
 

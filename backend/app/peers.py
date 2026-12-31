@@ -43,6 +43,8 @@ EQUITY = (['ifrs-full_Equity'], ['자본총계'], ['BS'])
 REVENUE = (['ifrs-full_Revenue'], ['매출액', '수익(매출액)', '영업수익'], ['IS', 'CIS'])
 OPERATING_INCOME = (['dart_OperatingIncomeLoss', 'ifrs-full_ProfitLossFromOperatingActivities'], ['영업이익', '영업이익(손실)'],
                     ['IS', 'CIS'])
+NET_INCOME = (['ifrs-full_ProfitLoss'], ['당기순이익', '당기순이익(손실)', '당기순손실', '연결당기순이익', '연결당기순이익(손실)',
+                                         '반기순이익', '반기순이익(손실)', '분기순이익', '분기순이익(손실)'], ['IS', 'CIS'])
 
 router = APIRouter(prefix='/api')
 
