@@ -2,6 +2,7 @@
 
 - 지수·금리, 24개 산업군의 값(최근 1개월 시장 대비 차이가 큰 순서), 큰 회사의 주요 공시, 새 업계 의견
 - 분석 문장: 24개 산업군의 하루 움직임, 사건 집중, 의견과 흐름 비교
+- 투자자별 순매수는 값만 저장. LLM 입력과 챗봇 근거(`facts`)에는 넣지 않아 등락의 원인으로 쓰이지 않게 함
 - 시세와 규칙은 시세 기준일까지, 새 공시와 의견은 시세 기준일 다음 날부터 공시 기준일까지 사용
 - `issues`는 `report.py`가 `report_issues.collect`로 채움
 '''
@@ -10,6 +11,9 @@ from report_common import fill_titles, group_claims, stock_table
 
 INDICES = {'KS11': 'KOSPI', 'KQ11': 'KOSDAQ'}
 RATES = {'KTB3Y': '국고채 3년', 'KTB10Y': '국고채 10년'}
+FOREIGN_DAILY = {'KOSPI_NET_FOREIGN': 'KOSPI', 'KOSDAQ_NET_FOREIGN': 'KOSDAQ'}
+INVESTORS_MONTHLY = {'KOSPI_NET_INDIVIDUAL_M': 'individual', 'KOSPI_NET_INSTITUTION_M': 'institution', 'KOSPI_NET_FOREIGN_M': 'foreign'}
+INVESTOR_MONTHS = 6
 MARKET_RULES = {'sector_move', 'stock_move', 'event_surge', 'opinion_gap'}
 MAJOR_LIMIT = 200  # 주요 공시를 보여 줄 회사의 시가총액 순위
 SECTOR_KEYS = ('median_1d', *(f'{name}_{label}' for label in ('1m', '3m', '6m') for name in ('return', 'excess')))
@@ -27,6 +31,23 @@ def indicators(conn, base_date, codes):
     return {code: rows for code, rows in found.items() if len(rows) == 2}
 
 
+def investor_flow(conn, base_date):
+    '''투자자별 순매수(억원, 음수는 순매도). 일별은 시세 기준일의 값만, 월별은 기준일까지 끝난 최근 6개월(KOSPI)을 오래된 달부터'''
+    daily, monthly = {}, {}
+    for code, day, value in conn.execute(
+            '''SELECT indicator_code, obs_date, value::float8 FROM raw_indicators
+               WHERE (indicator_code = ANY(%s) AND obs_date = %s)
+                  OR (indicator_code = ANY(%s) AND obs_date BETWEEN %s::date - 220 AND %s)''',
+            (list(FOREIGN_DAILY), base_date, list(INVESTORS_MONTHLY), base_date, base_date)):
+        if code in FOREIGN_DAILY:
+            daily[code] = value
+        else:
+            monthly.setdefault(f'{day:%Y-%m}', {})[INVESTORS_MONTHLY[code]] = value
+    full = [{'month': month, **values} for month, values in sorted(monthly.items()) if len(values) == len(INVESTORS_MONTHLY)]
+    return {'foreign_daily': [{'code': c, 'name': name, 'value': daily[c], 'date': base_date} for c, name in FOREIGN_DAILY.items() if c in daily],
+            'monthly': full[-INVESTOR_MONTHS:]}
+
+
 def market_values(conn, result):
     base_date = result['base_date']
     index, rate = indicators(conn, base_date, INDICES), indicators(conn, base_date, RATES)
@@ -35,6 +56,7 @@ def market_values(conn, result):
                      'date': f'{index[c][0][0]}'} for c, name in INDICES.items() if c in index and f'{index[c][0][0]}' == base_date],
         'rates': [{'code': c, 'name': name, 'value': rate[c][0][1], 'change': round(rate[c][0][1] - rate[c][1][1], 3),
                    'date': f'{rate[c][0][0]}'} for c, name in RATES.items() if c in rate],
+        'investors': investor_flow(conn, base_date),
         **{k: result['market'].get(k) for k in ('median_1d', 'return_1m', 'return_3m', 'return_6m')},
     }
 
