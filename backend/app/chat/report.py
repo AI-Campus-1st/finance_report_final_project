@@ -14,7 +14,7 @@ from app.models import Report, ReportClaim
 from app.report_detail import load_report
 from app.reports import latest_report
 
-# 분석 항목의 이름. 리포트에는 규칙마다 일부 대상만 저장하므로 전체 개수를 근거에 함께 적을 때 사용
+# 분석 항목의 이름. event_surge는 지난 리포트에만 있음. 리포트에는 규칙마다 일부 대상만 저장하므로 전체 개수를 근거에 함께 적을 때 사용
 LIST_NAMES = {
     'sector_move': '함께 움직인 산업군', 'stock_move': '산업군보다 크게 움직인 종목', 'event_surge': '평소보다 늘어난 공시(산업군과 공시 종류별)',
     'opinion_gap': '증권사 의견과 흐름이 다른 대상', 'financial_burden': '부채비율이 높고 자금 조달 공시를 낸 회사',

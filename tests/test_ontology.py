@@ -53,4 +53,4 @@ def test_criteria_use_every_threshold():
 
 
 def test_every_rule_has_report_order():
-    assert set(RULES) == set(report_common.CLAIM_ORDER)
+    assert set(RULES) == {*report_common.CLAIM_ORDER, 'event_surge'}  # 사건 집중은 판단만 저장하고 문장은 쓰지 않음
