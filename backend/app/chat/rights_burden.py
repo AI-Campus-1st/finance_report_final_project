@@ -261,4 +261,4 @@ def answer_rights_burden(db: Session, report: Report | None, question: str, offs
     if len(matches) > shown:
         lines.append(rest_line(len(matches) - shown, '곳'))
         more = {'kind': 'rights_burden', 'offset': shown, 'question': question}
-    return EventAnswer('\n'.join(lines), sources, keys, more)
+    return EventAnswer('\n'.join(lines), sources, keys, more, [item['stock_code'] for item in matches])

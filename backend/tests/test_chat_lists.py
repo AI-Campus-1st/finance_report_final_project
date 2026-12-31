@@ -4,11 +4,11 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select
 
 from app.chat import returns, service
 from app.chat.events import EventFilter, parse_event_filter, pick_sector
-from app.models import RawCorpCode, RawFinancial, Report, StockSector, UserWatchlist
+from app.models import RawCorpCode, RawFinancial, Report, ServerSession, StockSector, UserWatchlist
 from tests.conftest import user_id_of
 from tests.test_chat import FakeRetriever, ask, chunk, use  # noqa: F401
 from tests.test_event_filter import BATTERY, BIO, filing, tables  # noqa: F401
@@ -157,7 +157,7 @@ def test_watchlist_limits_findings_and_follow_up(client, use, market, db_session
     assert '000001' not in llm.calls[0][0]  # 관심 종목은 LLM에 보내지 않음
     data, _ = chat(client, use, '그중 재무 부담도 있는 회사는?',
                    {'sectors': [BATTERY, BIO], 'finding_filter': {'sector': None, 'conditions': ['감사 위험', '재무 부담']}})
-    assert '관심 종목 3개에서' in data['answer'] and listed(data['answer']) == ['회사000001']
+    assert '앞 답변의 회사 2곳에서' in data['answer'] and listed(data['answer']) == ['회사000001']
 
 
 def test_watchlist_limits_events(client, use, market, db_session):  # noqa: F811
@@ -176,6 +176,91 @@ def test_empty_watchlist_is_explained(client, use, market):  # noqa: F811
 
 def test_watchlist_help_is_unchanged(client, use, market):  # noqa: F811
     assert '앱 사용법' in chat(client, use, '관심 종목은 어떻게 등록해?', {'topic': 'app_help'})[0]['answer']
+
+
+# ---------- 앞 답변의 회사 안에서 다시 찾기 ----------
+
+AUDIT = {'finding_filter': {'sector': None, 'conditions': ['감사 위험']}}
+
+
+@pytest.fixture
+def audited(db_session, market):
+    '''감사 위험 회사 12곳: 유상증자 공시가 있는 12곳 중 000036은 11월, 나머지는 12월'''
+    with db_session() as db:
+        save(db, [(f'{n:06d}', BATTERY if n % 2 else BIO, audit('의견거절')) for n in (*range(1, 12), 36)] + [('000002', BIO, burden())])
+        filing(db, '000011', '20261212000011', '2026-12-12', kind='전환사채')
+        filing(db, '000020', '20261212000020', '2026-12-12', kind='전환사채')
+        db.commit()
+
+
+def test_follow_up_searches_whole_previous_list(client, use, audited):  # noqa: F811
+    '''화면에 나오지 않은 11번째 회사도 포함하고, 앞 목록에 없는 회사는 제외'''
+    first, llm = chat(client, use, '감사 위험이 있는 회사는?', AUDIT)
+    assert '12곳' in first['answer'] and '앞 답변의 회사 목록을 가리킨다' not in llm.calls[0][0]
+    data, llm = chat(client, use, '그중 유상증자 공시를 낸 회사는?', {'event_filter': RIGHTS})
+    assert '앞 답변의 회사 12곳에서' in data['answer'] and '총 11건, 11개 회사' in data['answer']
+    assert '앞 답변의 회사 목록을 가리킨다' in llm.calls[0][0]
+    # 이어 보기도 같은 범위를 유지하고, 그 뒤의 "그중"도 전체 목록에서 찾음
+    more, _ = chat(client, use, '나머지 보여 줘')
+    assert '앞 답변의 회사 12곳에서' in more['answer'] and len(listed(more['answer'])) == 1
+    data, _ = chat(client, use, '그중 전환사채 공시도 낸 회사는?', {'stock': '회사000001', 'event_filter': {**RIGHTS, 'event_types': ['전환사채']}})
+    assert '앞 답변의 회사 11곳에서' in data['answer'] and listed(data['answer']) == ['회사000011']
+
+
+def test_follow_up_after_end_of_list(client, use, audited):  # noqa: F811
+    chat(client, use, '감사 위험이 있는 회사는?', AUDIT)
+    chat(client, use, '나머지 보여 줘')
+    assert '모두 보여 드렸어요' in chat(client, use, '나머지 보여 줘')[0]['answer']
+    data, _ = chat(client, use, '이 중에서 유상증자 공시를 낸 회사는?', {'event_filter': RIGHTS})
+    assert '앞 답변의 회사 12곳에서' in data['answer']
+
+
+def test_follow_up_keeps_rights_and_debt_inside_list(client, use, audited):  # noqa: F811
+    '''산업군 전체를 답하는 유상증자·부채비율 조회로 넘어가지 않음'''
+    chat(client, use, '감사 위험이 있는 회사는?', AUDIT)
+    data, _ = chat(client, use, '그중 유상증자 공시를 냈고 부채비율이 높은 회사는?', {'finding_filter': {'sector': None, 'conditions': ['재무 부담']}})
+    assert '앞 답변의 회사 12곳에서' in data['answer'] and listed(data['answer']) == ['회사000002']
+
+
+def test_follow_up_after_empty_list(client, use, audited):  # noqa: F811
+    chat(client, use, '감자 공시를 낸 회사는?', {'event_filter': {**RIGHTS, 'event_types': ['감자']}})
+    data, _ = chat(client, use, '그중 유상증자 공시를 낸 회사는?', {'event_filter': RIGHTS})
+    assert '더 좁혀 찾을 수 없어요' in data['answer'] and data['sources'] == []
+
+
+def test_follow_up_with_watchlist(client, use, audited, db_session):  # noqa: F811
+    watch(client, db_session, '000002', '000020')
+    chat(client, use, '감사 위험이 있는 회사는?', AUDIT)
+    data, _ = chat(client, use, '그중 내 관심 종목에서 유상증자 공시를 낸 회사는?', {'event_filter': RIGHTS})
+    assert '앞 답변의 회사 중 관심 종목 1개에서' in data['answer'] and listed(data['answer']) == ['회사000002']
+
+
+def test_follow_up_uses_only_last_answer(client, use, audited, db_session):  # noqa: F811
+    '''목록이 아닌 답변 뒤에는 예전 목록으로 좁히지 않고, 목록은 마지막 대화에만 저장'''
+    chat(client, use, '감사 위험이 있는 회사는?', AUDIT)
+    chat(client, use, '오늘 날씨 어때?', {'topic': 'off_topic'})
+    data, _ = chat(client, use, '그중 유상증자 공시를 낸 회사는?', {'event_filter': RIGHTS})
+    assert '앞 답변의 회사' not in data['answer'] and '35개 회사' in data['answer']
+    with db_session() as db:
+        turns = db.scalars(select(ServerSession)).one().data['chat']
+    assert ['stocks' in t for t in turns] == [False, False, True] and len(turns[-1]['stocks']) == 35
+    assert 'stocks' not in client.get('/api/chat/history').text
+
+
+def test_follow_up_carries_dates(client, use, audited):  # noqa: F811
+    chat(client, use, '11월 유상증자 공시 낸 회사 알려 줘',
+         {'event_filter': {**RIGHTS, 'months': None, 'start_date': '2026-11-01', 'end_date': '2026-11-30'}})
+    _, llm = chat(client, use, '그중 감사 위험이 있는 회사는?', AUDIT)
+    assert 'start_date' in llm.calls[0][0]
+
+
+@pytest.mark.parametrize('question,points', [
+    ('그중 감자한 곳은?', True), ('그 중에서 흑자 전환은?', True), ('이 중에 감사 위험은?', True), ('그 회사들 중 어디가 유상증자했어?', True),
+    ('거기서 전환사채 낸 곳은?', True), ('위 회사 중 감자한 곳은?', True), ('방금 알려 준 종목들 유상증자는?', True),
+    ('집중 투자한 회사는?', False), ('그 회사 부채비율은?', False), ('이 산업 중 감자한 회사는?', False), ('최근 한 달 유상증자 회사는?', False),
+])
+def test_words_for_previous_list(question, points):
+    assert bool(service.PREVIOUS_LIST.search(question)) == points
 
 
 # ---------- 회사 하나의 유상증자와 부채비율 ----------

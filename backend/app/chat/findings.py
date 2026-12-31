@@ -12,7 +12,7 @@ from datetime import date
 from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.orm import Session
 
-from app.chat.events import NEXT_PAGE, EventAnswer, disclosure_source, match_sector, rest_line, scope_name
+from app.chat.events import NEXT_PAGE, WATCHED, EventAnswer, disclosure_source, match_sector, rest_line, scope_name
 from app.models import Report, RuleFinding
 
 WHOLE = '전체'
@@ -84,10 +84,10 @@ def receipts(finding: RuleFinding) -> list[tuple[str, str]]:
 
 
 def answer_findings(db: Session, report: Report, filters: FindingFilter, offset: int = 0,
-                    codes: list[str] | None = None) -> EventAnswer | None:
+                    codes: list[str] | None = None, group: str = WATCHED) -> EventAnswer | None:
     '''조건에 맞는 회사의 수, 목록, 출처. 리포트 기준일의 판단이 저장돼 있지 않으면 None
 
-    offset은 이어 보기의 시작 위치, codes는 관심 종목으로 좁힐 때만 사용'''
+    offset은 이어 보기의 시작 위치, codes는 관심 종목이나 앞 답변의 회사로 좁힐 때만 사용'''
     filing = snapshot_filing_date(db, report)
     if filing is None:
         return None
@@ -109,9 +109,10 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter, offset:
         if (sector is None or row.sector_name == sector) and any(test is None or test(row.values) for test in tests):
             companies.setdefault(row.stock_code, {})[row.rule] = row
     matched = [rows for rows in companies.values() if len(rows) == len(asked)]
+    stocks = [code for code, rows in companies.items() if len(rows) == len(asked)]
 
     every = ' 모두' if len(asked) > 1 else ''
-    lines = [f'{scope_name(sector, codes)}에서 아래 조건에{every} 해당하는 회사는 {len(matched)}곳이에요.']
+    lines = [f'{scope_name(sector, codes, group)}에서 아래 조건에{every} 해당하는 회사는 {len(matched)}곳이에요.']
     for rule, names in asked.items():
         part = '' if RULE_NAMES[rule] in names else f' 중 {" 또는 ".join(names)}'
         criteria = next((row.criteria for row in snapshot if row.rule == rule), None)
@@ -121,7 +122,7 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter, offset:
     if 'audit_risk' in asked:
         lines.append('감사의견을 확인할 수 없는 회사는 세지 않았어요.')
     if not matched:
-        return EventAnswer('\n'.join(lines), [], [])
+        return EventAnswer('\n'.join(lines), [], [], stocks=[])
 
     if len(asked) == 1 and not offset:
         [rule] = asked
@@ -160,5 +161,5 @@ def answer_findings(db: Session, report: Report, filters: FindingFilter, offset:
     titles = {row.rcept_no: row.report_nm for row in db.execute(TITLES, {'keys': list(cited)})} if cited else {}
     sources = [disclosure_source(n, key, f'{name} · {(titles.get(key) or title).strip()}', f'{key[:4]}-{key[4:6]}-{key[6:8]}')
                for n, (key, (name, title)) in enumerate(cited.items(), start=1)]
-    more = {'kind': 'findings', 'offset': shown, 'filter': filters.raw(), 'codes': codes} if rest else None
-    return EventAnswer('\n'.join(lines), sources, list(cited), more)
+    more = {'kind': 'findings', 'offset': shown, 'filter': filters.raw(), 'codes': codes, 'group': group} if rest else None
+    return EventAnswer('\n'.join(lines), sources, list(cited), more, stocks)

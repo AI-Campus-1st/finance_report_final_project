@@ -15,6 +15,9 @@ EVENT_ALIASES = {'최대주주 변경': ('최대주주변경',), '자금 조달'
 EVENT_LABELS = {'최대주주변경': '최대주주 변경', '회사분할': '회사 분할'}
 EVENT_START = date(2021, 12, 1)  # 공시 수집 시작일. 그 전의 건수는 셀 수 없음
 FIRST_PAGE, NEXT_PAGE = 10, 20  # 처음 답변과 "나머지 보여 줘"에 표시할 개수
+# 조회할 종목을 좁혔을 때 답변에 적는 이름
+WATCHED, LISTED = '관심 종목 {}개', '앞 답변의 회사 {}곳'
+LISTED_WATCHED = '앞 답변의 회사 중 관심 종목 {}개'
 # 산업군 이름에 없지만 뜻이 하나로 정해지는 말
 BATTERY = re.compile(r'(?:2|이)\s*차\s*전지')
 
@@ -45,6 +48,7 @@ class EventAnswer:
     sources: list[dict]
     keys: list[str]
     more: dict | None = None  # 표시하지 못한 항목을 이어서 조회할 조건. 모두 표시했으면 None
+    stocks: list[str] | None = None  # 조건에 맞는 회사 전체의 종목코드. 회사 목록이 아니면 None
 
 
 _RECENT_FILINGS_QUESTION = re.compile(
@@ -149,7 +153,7 @@ def parse_event_filter(raw) -> EventFilter | None:
 # 집계와 최신 공시 목록을 한 번의 조회로 계산
 EVENTS = text('''
     WITH ranked AS (
-        SELECT e.rcept_no, e.event_date, e.event_type, s.stock_name, d.report_nm,
+        SELECT e.rcept_no, e.event_date, e.event_type, e.stock_code, s.stock_name, d.report_nm,
                count(*) OVER (PARTITION BY e.corp_code) AS events_per_company,
                row_number() OVER (PARTITION BY e.corp_code ORDER BY e.event_date DESC, e.rcept_no DESC) AS rank
         FROM events e
@@ -161,12 +165,10 @@ EVENTS = text('''
           AND (:all_sectors OR s.sector_name = :sector)
           AND (:all_stocks OR e.stock_code IN :codes)
     )
-    SELECT rcept_no, event_date, event_type, stock_name, report_nm,
-           sum(events_per_company) OVER () AS event_count, count(*) OVER () AS company_count
+    SELECT rcept_no, event_date, event_type, stock_code, stock_name, report_nm, events_per_company
     FROM ranked
     WHERE rank = 1
     ORDER BY event_date DESC, rcept_no DESC
-    LIMIT :limit OFFSET :offset
 ''').bindparams(
     bindparam('event_types', expanding=True),
     bindparam('codes', expanding=True, type_=String),
@@ -256,10 +258,10 @@ def pick_sector(names: list[str], asked: str) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
-def scope_name(sector: str | None, codes: list[str] | None) -> str:
+def scope_name(sector: str | None, codes: list[str] | None, group: str = WATCHED) -> str:
     if codes is None:
         return sector or '전체 산업군'
-    return f'관심 종목 {len(codes)}개' + (f' 중 {sector}' if sector else '')
+    return group.format(len(codes)) + (f' 중 {sector}' if sector else '')
 
 
 def report_filing_date(report: Report) -> date | None:
@@ -273,8 +275,8 @@ def report_filing_date(report: Report) -> date | None:
 
 
 def answer_events(db: Session, report: Report, filters: EventFilter, offset: int = 0,
-                  codes: list[str] | None = None) -> EventAnswer | None:
-    '''현재 업종 대신 리포트 계산에 사용한 업종 분류로 조회. codes는 관심 종목으로 좁힐 때만 사용'''
+                  codes: list[str] | None = None, group: str = WATCHED) -> EventAnswer | None:
+    '''현재 업종 대신 리포트 계산에 사용한 업종 분류로 조회. codes는 관심 종목이나 앞 답변의 회사로 좁힐 때만 사용'''
     sector = filters.sector or (report.sector_name if codes is None else None)
     sector_date = sector_day(db, report.base_date)
     if sector_date is None:
@@ -291,16 +293,18 @@ def answer_events(db: Session, report: Report, filters: EventFilter, offset: int
     rows = db.execute(EVENTS, {
         'sector_date': sector_date, 'start': start, 'end': end, 'sector': sector or '',
         'all_sectors': sector is None, 'event_types': filters.event_types, 'as_of': last,
-        'all_stocks': codes is None, 'codes': codes or [], 'limit': page_size(offset), 'offset': offset,
+        'all_stocks': codes is None, 'codes': codes or [],
     }).mappings().all()
 
     labels = event_labels(filters.event_types)
     window = f'{start}~{end}'
-    scope = scope_name(sector, codes)
+    scope = scope_name(sector, codes, group)
     if not rows:
-        return EventAnswer(f'{scope}에서 {window}에 해당하는 {labels} 공시는 0건이에요.', [], [])
+        return EventAnswer(f'{scope}에서 {window}에 해당하는 {labels} 공시는 0건이에요.', [], [], stocks=[])
 
-    event_count, company_count = int(rows[0]['event_count']), rows[0]['company_count']
+    stocks = [row['stock_code'] for row in rows]
+    event_count, company_count = sum(row['events_per_company'] for row in rows), len(rows)
+    rows = rows[offset:offset + page_size(offset)]
     lines = [f'{scope}에서 {window}에 해당하는 {labels} 공시는 총 {event_count}건, {company_count}개 회사예요.']
     shown = offset + len(rows)
     lines.append(f'이 중 최근 순서로 {offset + 1}~{shown}번째 회사예요.' if offset
@@ -316,5 +320,5 @@ def answer_events(db: Session, report: Report, filters: EventFilter, offset: int
     more = None
     if company_count > shown:
         lines.append(rest_line(company_count - shown, '곳'))
-        more = {'kind': 'events', 'offset': shown, 'filter': filters.raw(), 'codes': codes}
-    return EventAnswer('\n'.join(lines), sources, keys, more)
+        more = {'kind': 'events', 'offset': shown, 'filter': filters.raw(), 'codes': codes, 'group': group}
+    return EventAnswer('\n'.join(lines), sources, keys, more, stocks)
