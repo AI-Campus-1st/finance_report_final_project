@@ -28,6 +28,19 @@ export function Change({ value, unit, digits = 2 }) {
   return <span className={`change${tone}`}>{signed(value, unit, digits)}</span>
 }
 
+// 문장 속의 부호 있는 비율(+1.23%, -0.45%p)에 같은 색을 입힘. 부호가 없는 비율과 '10-20%' 같은 범위는 그대로
+export function SignedText({ children: text }) {
+  return text.split(/((?<![\d.%])[+-]\d[\d,]*(?:\.\d+)?%p?)/).map((part, i) => {
+    if (i % 2 === 0) return part
+    const isZero = !/[1-9]/.test(part)
+    return (
+      <span key={i} className={isZero ? 'change' : part[0] === '+' ? 'change is-up' : 'change is-down'}>
+        {part}
+      </span>
+    )
+  })
+}
+
 // 공시 원문 주소와 접수일(앞 8자리)은 접수번호로 만듦 (docs/spec/technical_spec.md 7-2). 번호 형식이 아니면 null
 const isReceipt = (no) => /^\d{14}$/.test(no ?? '')
 export const dartUrl = (no) => (isReceipt(no) ? `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}` : null)
@@ -64,7 +77,7 @@ export function Summary({ lines }) {
   return (
     <ul className="report-summary">
       {lines.map((line, i) => (
-        <li key={i}>{line}</li>
+        <li key={i}><SignedText>{line}</SignedText></li>
       ))}
     </ul>
   )

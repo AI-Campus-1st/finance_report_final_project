@@ -3,7 +3,8 @@
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { PERIODS, signed } from './common.jsx'
 
-const COLORS = { sector: '#9c3347', market: '#2a78d6' }
+// 빨강과 파랑은 상승과 하락의 색이라 쓰지 않음. 비교 기준인 시장은 회색
+const COLORS = { sector: 'var(--wine)', market: 'var(--line-input)' }
 
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null

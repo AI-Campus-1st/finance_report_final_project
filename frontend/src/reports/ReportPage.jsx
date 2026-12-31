@@ -75,7 +75,7 @@ export default function ReportPage() {
 
   const isMarket = report.kind === 'market'
   return (
-    <article className="page">
+    <article className="page report">
       <header className="hero">
         <div className="hero-text">
           <ReportMeta name={isMarket ? '오늘의 리포트' : report.sector_name ?? report.body.stock_name} report={report} />

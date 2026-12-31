@@ -2,7 +2,7 @@
 // - 값은 저장된 body를 그대로 표시. 이슈와 의견은 자료가 없으면 항목을 숨김
 import { Link } from 'react-router-dom'
 import { sectorPath } from '../sectors/paths.js'
-import { SourceLink, dartUrl, signed } from './common.jsx'
+import { Change, SourceLink, dartUrl } from './common.jsx'
 
 const RANK_COUNT = 3
 
@@ -11,10 +11,11 @@ function MarketFlow({ indices, rates, baseDate }) {
     ...indices.map((x) => ({
       ...x,
       text: x.value.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      change: signed(x.change, '%', 2),
+      unit: '%',
+      digits: 2,
       against: '전 거래일 대비',
     })),
-    ...rates.map((x) => ({ ...x, text: `${x.value.toFixed(3)}%`, change: signed(x.change, '%p', 3), against: '직전 발표일 대비' })),
+    ...rates.map((x) => ({ ...x, text: `${x.value.toFixed(3)}%`, unit: '%p', digits: 3, against: '직전 발표일 대비' })),
   ]
   if (items.length === 0) return null
   return (
@@ -26,7 +27,7 @@ function MarketFlow({ indices, rates, baseDate }) {
             <dt className="small muted">{x.name}</dt>
             <dd className="stat-value">{x.text}</dd>
             <dd className="small">
-              {x.against} <strong className="nowrap">{x.change}</strong>
+              {x.against} <strong className="nowrap"><Change value={x.change} unit={x.unit} digits={x.digits} /></strong>
             </dd>
             {x.date !== baseDate && <dd className="small muted">{x.date} 발표</dd>}
           </div>
@@ -47,8 +48,8 @@ function RankList({ title, sectors }) {
             <Link to={sectorPath(s.sector_name)} className="list-row">
               <span className="list-title">{s.sector_name}</span>
               <span className="rank-value">
-                <strong>{signed(s.excess_1m, '%p', 2)}</strong>
-                <span className="small muted">수익률 {signed(s.return_1m, '%', 2)}</span>
+                <strong><Change value={s.excess_1m} unit="%p" /></strong>
+                <span className="small muted">수익률 <Change value={s.return_1m} unit="%" /></span>
               </span>
             </Link>
           </li>

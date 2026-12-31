@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
-import { dartUrl, signed, SourceLink } from './common.jsx'
+import { Change, dartUrl, SourceLink } from './common.jsx'
 
 function CaseTable({ item }) {
   return (
@@ -28,9 +28,9 @@ function CaseTable({ item }) {
                 <tr key={period.days}>
                   <th scope="row">{period.days}거래일</th>
                   <td>{period.sample_count}건</td>
-                  <td>{signed(period.stock_median, '%', 2)}</td>
-                  <td>{signed(period.sector_median, '%', 2)} ({period.sector_sample_count}건)</td>
-                  <td>{signed(period.control_median, '%', 2)}</td>
+                  <td><Change value={period.stock_median} unit="%" /></td>
+                  <td><Change value={period.sector_median} unit="%" /> ({period.sector_sample_count}건)</td>
+                  <td><Change value={period.control_median} unit="%" /></td>
                 </tr>
               ))}
             </tbody>

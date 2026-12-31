@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react'
-import { dartUrl, signed, SourceLink } from './common.jsx'
+import { Change, dartUrl, SourceLink } from './common.jsx'
 
 // 차트를 내려받지 못해도 화면 전체가 멈추지 않게 함
 const PriceChart = lazy(() =>
@@ -40,7 +40,7 @@ export default function StockTimeline({ timeline }) {
       {moves.length === 0 && <p className="muted">최근 60일에 연결된 자료가 없어요.</p>}
       {moves.map(({ date, change, links }) => (
         <details key={date} className="claim-evidence">
-          <summary>{date} · {signed(change, '%', 2)} · 자료 {links.length}건</summary>
+          <summary>{date} · <Change value={change} unit="%" /> · 자료 {links.length}건</summary>
           <ul className="list">
             {links.map((link) => <RelatedSource key={link.link_id} link={link} />)}
           </ul>
