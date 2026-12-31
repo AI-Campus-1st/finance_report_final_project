@@ -25,7 +25,7 @@ const SUGGESTIONS = ['오늘 시장 어땠어?', '최근 1개월 가장 강했�
 let nextId = 1
 
 export default function ChatPanel({ open, onClose }) {
-  const { report, clearReport } = useChat()
+  const { report, draftRef, clearReport } = useChat()
   const reportId = report?.report_id ?? null
   // 메시지 하나: { id, question, web(웹 검색 요청 여부), reportId(질문 기준 리포트), status: 'pending' | 'done' | 'failed', turn(답변), error }
   const [messages, setMessages] = useState([])
@@ -160,6 +160,14 @@ export default function ChatPanel({ open, onClose }) {
   // 답변을 기다리거나 대화를 지우는 동안에는 새 질문과 대화 지우기를 막음
   const busy = clearStep === 'clearing' || messages.some((m) => m.status === 'pending')
   const exhausted = remaining === 0
+  // 새로고침하면 사라지는 내용: 쓰던 질문, 기다리는 답변, [다시 시도]를 누를 수 있는 질문
+  const hasDraft = busy || text !== '' || messages.some((m) => m.status === 'failed')
+  useEffect(() => {
+    draftRef.current = hasDraft
+    return () => {
+      draftRef.current = false
+    }
+  }, [draftRef, hasDraft])
   // 대화가 있으면 리포트의 추천 질문만 표시. 이 리포트에 이미 한 질문은 제외
   const asked = new Set(messages.filter((m) => m.reportId === reportId).map((m) => m.question))
   const suggestions = report ? report.suggested_questions.filter((q) => !asked.has(q)) : messages.length === 0 ? SUGGESTIONS : []

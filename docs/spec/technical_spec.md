@@ -847,6 +847,9 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 파일 | 내용 |
 |---|---|
+| `appUpdate.js` | 서비스 워커 등록과 새 버전 확인. 처리 순서는 9-5 |
+| `hooks/useAppUpdate.js` | 새 버전이 준비된 뒤 주소의 경로가 바뀌면 새로고침 |
+| `layout/UpdateNotice.jsx` | "새 버전이 있어요"와 [새로고침] |
 | `layout/SettingsMenu.jsx` | 헤더의 설정 메뉴. 마우스는 올리면, 터치와 키보드는 누르면 열림 |
 | `account/useAccountActions.jsx` | 비밀번호·관심 업종 변경, 로그아웃, 탈퇴와 그 모달. 설정 메뉴와 계정 화면이 함께 사용 |
 | `layout/IndexTicker.jsx` | 헤더의 코스피·코스닥. 선 그래프는 SVG로 직접 그림 |
@@ -896,6 +899,15 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - `TabBar.jsx`: [홈], [산업군], [캘린더], [관심 종목]. 비로그인 잠금은 [관심 종목]에만 표시
 - 기준 폭과 폭별 배치는 [디자인 명세서](design_spec.md) 6-1, 폭이 넓은 표는 7-6
 - 확인 폭: 390px, 768px, 1440px
+
+### 9-5. 새 버전 반영
+
+- 서비스 워커(`vite.config.js`의 `vite-plugin-pwa`)가 `index.html`과 빌드 파일을 브라우저에 저장. 배포한 뒤 처음 연 화면은 저장해 둔 이전 버전
+- 확인 시점: 화면을 연 때, 그 뒤 5분마다, 다른 탭에서 돌아올 때, 화면을 옮길 때. 앞의 확인에서 1분이 지나야 다시 확인
+- 새 파일을 모두 저장하면 `skipWaiting`과 `clientsClaim`으로 바로 교체되고, 화면은 `controllerchange`를 받아 새 버전이 준비된 것으로 표시. 처음 방문해 설치된 때는 제외
+- `injectRegister: false`이면 플러그인이 두 설정을 자동으로 켜지 않으므로 `workbox`에 직접 지정. 빠지면 새로고침해도 이전 버전이 계속 나옴
+- 경로가 바뀔 때 새로고침하며, `?month=` 같은 쿼리만 바뀔 때는 하지 않음. 옮긴 화면은 새로고침한 뒤에 그려 같은 요청을 두 번 보내지 않음
+- 미루는 조건은 기능 명세서 COM-01. 미룬 동안에도 [새로고침]은 누를 수 있음
 
 ## 10. 화면에서 쓰지 않는 스톡냥이 코드
 
