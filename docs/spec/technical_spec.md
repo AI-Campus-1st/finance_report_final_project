@@ -373,9 +373,9 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `POST /api/reports/stocks/{code}` | 필요 | 종목 리포트 번호. 같은 종목을 생성 중이거나 `daily-limit` 잠금을 기다려야 하면 202와 `{"report_id": null}` |
 | `GET /api/reports/{report_id}/similar-cases` | 필요 | 종목 리포트의 비슷한 사례 (7-5) |
 | `GET /api/reports/event-returns?event_type=&as_of=` | 필요 | 사건 종류 1개의 기간별 수익률 (7-5). 화면에서는 호출하지 않음 |
+| `GET /api/market/indices` | 불필요 | 코스피·코스닥의 종가, 변화율, 최근 20거래일 종가 |
 | `GET /api/sectors/overview` | 불필요 | 24개 산업군의 흐름 |
 | `GET /api/sectors/news-counts` | 불필요 | 산업군별 최근 1개월 뉴스 수 |
-| `GET /api/market/indices` | 불필요 | 코스피·코스닥의 종가, 변화율, 최근 20거래일 종가 |
 | `POST /api/chat` | 필요 | 답변. 요청은 `question`, `report_id`, `web_search` |
 
 스톡냥이에서 가져온 API. 응답 형식은 같고, 수료한 회원만 쓰던 관심 종목 API를 로그인한 회원이 모두 사용
