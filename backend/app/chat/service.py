@@ -30,15 +30,16 @@
 
 import re
 from dataclasses import dataclass, field, replace
+from datetime import date
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Request
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
-from app.chat.events import (answer_events, answer_stock_events, asks_recent_stock_disclosures, parse_event_filter,
-                             recent_stock_disclosures)
+from app.chat.events import (DATED, LISTED, LISTED_WATCHED, WATCHED, EventAnswer, answer_events, answer_stock_events,
+                             asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
 from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
@@ -47,18 +48,29 @@ from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_F
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
                                 keyword_anchor, latest_corrections, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
-from app.chat.rights_burden import answer_rights_burden
+from app.chat.returns import answer_event_returns
+from app.chat.rights_burden import answer_company_burden, answer_rights_burden, asked_sectors, named_companies
 from app.activity import today_kst
 from app.config import get_settings
 from app.errors import AppError
-from app.models import Report
+from app.models import RawCorpCode, Report
 from app.report_detail import load_report
 from app.reports import latest_report
 from app.sectors import add_signals, sectors_of_stocks
+from app.watchlist import get_watchlist_entries
 
 ROUTER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 분류 결과가 비어 503이 됨
 # 종목 리포트를 열고 그 종목을 가리키는 말. 분류 LLM이 회사명 대신 그대로 옮기는 경우에도 사용
 THIS_STOCK = re.compile(r'(?<![가-힣])이\s*(?:종목|회사|기업|주식)')
+WATCHLIST = re.compile(r'관심\s*종목')
+EARLIER_LIST = re.compile(r'그\s*중|거기서|그\s*(?:회사|종목|기업)들?')  # 앞 답변의 관심 종목을 이어서 묻는 말
+# 앞 답변의 회사 목록 안에서 다시 찾는 말. '집중', '이 산업 중'은 제외
+PREVIOUS_LIST = re.compile(r'(?<![가-힣])[그이]\s*중(?:에서|에)?도?(?![가-힣])|거기서|여기서'
+                           r'|(?:(?<![가-힣])[그이]|위의?|앞의|앞에\s*나온|방금\s*(?:말한|알려\s*준|보여\s*준))\s*(?:회사|종목|기업|곳)(?:들|\s*중)')
+# 앞 답변의 목록을 이어서 보여 달라는 질문. 새 조건이 섞인 질문은 분류 LLM이 처리
+MORE_WORD = r'나머지|남은|남아있는|다음|더|계속|이어서|전부|모두|다른|그밖의|그외'
+MORE = re.compile(rf'(?=.*(?:{MORE_WORD}|다보여|다알려))(?:{MORE_WORD}|그럼|그러면|그|또|다|좀|회사|기업|종목|공시|목록|리스트|들|곳|것|거|도|은|는|를|을|의|이|가'
+                  r'|\d+(?:곳|개|건)|보여|알려|말해|볼래|보고싶어|볼수|있어|있나|없어|뭐|어디|야|줘|주세요|줄래|줄수|요)+[?!.~]*')
 CITATION = re.compile(r'\s*\[\d+\]')  # 답변 본문의 근거 번호
 GLOSSARY_PUBLISHER = '용어 사전'  # 파이프라인 rag_docs와 같은 값
 ANSWER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 답변이 비어 503이 됨
@@ -72,6 +84,14 @@ class ChatResult:
     remaining_today: int = 0
     term_notes: list[dict] = field(default_factory=list)  # 사전 직접 답변의 영어 이름·분류 (화면에서 회색 글씨)
     cited_keys: list[str] = field(default_factory=list)  # 인용한 근거의 source_key (업종 신호용, 응답에는 넣지 않음)
+    more: dict | None = None  # 이어 볼 목록의 조건 (응답에는 넣지 않고 대화에 저장)
+    stocks: list[str] | None = None  # 답변한 회사 목록 전체의 종목코드. "그중" 질문에 사용 (응답에는 넣지 않고 대화에 저장)
+
+
+def list_result(answer: EventAnswer, report: Report | None) -> ChatResult:
+    '''표에서 조회한 답변. 이어 볼 때 같은 기준일로 조회하도록 리포트 번호를 함께 기록'''
+    more = {**answer.more, 'report_id': report.report_id} if answer.more and report is not None else None
+    return ChatResult(answer.text, 'events', answer.sources, cited_keys=answer.keys, more=more, stocks=answer.stocks)
 
 
 def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
@@ -108,7 +128,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
         else:
             result = _answer(question, context, llm, retriever, settings.rag_min_score,
                              db=db, report=report, report_evidence=report_evidence,
-                             default_report=report_id is None, user_id=user_id)
+                             default_report=report_id is None, user_id=user_id, turns=state.history(session_row))
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
     if result.answer_type != 'events':
@@ -116,7 +136,8 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
     result.remaining_today = remaining
     answered_at = state.now_utc().isoformat()
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
-                                    'sources': result.sources, 'term_notes': result.term_notes, 'at': answered_at})
+                                    'sources': result.sources, 'term_notes': result.term_notes, 'at': answered_at,
+                                    'more': result.more, 'stocks': result.stocks})
     db.commit()
     if result.cited_keys:
         record_chat_signals(db, user_id, f'chat:{answered_at}', result.cited_keys)
@@ -137,15 +158,24 @@ def record_chat_signals(db: Session, user_id: int, ref_key: str, source_keys: li
 
 def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retriever, min_score: float,
             *, db: Session, report: Report | None, report_evidence: list[Chunk],
-            default_report: bool = False, user_id: int | None = None) -> ChatResult:
+            default_report: bool = False, user_id: int | None = None, turns: list[dict] = ()) -> ChatResult:
+    following = _next_page(db, turns[-1], question, user_id) if turns else None
+    if following is not None:
+        return following
+
     if (report is not None and report.kind == 'stock' and report.stock_code
             and asks_recent_stock_disclosures(question)):
-        result = recent_stock_disclosures(db, report)
-        return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+        return list_result(recent_stock_disclosures(db, report), report)
 
-    burden = answer_rights_burden(db, report, question)
-    if burden is not None:
-        return ChatResult(burden.text, 'events', burden.sources, cited_keys=burden.keys)
+    # 바로 앞 답변의 회사 목록. 질문이 그 목록을 가리키지 않으면 None
+    listed = turns[-1].get('stocks') if turns and report is not None and PREVIOUS_LIST.search(question) else None
+    previous = turns[-1]['question'] if turns else ''
+
+    # 산업군 전체를 답하는 조회라 앞 답변의 회사 안에서 찾는 질문에는 쓰지 않음
+    burden = answer_rights_burden(db, report, question) if listed is None else None
+    # 회사 하나를 묻는 질문일 수 있으면 산업군 질문으로 답하지 않고 분류 결과를 확인
+    if burden is not None and not named_companies(db, report, question):
+        return list_result(burden, report)
 
     candidates = glossary.definition_candidates(question)
     rows = retriever.find_term(candidates) if candidates else []
@@ -162,6 +192,13 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
             report_context = report.sector_name or '시장'
             system += f'\n열어 본 리포트는 {report_context} 리포트다. "이 산업", "이 리포트"는 그 리포트를 가리킨다.'
         system += prompts.EVENT_FILTER_RULES + prompts.FINDING_FILTER_RULES
+        last = report_filing_date(report)
+        if last is not None and (DATED.search(question) or (listed is not None and DATED.search(previous))):
+            system += prompts.EVENT_DATE_RULES.format(today=today_kst(), last=last)
+        if WATCHLIST.search(question):
+            system += prompts.WATCHLIST_RULES
+        if listed is not None:
+            system += prompts.PREVIOUS_LIST_RULES
     if stock_report is not None:
         stock_name = stock_report.body.get('stock_name') or stock_report.stock_code
         system += prompts.STOCK_REPORT_RULES.format(name=stock_name, code=stock_report.stock_code)
@@ -170,28 +207,62 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
             system += prompts.STOCK_SECTOR_RULE.format(sector=position['sector'])
     raw_route = llm.complete_json(system, [*context, {'role': 'user', 'content': question}], ROUTER_TOKENS)
     route = parse_route(raw_route, question)
+    has_filter = bool(raw_route.get('event_filter') or raw_route.get('finding_filter'))
+    narrowing = listed is not None and has_filter
+    if narrowing and route.stock and route.stock not in question:
+        route = replace(route, stock=None, stock_code=None)  # 앞 답변의 회사가 1곳이면 그 이름을 적기도 함
     about_report_stock = stock_report is not None and _asks_report_stock(route, question, stock_name, stock_report.stock_code)
     if about_report_stock:
         route = replace(route, stock=stock_name, stock_code=stock_report.stock_code)
+    codes = _watchlist_codes(db, user_id, question, f'{previous} {route.search_query}') if report is not None else None
+    group = WATCHED
+    if narrowing:
+        # 앞 답변이 관심 종목에서 찾은 목록이면 이미 좁혀져 있음. 이번 질문에서 새로 적었을 때만 함께 적용
+        both = codes is not None and WATCHLIST.search(question)
+        codes = [code for code in listed if code in codes] if both else listed
+        group = LISTED_WATCHED if both else LISTED
     if route.topic == 'off_topic':
         return ChatResult(prompts.OFF_TOPIC_MESSAGE, 'off_topic')
-    if route.topic == 'app_help' and not route.advice:
+    if route.topic == 'app_help' and not route.advice and not (codes is not None and has_filter):
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
+    if narrowing and not listed and not route.advice:
+        return ChatResult(prompts.EMPTY_LIST_MESSAGE, 'events', stocks=[])
+    if codes == [] and has_filter and not narrowing and not route.advice:
+        return ChatResult(prompts.NO_WATCHLIST_MESSAGE, 'app_help')
+    if burden is not None and route.stock is None:
+        return list_result(burden, report)
+    if report is not None and not route.advice:
+        # 문서 검색보다 먼저, 계산해 둔 표로 답할 수 있는 질문
+        if route.stock is None and codes is None:
+            result = answer_event_returns(db, report, question)
+        else:
+            code = None
+            if '부채비율' in ''.join(question.split()):
+                code = stock_report.stock_code if about_report_stock else _stock_code(db, retriever, route)
+            result = answer_company_burden(db, report, code, question) if code else None
+        if result is not None:
+            return list_result(result, report)
+
     sectors = parse_sectors(raw_route.get('sectors'), all_sectors)
+    scope = {}
+    if codes is not None:
+        scope = {'codes': codes, 'group': group}
+        # 분류 LLM이 관심 종목이나 앞 답변 회사의 업종을 산업군으로 적기도 하므로 질문에 적힌 산업군만 인정
+        sectors = asked_sectors(question, all_sectors) or []
     # 리포트 문장에는 대상이 최대 5개만 있으므로 회사를 찾는 질문은 저장된 판단 전체에서 먼저 조회
     finding = parse_finding_filter(raw_route.get('finding_filter')) if report is not None else None
     if finding is not None and not route.advice and not route.stock:
         if finding.sector is None and len(sectors) == 1:
             finding = replace(finding, sector=sectors[0])
         # 산업군을 2개 물으면 한 번에 조회할 수 없으므로 전체 산업군으로 답하지 않음
-        result = answer_findings(db, report, finding) if finding.sector or len(sectors) < 2 else None
+        result = answer_findings(db, report, finding, **scope) if finding.sector or len(sectors) < 2 else None
         if result is not None:
-            return ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+            return list_result(result, report)
 
     events = None
     if report is not None and not route.advice:
-        events = _event_answer(db, report, raw_route.get('event_filter'), sectors, route, about_report_stock)
+        events = _event_answer(db, report, raw_route.get('event_filter'), sectors, route, about_report_stock, scope)
     # 리포트에는 사건별 회사가 일부만 있으므로 공시 종류를 지정한 질문은 공시 목록 전체에서 먼저 조회
     if events is not None and raw_route['event_filter'].get('event_types') and (about_report_stock or not route.stock):
         return events
@@ -214,10 +285,8 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
     if events is not None:
         return events
 
-    # 질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)
     # 열어 본 종목 리포트의 회사는 이름이 같은 다른 회사가 잡히지 않게 종목코드로 먼저 찾음
-    asked = [route.stock_code, route.stock] if about_report_stock else [route.stock, alias_code(route.stock), route.stock_code]
-    corp_code = next(filter(None, map(retriever.find_corp, filter(None, asked))), None)
+    corp_code = (about_report_stock and retriever.find_corp(route.stock_code)) or _find_corp(retriever, route)
     # 보도자료 검색용 이름: 질문에 적힌 이름과 정식 회사명 (보도자료마다 '네이버', 'LG화학'처럼 쓰는 이름이 다름)
     official = retriever.corp_name(corp_code) if corp_code else None
     names = tuple(dict.fromkeys(n for n in (route.stock, official) if n and not is_stock_code(n)))
@@ -307,7 +376,7 @@ def _asks_report_stock(route: Route, question: str, name: str, code: str) -> boo
 
 
 def _event_answer(db: Session, report: Report, raw, sectors: list[str], route: Route,
-                  about_report_stock: bool) -> ChatResult | None:
+                  about_report_stock: bool, scope: dict) -> ChatResult | None:
     '''분류가 적은 공시 조건으로 조회. 조건이 없거나 표현할 수 없으면 None'''
     filters = parse_event_filter(raw)
     if filters is not None and sectors and filters.sector not in sectors:
@@ -319,10 +388,58 @@ def _event_answer(db: Session, report: Report, raw, sectors: list[str], route: R
         # 종류를 지정하지 않은 공시 질문은 사건 5종 밖의 공시도 뜻하므로 그 회사의 공시 검색으로 진행
         if not about_report_stock or not raw.get('event_types'):
             return None
-        result = answer_stock_events(db, report, report.body.get('stock_name') or report.stock_code, filters)
+        result = answer_stock_events(db, report.stock_code, report.body.get('stock_name') or report.stock_code,
+                                     report.base_date, filters)
     else:
-        result = answer_events(db, report, filters)
-    return result and ChatResult(result.text, 'events', result.sources, cited_keys=result.keys)
+        result = answer_events(db, report, filters, **scope)
+    return result and list_result(result, report)
+
+
+def _next_page(db: Session, turn: dict, question: str, user_id: int | None) -> ChatResult | None:
+    '''바로 앞 답변의 목록을 이어서 표시. 이어 볼 목록이 아니면 None'''
+    if turn['answer_type'] != 'events' or 'more' not in turn or not turn.get('sources'):
+        return None
+    if not MORE.fullmatch(''.join(question.split())):
+        return None
+    more = turn['more']
+    if more is None:
+        return ChatResult(prompts.LIST_END_MESSAGE, 'events', stocks=turn.get('stocks'))
+    try:
+        report, _ = load_report(db, more['report_id'], user_id)
+    except AppError:  # 그 사이 지워진 리포트
+        return None
+    kind, offset = more['kind'], more['offset']
+    if kind == 'events':
+        result = answer_events(db, report, parse_event_filter(more['filter']), offset, more['codes'], more.get('group', WATCHED))
+    elif kind == 'stock_events':
+        result = answer_stock_events(db, more['code'], more['name'], date.fromisoformat(more['last']),
+                                     parse_event_filter(more['filter']), offset)
+    elif kind == 'findings':
+        result = answer_findings(db, report, parse_finding_filter(more['filter']), offset, more['codes'], more.get('group', WATCHED))
+    elif kind == 'rights_burden':
+        result = answer_rights_burden(db, report, more['question'], offset)
+    else:
+        result = recent_stock_disclosures(db, report, offset)
+    return result and list_result(result, report)
+
+
+def _watchlist_codes(db: Session, user_id: int | None, question: str, earlier: str) -> list[str] | None:
+    '''질문이 관심 종목으로 범위를 좁혔으면 등록한 종목코드. 관심 종목 질문이 아니면 None'''
+    if user_id is None or not (WATCHLIST.search(question)
+                               or (EARLIER_LIST.search(question) and WATCHLIST.search(earlier))):
+        return None
+    return [entry.stock_code for entry in get_watchlist_entries(db, user_id)]
+
+
+def _find_corp(retriever: Retriever, route: Route) -> str | None:
+    '''질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)'''
+    asked = [route.stock, alias_code(route.stock), route.stock_code]
+    return next(filter(None, map(retriever.find_corp, filter(None, asked))), None)
+
+
+def _stock_code(db: Session, retriever: Retriever, route: Route) -> str | None:
+    corp_code = _find_corp(retriever, route)
+    return db.scalar(select(RawCorpCode.stock_code).where(RawCorpCode.corp_code == corp_code)) if corp_code else None
 
 
 def _report_answer(question: str, search_query: str, chunks: list[Chunk], llm: LLMClient,

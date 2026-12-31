@@ -28,7 +28,7 @@
 | 이슈 | `reports.body.issues` | 이슈 표, 기사 본문, 기사 날짜 |
 | 업계 의견 한 줄 요약 | `mart_analyst_summaries.headline` | 리포트용 LLM 호출 |
 | 리포트 기준 질문의 근거 (CHT-04) | `reports.body`의 `facts`, `analyst`, `issues`, `report_claims.evidence` | 리포트 임베딩 |
-| 조건으로 찾는 질문 (CHT-05) | `events`와 `stock_sectors` | 집계 표 |
+| 조건으로 찾는 질문 (CHT-05) | `events`와 `stock_sectors`. 관심 종목으로 좁히면 `user_watchlist`, 공시 뒤 주가는 `event_returns`, 회사의 부채비율은 `raw_financials` | 집계 표 |
 | 자유 질문의 검색 자료 (CHT-02) | 스톡냥이 DB의 `public_docs`를 변환해 복사 (8-1) | 전체 임베딩 |
 | 홈에 표시할 관심 업종 | `user_sector_prefs`, `user_sector_signals` | 새 회원 표 |
 | 화면 개발용 자료 | `tests/fixtures/report_*.json`, `pipeline/load_sample_reports.py` | 별도 시험 자료 |
@@ -577,7 +577,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 표 | 저장하는 값 | 보관 |
 |---|---|---|
 | `users` | 닉네임, 비밀번호 해시(Argon2id), 상태 | 탈퇴할 때까지 |
-| `sessions` | 토큰 해시, 최근 대화 20개(질문, 답변, 출처, 시각) | 마지막 이용 뒤 30일. 로그아웃하면 삭제 |
+| `sessions` | 토큰 해시, 최근 대화 20개(질문, 답변, 출처, 시각, 마지막 답변의 목록을 이어 볼 조회 조건과 회사 종목코드) | 마지막 이용 뒤 30일. 로그아웃하면 삭제 |
 | `login_attempts` | 입력한 닉네임, IP, 실패 시각 | 로그인에 성공하면 그 닉네임의 기록 삭제. 나머지는 15분이 지난 뒤 누군가 가입하거나 로그인할 때 삭제 |
 | `llm_usage` | 회원 번호, 날짜, 질문 수 | 삭제 규칙 없음. 탈퇴해도 남음 |
 | `user_watchlist` | 종목코드, 등록일 | 탈퇴할 때까지 |

@@ -6,7 +6,7 @@
 - 답변 본문에는 근거 번호([1])를 쓰지 않음. 출처는 citations로 받아 출처 카드로 표시
 '''
 
-PROMPT_VERSION = 'chat-v22'
+PROMPT_VERSION = 'chat-v24'
 
 # 말투 (답변 프롬프트 3개에 공통으로 붙임). 화면 문구와 같은 "~요"체. 고정 문구도 같은 말투로 작성
 TONE = '''말투
@@ -46,6 +46,29 @@ EVENT_FILTER_RULES = '''
 - 예시: "event_filter": {"sector": null, "event_types": ["유상증자", "전환사채"], "months": 1}
 - 특정 회사, 절대 날짜, 하위 사건 유형, 금액 등 표현할 수 없는 추가 조건이 있거나 매매를 묻는 경우 event_filter는 null
 - 평소나 평균보다 늘었는지, 공시가 늘어난 이유, 산업군끼리의 비교나 순위(예: 공시가 가장 많은 산업군), 공시를 낸 회사의 부채비율 같은 재무 수치를 묻는 경우도 event_filter는 null'''
+
+
+# 질문에 날짜를 뜻하는 말이 있을 때만 추가. 다른 질문의 분류가 달라지지 않게 EVENT_FILTER_RULES와 나눔
+EVENT_DATE_RULES = '''
+
+질문이 특정한 달이나 날짜, "지난달", "올해" 같은 기간을 지정하면 위의 절대 날짜 규칙 대신 event_filter에 start_date와 end_date를 추가하고 months는 null로 둔다.
+- 형식은 "YYYY-MM-DD". 오늘은 {today}이고 공시는 {last}까지 있다. 연도를 적지 않은 달은 {last} 이전의 가장 가까운 그 달이다
+- 예시: "event_filter": {{"sector": null, "event_types": ["유상증자"], "months": null, "start_date": "2026-03-01", "end_date": "2026-03-31"}}
+- "최근 3개월"처럼 지금부터 거슬러 올라가는 기간은 months로 적고 start_date와 end_date는 null로 둔다'''
+
+# 질문에 관심 종목이 있을 때만 추가. 회원의 관심 종목은 코드가 조회하며 LLM에 보내지 않음
+WATCHLIST_RULES = '''
+
+"내 관심 종목 중"처럼 회원의 관심 종목으로 좁히는 말은 서비스가 따로 처리한다. 표현할 수 없는 조건으로 보지 말고, 나머지 조건만으로 event_filter나 finding_filter를 적는다. 이때 topic은 finance, stock은 null이다.'''
+
+
+# 앞 답변이 회사 목록이고 질문이 "그중"처럼 그 목록을 가리킬 때만 추가. 회사 목록은 코드가 좁힘
+PREVIOUS_LIST_RULES = '''
+
+마지막 질문의 "그중", "그 회사들 중" 같은 말은 바로 앞 답변의 회사 목록을 가리킨다. 그 목록 안에서 찾는 일은 서비스가 따로 처리하므로 표현할 수 없는 조건으로 보지 말고, 마지막 질문에 새로 나온 조건만 event_filter나 finding_filter로 적는다. 이때 topic은 finance, stock은 null이다.
+- 앞 질문의 조건은 다시 적지 않는다. 예: 감사 위험 회사를 본 뒤 "그중 최근 1년 유상증자 공시를 낸 회사는?"이면 finding_filter는 null, event_filter는 {"sector": null, "event_types": ["유상증자"], "months": 12}
+- 예: 유상증자 공시를 낸 회사를 본 뒤 "그중 전환사채 공시도 낸 회사는?"이면 event_types는 ["전환사채"]
+- 마지막 질문에 기간이 없고 앞 질문이 기간을 정해 공시를 물었으면 그 기간을 그대로 적는다'''
 
 
 # 저장된 판단에서 회사를 찾는 질문. 조건 이름은 findings.py의 CONDITIONS와 같음
@@ -149,6 +172,9 @@ WEB_SYSTEM = '''너는 산업·종목 분석 서비스의 자료 안내 도우�
 OFF_TOPIC_MESSAGE = '주식·공시·금융·경제에 관한 질문만 답할 수 있어요. 오늘 시장이나 산업군 흐름, 기업 공시를 물어보세요.'
 # 근거 없음: 화면에 [일반 정보 찾아보기] 버튼이 붙음 (CHT-02).
 NO_EVIDENCE_MESSAGE = '이 앱의 자료에서는 정확한 정보를 찾지 못했어요. 대신 일반적인 정보를 찾아볼까요?'
+NO_WATCHLIST_MESSAGE = '등록한 관심 종목이 없어요. [관심 종목] 화면에서 종목을 등록한 뒤 다시 물어봐 주세요.'
+EMPTY_LIST_MESSAGE = '앞 답변에 해당하는 회사가 없어서 더 좁혀 찾을 수 없어요. 조건을 바꿔 다시 물어봐 주세요.'
+LIST_END_MESSAGE = '앞 답변에서 모두 보여 드렸어요. 더 보여 드릴 항목이 없어요.'
 ADVICE_NOTICE = '사거나 팔지에 대한 판단은 알려 드릴 수 없어요. 판단에 참고할 수 있는 내용만 정리했어요.'
 ADVICE_REFUSAL = '사거나 팔지에 대한 판단은 알려 드릴 수 없어요. 산업군 흐름이나 관련 공시가 궁금하면 물어보세요.'
 GENERAL_NOTICE = '[일반 설명] 이 앱의 자료에서 근거를 찾지 못해 일반적인 내용으로 설명해요.'
