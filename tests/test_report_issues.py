@@ -52,9 +52,17 @@ def test_issue_keeps_known_names_and_searched_source():
 @pytest.mark.parametrize('bad', [
     issue(url='https://made-up.example.com/1'), issue(url='javascript:alert(1)'), issue(sources=[]), issue('가' * 101),
     issue('금리 인하로 인해 주가가 올랐어요'), issue('이 종목을 추천해요'),
-    issue('법안 발효가 가까워진 가운데 가나중공업 주가가 2.72% 내렸어요')])
+    issue('법안 발효가 가까워진 가운데 가나중공업 주가가 2.72% 내렸어요'),
+    issue('현재 기준일은 2026년 12월 30일이라 새 공장 소식만 있어요'), issue('12월 31일 보도는 아직 확인할 수 없고, 새 공장이 문을 열었어요'),
+    issue('가나중공업 관련 기사를 찾지 못했어요')])
 def test_bad_issue_is_dropped(bad):
     assert len(collect([bad, issue()])[0]) == 1
+
+
+@pytest.mark.parametrize('text', ['가나중공업이 배당 기준일을 3월 31일로 바꿨어요', '공장 화재의 원인은 아직 확인되지 않았어요',
+                                  '보도에 따르면 가나중공업이 새 공장을 열었어요'])
+def test_news_with_similar_words_is_kept(text):
+    assert collect([issue(text)])[0][0]['text'] == text
 
 
 def test_limit_and_no_issue():

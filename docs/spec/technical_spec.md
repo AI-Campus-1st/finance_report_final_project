@@ -6,14 +6,14 @@
 
 ## 1. 설계 방향
 
-스톡냥이의 구조를 그대로 사용: 배치가 계산과 문장 작성을 끝내 DB에 저장하고, 백엔드는 저장된 값을 조회하고, 화면은 API 응답을 표시. 종목 리포트(RPT-06)만 백엔드가 요청을 받을 때 생성하고, 종목 리포트의 현재가와 핵심 지표, 관심 종목의 현재가는 저장하지 않고 외부에서 조회
+스톡냥이의 구조를 그대로 사용: 배치가 계산과 문장 작성을 끝내 DB에 저장하고, 백엔드는 저장된 값을 조회하고, 화면은 API 응답을 표시. 종목 리포트(RPT-06)와 관심 종목 종합 리포트(WAT-03)만 백엔드가 요청을 받을 때 생성하고, 종목 리포트의 현재가와 핵심 지표, 관심 종목의 현재가는 저장하지 않고 외부에서 조회
 
 ### 1-1. 스톡냥이 구조에 추가한 것
 
 | 구분 | 추가 | 재사용 |
 |---|---|---|
 | 서버, 컨테이너 | EC2용 `docker-compose.prod.yml`의 `caddy` (HTTPS 인증서) | 기존 `docker-compose.yml`의 4개 서비스 |
-| DB 표, 열 | 표 8개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
+| DB 표, 열 | 표 9개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
 | 외부 패키지 | 없음 | `openai`, `httpx`, `pandas`, `recharts`, `react-router-dom` |
 | 환경 변수 | EC2용 `SITE_ADDRESS`, `COMPOSE_FILE` | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
 | 실행 주기 | 없음 | `news` 주기가 리포트 생성과 급변일 연결을 맡고, `daily`에 이어서 실행 |
@@ -24,6 +24,7 @@
 |---|---|---|
 | 필수 32개 | 구현됨 | 전체. GEN-06의 서버 운영 검증은 [Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59) |
 | 선택 7개 | 구현됨 | RPT-06, RPT-07, CAL-01, GEN-07, DAT-06, DAT-07, DAT-08 |
+| 선택 1개 | 구현됨. 기준은 팀 확정 필요 | WAT-03 |
 
 - 남은 작업의 위치와 영향은 14장
 
@@ -43,7 +44,7 @@
 | 계층 | 책임 | 하지 않는 일 |
 |---|---|---|
 | `pipeline/` | 숫자 계산, 규칙 적용, 문장 작성과 검사, 저장 | 사용자 정보 사용 |
-| `backend/` | 저장된 리포트 조회, 로그인 확인, 챗봇 답변, 사건 건수와 사건 뒤 수익률의 중앙값 조회, 종목 리포트 생성과 업종 비교, 실시간 시세 조회와 핵심 지표 계산 | 시장·산업군 리포트의 수익률·재무 재계산과 문장 생성 |
+| `backend/` | 저장된 리포트 조회, 로그인 확인, 챗봇 답변, 사건 건수와 사건 뒤 수익률의 중앙값 조회, 종목 리포트 생성과 업종 비교, 관심 종목 종합 리포트 생성, 실시간 시세 조회와 핵심 지표 계산 | 시장·산업군 리포트의 수익률·재무 재계산과 문장 생성 |
 | `frontend/` | API 응답 표시, 화면 이동 | 투자 판단에 쓰이는 값 계산 |
 | `shared/ontology.json` | 개체, 관계, 규칙 이름과 기준 문장, 기준값 | - |
 
@@ -121,7 +122,7 @@
 
 | 주기 | 시각 (한국) | 단계 |
 |---|---|---|
-| `daily` | 매일 06:00 | 시세 → 지수 → 업종 → 보도자료 → 금리 → 투자자별 순매수 → 공시 → 정정된 사업보고서 → 공시 본문 → 사건 → 사건 뒤 수익률 → 금융 일정 → 공시 유형 판정 → 의견 → 업계 의견 요약 → 임베딩. 모두 25단계 |
+| `daily` | 매일 06:00 | 시세 → 지수 → 업종 → 보도자료 → 금리 → 투자자별 순매수 → 공시 → 정정된 정기보고서 → 공시 본문 → 사건 → 사건 뒤 수익률 → 금융 일정 → 공시 유형 판정 → 의견 → 업계 의견 요약 → 임베딩. 모두 25단계 |
 | `news` | `daily`가 끝난 직후 | 리포트 생성 `build_reports` → 급변일 연결 `link_price_events` |
 | `weekly` | 일요일 00:30 | 고유번호, 기업 정보, 재무, 감사의견 |
 | `local` | 수동 | KIND 관리종목과 지정 사유를 확인할 감사의견. EC2에서 KIND 접속이 막혀 팀원 PC에서 실행 |
@@ -147,7 +148,7 @@
 
 ### 5-2. 산업군 값과 규칙 (GEN-01, GEN-02)
 
-`pipeline/process/sector_rules.py`. 규칙 버전 `sector-rules-v3`
+`pipeline/process/sector_rules.py`. 규칙 버전 `sector-rules-v4`
 
 - 시장·산업군 기간 수익률은 검증된 KRX 기준가격 대비 등락률을 거래일별로 연결. 기준가격이 없는 거래일은 기존 보정 규칙 적용
 
@@ -155,10 +156,16 @@
 |---|---|
 | `load(conn, base_date, filing_date)` | 사건과 의견은 `filing_date`까지, 나머지는 `base_date`까지 조회. `filing_date`가 없으면 `base_date` 사용 |
 | `compute` | 최근 1개월, 이전 12개월, 최근 6개월 사건 기간을 `filing_date` 기준으로 계산 |
+| `recent_report` | 재무 부담과 실적 전환에 쓸 보고서 선택. 3분기, 반기, 1분기 순서로 확인해 산업군 종목의 90%(`REPORT_COVERAGE`) 이상이 제출한 첫 보고서를 사용하고, 없으면 최근 사업연도 사업보고서 사용 |
+| `reclassified_stocks` | 손익 재분류의 영향이 있는 회사. 바로 앞 보고서의 누적 영업이익에 최근 3개월을 더한 값과 이번 누적의 부호가 올해나 전년에서 다르면 해당. 1분기보고서와 사업보고서를 쓸 때, 앞 보고서가 없을 때, 두 보고서의 연결·별도 기준이 다를 때는 확인하지 않음. 실적 전환 판단에는 사용하지 않음 |
+| `report_period` | 보고서의 표시 이름. 문장, 표, 챗봇이 같은 이름 사용 |
 | `audit_unknown` | 해당 사업연도 감사의견이 없거나 "확인 불가"인 회사 수 |
 | 규칙의 이름과 기준 | `shared/ontology.json`의 `name`, `criteria`, `thresholds`. 계산식은 `sector_rules.py` |
 
 - 규칙의 기준을 화면에 표시할 문장은 `criteria`. 기준값은 `report_common.py`의 `CRITERIA`가 `thresholds`에서 채움. 문장 작성 LLM에는 전달하지 않음
+- 분기·반기보고서의 손익은 연초부터의 누적 금액, 부채와 자본은 그 분기 말 잔액 사용
+- 90%는 누적 영업이익이 있는 종목으로 셈. 제출 기한 전이거나, 수집이 덜 됐거나, 누적 금액을 적재하지 않은 DB에서는 이전 보고서로 판단
+- 고른 보고서가 없는 회사와 결산월이 달라 기간이 다른 회사는 두 규칙에서 제외
 
 ### 5-3. 내용 선정 (RPT-01, RPT-02)
 
@@ -199,7 +206,7 @@
 
 ### 5-5. 문장 작성과 검사 (GEN-04, GEN-05)
 
-`report_common.py`의 `write`, `check`, `save`. 프롬프트 버전 `report-v3`
+`report_common.py`의 `write`, `check`, `save`. 프롬프트 버전 `report-v4`
 
 ```text
 build (코드) -> draft -> write (LLM) -> check (코드) -> save
@@ -208,6 +215,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 ```
 
 - 여러 산업군을 묶은 문장(산업 동반 움직임, 사건 집중)은 저장할 때 문장에 나온 산업군과 사건 종류의 근거만 고름 (`match_evidence`)
+- 분기·반기보고서로 판단한 실적 전환을 기간 없이 쓰면 거부 (`check_profit_period`)
 - 예정된 일정은 `body_lines`의 "예정된 일정" 줄로 전달. 이 줄이 있으면 요약 1개에 가장 가까운 주요 일정과 움직임을 쓰게 하고, "선반영"은 금지 표현으로 거부. 기본 문장으로 저장한 리포트의 요약에는 일정이 없음
 - 실행당 LLM 호출: 문장 작성 5~10회, 웹 검색 5~10회. 토큰 수는 문장 작성만 `reports.usage`에 저장
 - 한계: 2자 이하 회사 이름은 "항목에 없는 이름" 검사에서 제외됨. 해석이 타당한지는 판정하지 못하므로 사람 평가 필요
@@ -223,21 +231,24 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 ### 5-7. 종목 리포트 (RPT-06)
 
-`backend/app/stock_reports.py`. 배치가 아니라 `POST /api/reports/stocks/{code}`를 받을 때 생성. 규칙 버전 `stock-price-v3`. LLM을 호출하지 않으며 `status`는 항상 `data_only`
+`backend/app/stock_reports.py`. 배치가 아니라 `POST /api/reports/stocks/{code}`를 받을 때 생성. 규칙 버전 `stock-price-v4`. LLM을 호출하지 않으며 `status`는 항상 `data_only`
 
 1. 종목코드와 그 종목의 마지막 KRX 거래일로 저장된 리포트를 찾아 있으면 번호 응답
 2. 없으면 PostgreSQL 트랜잭션 잠금을 얻은 요청 한 건만 생성. 나머지 요청에는 202와 `Retry-After: 2` 응답
 3. 종가와 등락률은 `backend/app/stock_prices.py`의 `price_facts`가 계산
-4. `backend/app/stock_summary.py`의 `stock_summary`가 같은 `base_date`의 시장 리포트와 종목이 속한 산업군 리포트를 읽어 요약 최대 3줄 작성. 날짜가 다른 리포트가 여러 건이면 `report_date`가 가장 늦은 1건 사용
-5. `backend/app/stock_profile.py`의 `stock_profile`이 계산한 업종 비교와 공개 자료를 `body.profile`에 저장
+4. `backend/app/stock_profile.py`의 `stock_profile`이 계산한 업종 비교와 공개 자료를 `body.profile`에 저장
+5. `backend/app/stock_summary.py`의 `stock_summary`가 최근 공시, `profile`의 재무 비교, 같은 `base_date`의 시장 리포트와 종목이 속한 산업군 리포트를 읽어 요약 최대 3줄 작성. 날짜가 다른 리포트가 여러 건이면 `report_date`가 가장 늦은 1건 사용
 
 | 요약 줄 | 사용하는 값 | 값이 없을 때 |
 |---|---|---|
-| 시장 | 시장 리포트의 `body.market.indices`, 시장 리포트의 이슈 1개 | 줄을 만들지 않음 |
+| 종목 등락 | KRX 기준가격 등락률과 `median_1d`의 차이, 최근 20거래일 등락률 | 기준가격이나 `median_1d`가 없으면 `price_facts`의 등락률 문장 |
+| 종목 공시 | `raw_disclosures`에서 `base_date`까지 최근 1개월의 공시 중 제목이 `MAJOR`에 맞는 공시 | 실적 줄 사용 |
+| 종목 실적 | `profile.financial`의 매출 성장률, 영업이익률과 업종 중앙값의 차이 | 있는 값만 사용. 둘 다 없으면 줄을 만들지 않음 |
 | 업종 | 시장 리포트의 `body.sectors`에서 그 업종의 `median_1d`, `excess_1m`, 산업군 리포트의 이슈 1개 | 있는 값만 사용. 둘 다 없으면 줄을 만들지 않음 |
-| 종목 | KRX 기준가격 등락률과 `median_1d`의 차이, 최근 20거래일 등락률 | 기준가격이나 `median_1d`가 없으면 `price_facts`의 등락률 문장 |
 
-- 3줄이 되지 않으면 `price_facts`의 문장으로 채움. 시장 리포트가 없으면 앞의 문장 3개 사용
+- 3줄이 되지 않으면 `price_facts`의 문장으로 채움
+- 시장 리포트는 업종의 값을 읽는 데만 사용하고, 지수와 시장 이슈는 요약, `facts`, `issues`에 넣지 않음
+- 공시나 실적 줄은 `report_claims`에도 저장 (6-3)
 - 예정된 일정은 요약에 넣지 않고 `body.calendar`와 `facts`에 저장 (5-10)
 - 이슈는 `companies`에 종목 이름이 있는 이슈를 먼저 고르고, 없으면 첫 번째 이슈 사용. 고른 이슈는 출처와 함께 `body.issues`에 저장
 
@@ -354,6 +365,24 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - 실적발표와 배당락은 공시가 나온 뒤에 표시되므로 먼 날짜의 일정은 적음
 - 만기일은 코스피200 선물·옵션의 월물 기준. 위클리 옵션은 제외
 
+### 5-11. 관심 종목 종합 리포트 (WAT-03)
+
+`backend/app/watchlist_report.py`. `POST /api/me/watchlist/report`를 받을 때 생성. 고르는 기준과 화면 순서는 기능 명세서 WAT-03
+
+1. 가장 최근 시장 리포트의 `report_date`, `base_date`, `filing_date`가 저장된 종합 리포트와 모두 같으면 저장된 리포트 응답
+2. 다르면 회원별 PostgreSQL 트랜잭션 잠금을 얻어 생성. 동시에 온 요청은 앞 요청이 끝날 때까지 기다린 뒤 같은 리포트 응답
+3. 회원의 행을 새 리포트로 교체. 이전 행의 `filing_date`로 새 공시의 첫날을 정함
+
+| 값 | 자료 |
+|---|---|
+| 등락률 | 종목 리포트와 같은 `price_facts`. 마지막 거래일이 `base_date`가 아니면 거래 없음 |
+| 지수, 산업군 중앙값, 이슈 | 시장 리포트와 같은 날의 산업군 리포트의 `body`. 다시 계산하지 않음 |
+| 새 공시 | `raw_corp_codes`의 고유번호로 찾은 `raw_disclosures`. 사건 여부는 `events`이고 철회된 사건은 제외 |
+| 감사 위험, 재무 부담 | `base_date`와 `filing_date`가 같은 `rule_findings`. 그날 판단이 하나도 없으면 "이 날짜의 판단 자료가 아직 없어요" 표시 |
+
+- 제목과 요약 3줄은 코드가 작성. LLM을 호출하지 않음
+- 같은 보도자료인지는 기호, 공백, 부제를 뺀 제목으로 비교. 표현이 다르면 2건으로 표시됨
+
 ## 6. 데이터
 
 ### 6-1. 사용하는 표
@@ -361,17 +390,17 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 용도 | 표 | 쓰는 곳 |
 |---|---|---|
 | 리포트 | `reports`, `report_claims` | 배치가 저장, 백엔드가 조회. 종목 리포트는 백엔드가 저장 |
-| 사건 | `events` | 배치가 저장, 백엔드가 조회(CHT-05, RPT-06) |
-| 판단 | `rule_findings` | 배치가 저장, 백엔드가 조회(CHT-05) |
+| 사건 | `events` | 배치가 저장, 백엔드가 조회(CHT-05, RPT-06, WAT-03) |
+| 판단 | `rule_findings` | 배치가 저장, 백엔드가 조회(CHT-05, WAT-03) |
 | 금융 일정 | `calendar_events` | 배치가 저장, 양쪽에서 조회(CAL-01, GEN-07) |
 | 급변일 연결, 사건 뒤 수익률 | `event_links`, `event_returns` | 배치가 저장, 백엔드가 조회(RPT-06) |
 | 산업군 구성 | `stock_sectors` | 배치가 저장, 양쪽에서 조회 |
-| 회원 | `users`, `sessions`, `login_attempts`, `user_sector_prefs`, `user_sector_signals`, `user_sector_folder`, `user_watchlist`, `user_activity_days`, `llm_usage` | 백엔드 |
+| 회원 | `users`, `sessions`, `login_attempts`, `user_sector_prefs`, `user_sector_signals`, `user_sector_folder`, `user_watchlist`, `user_watchlist_reports`, `user_activity_days`, `llm_usage` | 백엔드 |
 | 챗봇 검색 | `public_docs`, `glossary` | 배치가 저장, 백엔드가 조회 |
 | 실행 기록 | `pipeline_runs` | 배치가 저장, 백엔드가 조회(COM-03) |
-| 원본과 계산 자료 | `raw_*`, `mart_*` | 배치. `raw_prices`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_analyst_opinions`, `mart_sector_trend`, `mart_price_adjust_events`는 백엔드도 조회 |
+| 원본과 계산 자료 | `raw_*`, `mart_*` | 배치. `raw_prices`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_analyst_opinions`, `raw_press_releases`, `mart_sector_trend`, `mart_price_adjust_events`는 백엔드도 조회 |
 
-- `events`, `event_returns`, `raw_disclosures`, `public_docs`는 백엔드에 ORM 모델을 두지 않고 SQL로 조회
+- `events`, `event_returns`, `raw_disclosures`, `raw_press_releases`, `public_docs`는 백엔드에 ORM 모델을 두지 않고 SQL로 조회
 - `raw_news`는 산업군별 뉴스 수(7-3)에 사용
 - 10장의 API가 추가로 조회하는 표: `news_briefs`, `mart_analyst_summaries`
 
@@ -404,7 +433,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 열 | 내용 |
 |---|---|
 | `text`, `tone`, `rule`, `seq` | 분석 문장, 긍정·부정·중립, 규칙 키, 순서 |
-| `values` | `{rule_name, criteria, count, items}`. `rule_name`과 `criteria`는 리포트를 만들 때의 규칙 이름과 기준 문장. `items`는 시가총액이 큰 순서로 최대 5개. 실적 전환은 `to_profit`과 `to_loss`, 감사 위험은 `reasons` 추가 |
+| `values` | `{rule_name, criteria, count, items}`. `rule_name`과 `criteria`는 리포트를 만들 때의 규칙 이름과 기준 문장. `items`는 시가총액이 큰 순서로 최대 5개. 실적 전환은 `to_profit`, `to_loss`, `reclassified`(손익 재분류 영향이 있는 회사 이름 전체), 감사 위험은 `reasons` 추가 |
 | `evidence` | 최대 5개. 아래 형식 |
 
 | `evidence.type` | 항목 |
@@ -414,7 +443,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `analyst_opinion` | `broker`, `post_id`, `published_at`, `sector_name`. 종목 의견은 `stock_code`, `stock_name` 추가 |
 
 - `sector_name`은 관계 보기(RPT-07)에서 회사를 산업군에 연결할 때 사용. 이 항목을 추가하기 전에 만든 리포트와 종목 리포트에는 없음
-- 종목 리포트의 문장은 규칙 키 `stock_price_change`, `values`는 `{rule_name, change}`, 근거는 문장마다 `price` 1건
+- 종목 리포트의 등락률 문장은 규칙 키 `stock_price_change`, `values`는 `{rule_name, change}`, 근거는 문장마다 `price` 1건. 공시나 실적 문장은 `stock_highlight`, `values`는 `{rule_name}`, 근거는 `disclosure` 최대 5건
 - 종목 리포트의 `price` 근거는 `date`, `stock_code`, `stock_name`, `close`, `change`, `method`와 아래 항목. 화면은 `method`에 따라 비교 대상을 다르게 표시
 
 | `method` | 계산 | 추가 항목 |
@@ -445,6 +474,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `GET /api/sectors/news-counts` | 불필요 | 산업군별 최근 1개월 뉴스 수 |
 | `GET /api/me/sector-folder` | 필요 | 즐겨찾기에 추가한 산업군 이름 목록, 추가한 순서 |
 | `PUT·DELETE /api/me/sector-folder/{sector_name}` | 필요 | 즐겨찾기에 추가, 삭제. 이미 같은 상태여도 204. 목록에 없는 산업군을 추가하면 404 `SECTOR_NOT_FOUND` |
+| `POST /api/me/watchlist/report` | 필요 | 본인의 관심 종목 종합 리포트(5-11)와 `changed`(만든 뒤 관심 종목이 바뀌었는지). 등록한 종목이 없으면 `report`가 `null`, 시장 리포트가 없으면 404 `REPORT_NOT_READY` |
 | `POST /api/chat` | 필요 | 답변. 요청은 `question`, `report_id`, `web_search` |
 
 스톡냥이에서 가져온 API. 응답 형식은 같고, 수료한 회원만 쓰던 관심 종목 API를 로그인한 회원이 모두 사용
@@ -552,10 +582,13 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 `report_id`가 없으면 최신 시장 리포트를 기본으로 사용. 굵은 부분은 사용할 리포트가 있을 때만 실행하며, 시장 리포트가 1건도 없으면 모두 건너뜀
 
+바로 앞 답변의 목록에 남은 항목이 있고 "나머지 보여 줘"처럼 이어 보기만 요청하면 1번 뒤에 바로 목록의 다음 부분으로 답변(8-3)
+
 1. 질문 길이 확인, **`report_id`가 있으면 그 리포트 조회(없으면 404, 질문 수 차감 전), 없으면 최신 시장 리포트 조회**, 하루 질문 수 차감
 2. 뜻만 묻는 질문이면 용어 사전으로 답변
 3. 질문 분류(LLM). **분류 지시문 뒤에 `event_filter`와 `finding_filter` 항목을 추가. `report_id`가 있으면 리포트 이름, 없으면 24개 산업군 이름과 `sectors` 항목(최대 2개)도 추가**
 4. 금융과 무관한 질문과 앱 사용법은 고정 문구로 답변
+   - **회사 하나의 부채비율, 공시 뒤 주가를 묻는 질문은 여기서 표를 조회해 답변(8-3)**
 5. **`finding_filter`가 유효하고 매매 권유나 특정 회사 질문이 아니면 저장된 판단(8-3)으로 답변**
 6. **리포트 근거로 답변(8-2). 인용한 근거가 없거나 숫자가 근거와 다르면 다음 단계로 진행**
 7. **`event_filter`가 유효하고 매매 권유가 아니면 공시 조건 조회(8-3)로 답변. `event_types`에 공시 종류가 있으면 6번보다 먼저 실행**
@@ -588,7 +621,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 질문 | LLM 호출 | 임베딩 |
 |---|---|---|
 | 용어 뜻 | 0회 | 0회 |
-| 저장된 판단으로 답한 질문 | 1회 (분류) | 0회 |
+| 앞 목록의 이어 보기 | 0회 | 0회 |
+| 저장된 판단, 회사 하나의 부채비율, 공시 뒤 주가로 답한 질문 | 1회 (분류) | 0회 |
 | 리포트로 답한 질문 | 2회 (분류, 답변) | 0회 |
 | 리포트에 답이 없어 공시 조건 조회로 답한 질문 | 2회 (분류, 답변 시도) | 0회 |
 | 리포트에 답이 없어 검색한 질문 | 3회. 근거 없는 개념 질문은 4회 | 1회 |
@@ -610,7 +644,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - `numbers_supported`: 답변의 숫자가 인용한 근거에 모두 있는지 확인. "0.007%p 내렸고"처럼 말로 적은 하락은 음수로 바꿔 비교
 - 공시의 `source_key`는 접수번호. `public_docs`의 키와 같아 업종 관심 신호 적립(`record_chat_signals`)을 수정 없이 사용
 - 예정된 일정은 `body.facts`에 들어 있어 세 종류의 리포트 모두 일정 이름, 날짜, 일정 전 움직임으로 답변 가능
-- 종목 리포트는 상세 화면과 같은 `load_report`로 읽으므로 다시 계산한 등락률과 시장·업종 값(5-7)을 사용
+- 종목 리포트는 상세 화면과 같은 `load_report`로 읽으므로 다시 계산한 등락률과 요약에 쓴 값(5-7)을 사용
 - `body.facts`가 없는 리포트는 6번을 건너뛰고 다음 단계로 진행
 
 ### 8-3. 조건으로 찾는 질문 (CHT-05)
@@ -623,12 +657,15 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 값 | 검증 |
 |---|---|
-| `sector` | 리포트의 `base_date`에 맞는 `stock_sectors`에 있는 이름. 줄여 쓴 이름은 하나로 정해질 때만 인정 (예: "반도체 산업"은 "반도체 및 디스플레이", "IT 산업"은 인정하지 않음). 비어 있으면 산업군 리포트는 그 산업군, 시장 리포트는 24개 전체. 종목 리포트는 그 종목을 물으면 그 종목만, 시장 전체를 물으면 24개 전체. 리포트를 열지 않은 질문은 8-1의 `sectors`를 먼저 사용 |
+| `sector` | 리포트의 `base_date`에 맞는 `stock_sectors`에 있는 이름. 줄여 쓴 이름은 하나로 정해질 때만 인정 (예: "반도체 산업"은 "반도체 및 디스플레이", "IT 산업"은 인정하지 않음). "2차전지", "이차전지"는 "배터리"로 바꿔 비교. 비어 있으면 산업군 리포트는 그 산업군, 시장 리포트는 24개 전체. 종목 리포트는 그 종목을 물으면 그 종목만, 시장 전체를 물으면 24개 전체. 리포트를 열지 않은 질문은 8-1의 `sectors`를 먼저 사용 |
 | `event_types` | 사건 5종만 허용. 비어 있으면 5종 전체. 종목 리포트에서 그 종목을 물었는데 비어 있으면 5종 밖의 공시도 뜻하므로 검색으로 진행. DB 값은 `최대주주변경`이고 화면에는 "최대주주 변경"으로 표시. "자금 조달"은 유상증자와 전환사채 |
 | `months` | 1~12 (제안). 비어 있으면 1. 종목 리포트에서 그 종목을 묻고 기간을 적지 않으면 분류 지시문에 따라 12 |
 
+| `start_date`, `end_date` | `YYYY-MM-DD`. 있으면 `months` 대신 사용. `end_date`가 없거나 기준일보다 뒤면 기준일까지. 공시 수집 시작일(2021-12-01)보다 앞이거나 순서가 틀리면 조건 전체를 버림 |
+
+- `start_date`, `end_date`의 지시문(`EVENT_DATE_RULES`)은 질문에 달, 날짜, "지난달", "올해" 같은 말이 있을 때만 추가. 날짜가 없는 질문의 지시문은 `chat-v22`와 같음
 - 형식이 맞지 않거나 허용 값이 아니면 `event_filter`를 버리고 검색으로 진행
-- 조회 조건: 산업군, 사건 종류, 기간(4장의 최근 1개월과 같은 방식), `withdrawn_on`이 없거나 기준일보다 뒤
+- 조회 조건: 산업군, 사건 종류, 기간(4장의 최근 1개월과 같은 방식), `withdrawn_on`이 없거나 기준일보다 뒤. 지난 달을 물어도 철회 여부는 기준일로 판단
 - 기준일은 리포트의 `body.filing_date`. 리포트를 열지 않았으면 최신 시장 리포트의 값, 이 값이 없는 종목 리포트는 `base_date` 사용. 같은 조건의 건수가 산업군 리포트의 `body.events`와 일치
 - 답변 문장은 LLM 없이 코드로 작성: 조건과 기간, 전체 건수, 회사 수, 최근 공시 순서의 회사 최대 10개. 종목 리포트의 그 종목 질문은 종목명, 기간, 전체 건수, 최근 공시 최대 10건
 - 출처 카드는 회사마다 가장 최근 공시 1건이고 제목 앞에 회사 이름 표시. 종목 질문은 표시한 공시마다 1건. `answer_type`은 `events`
@@ -653,7 +690,42 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - `sector`가 비어 있으면 산업군 리포트는 그 산업군, 그 밖에는 전체. "전체"는 산업군 리포트에서도 24개 전체. 줄여 쓴 이름은 공시 조건 조회와 같은 방법으로 인정
 - 리포트의 `base_date`와 `body.filing_date`가 같은 판단만 사용. `filing_date`가 없는 리포트는 `base_date`가 같은 마지막 판단 사용. 저장된 판단이 없거나 조건이 맞지 않으면 다음 단계로 진행
 - 답변 문장은 LLM 없이 코드로 작성: 회사 수, 조건과 저장된 기준 문장, 기준일, 회사별 값. 값과 출처는 10곳까지(재무 부담이 있으면 5곳) 표시하고, 나머지는 이름만 표시. 전체 산업군에서 60곳을 넘으면 이름 대신 산업군별 회사 수 표시
-- 출처 카드는 사업보고서와 재무 부담의 가장 늦은 자금 조달 공시. 제목 앞에 회사 이름 표시. `answer_type`은 `events`
+- 출처 카드는 판단에 쓴 정기보고서와 재무 부담의 가장 늦은 자금 조달 공시. 제목 앞에 회사 이름 표시. `answer_type`은 `events`
+
+**관심 종목으로 좁히기**
+
+- 질문에 "관심 종목"이 있거나, 앞 질문이 관심 종목을 묻고 이번 질문에 "그중", "거기서", "그 회사"가 있으면 위의 두 조회를 `user_watchlist`의 종목으로 제한
+- 관심 종목은 서버에서만 조회하고 LLM에 보내지 않음. 지시문(`WATCHLIST_RULES`)에는 관심 종목 조건을 무시하라는 내용만 추가
+- 산업군은 질문에 적힌 이름만 사용. `sectors`는 분류 LLM이 짐작한 값일 수 있어 사용하지 않음
+
+**앞 답변의 회사로 좁히기**
+
+- 회사 목록을 답하면 조건에 맞는 회사 전체의 종목코드를 세션 대화의 `stocks`에 저장. 표시하지 못한 회사도 포함하고, API 응답에는 포함하지 않음
+- 바로 앞 답변에 `stocks`가 있고 질문에 "그중", "이 회사들", "거기서" 같은 말(`service.py`의 `PREVIOUS_LIST`)이 있으면 위의 두 조회를 그 종목으로 제한. 질문에 "관심 종목"도 있으면 두 목록에 모두 있는 종목만 사용
+- 이때만 지시문(`PREVIOUS_LIST_RULES`)을 추가해 새로 나온 조건만 받음. 앞 질문에 날짜가 있으면 `EVENT_DATE_RULES`도 추가해 같은 기간을 사용
+- `event_filter`와 `finding_filter`가 모두 없으면(예: "그중 부채비율이 가장 높은 곳은?") 좁히지 않고 기존 순서로 진행
+- `stocks`와 `more`는 바로 앞 답변에서만 사용하므로 새 대화를 저장할 때 이전 대화에서 지움
+
+**이어 보기**
+
+- 목록을 다 표시하지 못한 답변은 조회 조건, 다음 위치, 리포트 번호를 세션 대화의 `more`에 저장. API 응답에는 포함하지 않음
+- 질문이 이어 보기 표현만으로 되어 있으면(`service.py`의 `MORE`) 저장한 조건과 리포트로 다음 20개를 조회. 새 조건이 섞이면 처음부터 분류
+- 공시 조건 조회, 종목의 공시, 저장된 판단, 유상증자와 재무 부담의 목록에 적용
+
+**회사 하나의 부채비율** (`rights_burden.py`의 `answer_company_burden`)
+
+- 분류 결과에 회사가 있고 질문에 "부채비율"이 있으면 문서 검색보다 먼저 조회. 종목 리포트를 열었으면 리포트의 종목코드 사용
+- 값과 중앙값은 종목 리포트와 같은 계산(`stock_profile.py`의 `financial_comparison`). 리포트의 공시 기준일까지 접수된 가장 최근 사업보고서를 사용하고, 비교할 회사가 3곳보다 적으면 중앙값을 표시하지 않음
+- 중앙값과의 차이는 화면에 표시한 소수 첫째 자리 값끼리 계산. 출처 카드는 그 회사의 사업보고서
+- 유상증자를 함께 물으면 최근 12개월 유상증자 공시도 표시
+- 이유, 변화, 다른 재무 항목(`NOT_ONE_RATIO`)이나 최근 사업연도가 아닌 기간을 묻거나, 회사를 2곳 이상 적었거나, 사업보고서 자료가 없으면 다음 단계로 진행
+- 질문에 상장사 이름과 같은 말이 있으면 산업군 질문으로 답하기 전에 분류 결과를 확인. "대상 회사"처럼 분류 결과에 회사가 없으면 산업군 질문으로 처리
+
+**공시 뒤 주가** (`backend/app/chat/returns.py`)
+
+- 사건 종류, "뒤·이후" 같은 말, "주가·수익률"이 모두 있는 질문에 `event_returns`의 중앙값(5-9)으로 답변. 리포트의 `base_date`까지 끝난 기간만 사용
+- 특정 회사, 이유, 계산 방법, 회사 목록, 특정 기간, 매매를 묻는 질문에는 사용하지 않음
+- 산업군별로 나누지 않은 값이라 답변에 전체 산업군이라고 표시. 출처 카드 없음
 
 ### 8-4. 추천 질문 (CHT-06)
 
@@ -690,16 +762,19 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `/sectors/:name` | 산업군 1개 | `sectors/SectorPage.jsx` |
 | `/calendar` | 금융 캘린더. 달과 날짜는 `?month=&day=` | `calendar/CalendarPage.jsx` |
 | `/watchlist` | 관심 종목 | `watchlist/WatchlistPage.jsx` |
+| `/watchlist/report` | 관심 종목 종합 리포트 | `watchlist/WatchlistReportPage.jsx` |
 | `/account` | 계정 | `pages/AccountPage.jsx` |
 
 - 그 밖의 주소는 홈으로 이동
-- `/reports/`로 시작하는 주소와 `/sectors/:name`은 `layout/BackLayout.jsx`가 본문 위에 [뒤로가기] 표시. 앱 안의 이전 화면으로 이동하고, 이전 화면이 없으면 아래 주소로 이동
-  - `/reports/:id` → `/home`, `/reports/:id/relations` → `/reports/:id`, `/reports/stocks/:code` → `/watchlist`, `/sectors/:name` → `/sectors`
+- `/reports/`로 시작하는 주소, `/sectors/:name`, `/watchlist/report`는 `layout/BackLayout.jsx`가 본문 위에 [뒤로가기] 표시. 앱 안의 이전 화면으로 이동하고, 이전 화면이 없으면 아래 주소로 이동
+  - `/reports/:id` → `/home`, `/reports/:id/relations` → `/reports/:id`, `/reports/stocks/:code`와 `/watchlist/report` → `/watchlist`, `/sectors/:name` → `/sectors`
 
 ### 9-2. 구성 요소
 
 | 파일 | 내용 |
 |---|---|
+| `layout/SettingsMenu.jsx` | 헤더의 설정 메뉴. 마우스는 올리면, 터치와 키보드는 누르면 열림 |
+| `account/useAccountActions.jsx` | 비밀번호·관심 업종 변경, 로그아웃, 탈퇴와 그 모달. 설정 메뉴와 계정 화면이 함께 사용 |
 | `layout/IndexTicker.jsx` | 헤더의 코스피·코스닥. 선 그래프는 SVG로 직접 그림 |
 | `reports/ReportCards.jsx` | 홈 카드 2개와 산업군 흐름 카드 |
 | `reports/ReportPage.jsx` | 날짜, 제목, 요약, 리포트 종류별 항목, 분석, 확인할 점, 근거 목록. 401이면 로그인 안내, 404면 홈으로 가는 안내 |
@@ -722,6 +797,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `sectors/SectorsPage.jsx` | 24개 산업군 목록, 전체와 즐겨찾기 전환, 기간 버튼, 정렬, "리포트 있음" 표시 |
 | `sectors/SectorFolder.jsx` | 즐겨찾기의 조회와 추가·삭제 버튼. 목록과 산업군 1개 화면에서 사용 |
 | `sectors/SectorPage.jsx` | 흐름, 최신 리포트([자세히 보기], [챗봇에게 질문하기]), 지난 리포트. 리포트는 `RequireLogin`으로 보호 |
+| `watchlist/WatchlistReportPage.jsx` | 종합 리포트의 제목과 요약, 먼저 확인할 종목, 움직임 표, 공시, 보도자료와 뉴스, 주의할 점. `RequireLogin`으로 보호 |
 | `chat/chatContext.jsx` | 챗봇 창의 열림 상태와 질문 중인 리포트 |
 
 - 산업군 차트의 시장 수익률은 `return - excess`로 표시. 일별 시세를 추가로 저장하지 않음
@@ -764,12 +840,13 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 기능 | 구현한 범위 | 남은 작업 |
 |---|---|---|
-| RPT-06 종목 리포트 | 시장·업종·종목 요약, 종가와 등락률, 현재가와 핵심 지표, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 3개 |
+| RPT-06 종목 리포트 | 종목 등락, 공시·실적, 업종 요약, 종가와 등락률, 현재가와 핵심 지표, 업종 비교, 감사의견, 애널리스트 의견(5-7), 차트(5-8), 비슷한 사례(5-9) | 14장의 종목 리포트 항목 3개 |
 | RPT-07 관계 보기 | `claims`의 값과 근거로 그린 연결 그림 | - |
 | DAT-06 급변일 연결 | 적재와 화면 표시(5-8) | - |
 | DAT-07 사건 뒤 수익률 | 적재와 화면 표시(5-9) | - |
 | CAL-01, DAT-08 금융 캘린더 | 일정 수집, 달력 화면(5-10) | - |
 | GEN-07 일정 전 움직임 | 시장·산업군·종목 리포트와 챗봇 근거(5-10) | - |
+| WAT-03 관심 종목 종합 리포트 | 생성, 저장, 화면(5-11) | 기준값의 팀 확정. 기능 명세서의 "첫 버전 이후" 항목 |
 
 - 저장하는 표와 열, 자료의 한계는 데이터 명세서 12장
 
@@ -800,10 +877,10 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 
 | 파일 | 확인하는 내용 |
 |---|---|
-| `tests/test_sector_rules.py` | 규칙 7종, `filing_date`까지의 사건 집계, `audit_unknown`, 백엔드와 같은 상수 |
+| `tests/test_sector_rules.py` | 규칙 7종, 재무 규칙에 쓸 보고서 선택, `filing_date`까지의 사건 집계, `audit_unknown`, 백엔드와 같은 상수 |
 | `tests/test_report_build.py` | `body`와 `values`의 항목이 예시 자료와 같은 형식, 새 사건의 순서 |
 | `tests/test_report_common.py` | 문장 검사, 기본 문장, 문장에 맞는 근거 선택, `facts`, `values`의 `rule_name`과 `criteria`. 기준 문장을 LLM에 보내지 않음 |
-| `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률 제외. 2회 실패하면 빈 목록 |
+| `tests/test_report_issues.py` | 출처 없는 이슈, 금지 표현, 등락률, 조사 과정 설명 제외. 2회 실패하면 빈 목록 |
 | `tests/test_report_run.py` | 날짜 인자, 건너뛰기, 사건 추출 확인, 판단 저장 순서, 일부 실패 시 계속 진행 |
 | `tests/test_rule_findings.py` | 판단의 모든 대상과 근거 저장, 같은 기준일 교체, 저장 실패 시 이전 판단 유지. `RULE_FINDINGS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_ontology.py` | 온톨로지의 표, 키, 관계, 사건 종류가 DB 구조와 일치. 모든 규칙의 `criteria`가 `thresholds`의 항목을 빠짐없이 사용 |
@@ -812,7 +889,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_event_returns.py` | 기준일 선택, 시세가 빠진 기간 제외. 적재와 중앙값 조회는 `EVENT_RETURNS_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_financial_calendar.py` | 공시에서 날짜 추출, 정정 공시, 배당락일과 만기일, 제출 기한 뒤 기업설명회 제외, 10거래일 전 날짜, 일정 전 움직임 |
 | `tests/test_web_report.py` | 웹 검색 비교용 리포트의 저장과 이름 가리기, 업계 의견 근거의 제목 |
-| `tests/test_dart_corrected.py` | 정정된 사업보고서의 대상 선택, 보고서 단위 교체, 오래된 파일을 다시 적재해도 정정된 값 유지, 한 사업연도에 사업보고서가 2개인 회사. DB를 쓰는 3개는 `DART_CORRECTED_TEST_DSN`이 필요해 CI에서는 건너뜀 |
+| `tests/test_dart_corrected.py` | 정정된 정기보고서의 대상 선택, 보고서 단위 교체, 오래된 파일을 다시 적재해도 정정된 값 유지, 한 사업연도에 사업보고서가 2개인 회사. DB를 쓰는 4개는 `DART_CORRECTED_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_collect_incremental.py` | 공시, 재무제표, 시세의 이어받기. 시세 CSV의 변환, 기준가격과 원천 등락률이 맞지 않거나 없으면 둘 다 저장하지 않음. 전일 대비 값이 없는 CSV를 다시 적재해도 저장된 기준가격 유지 |
 | `tests/test_crontab.py`, `tests/test_run_all.py` | 실행 시각, `daily` 뒤 `news` 실행, 중복 실행 방지 |
 | `backend/tests/test_market.py` | 코스피·코스닥의 순서와 변화율, 최근 20거래일만 사용, 자료가 부족한 지수 제외, 비로그인 조회 |
@@ -823,9 +900,11 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_sector_folder.py` | 즐겨찾기의 추가, 삭제, 반복 요청, 없는 산업군, 회원별 분리, 홈의 관심 업종 유지 |
 | `backend/tests/test_report_chat.py` | 리포트 근거 답변, 숫자 대조, 없는 리포트에서 질문 수가 줄지 않음, 리포트를 열지 않은 질문의 리포트 선택과 검색 전환 |
 | `backend/tests/test_event_filter.py` | 조건 검증, 철회 제외, 리포트와 같은 건수, 0건 |
+| `backend/tests/test_chat_lists.py` | 이어 보기의 순서와 끝, 날짜 지정 기간과 철회, 날짜가 없는 질문의 지시문 유지, 관심 종목 제한, 앞 답변의 회사 안에서 다시 찾기, 회사 하나의 부채비율 질문과 유상증자를 함께 묻는 질문, 공시 뒤 주가 질문의 구분 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |
 | `backend/tests/test_stock_quote.py` | 핵심 지표 계산, 적자와 자본잠식, 거래정지, 유효 시간 동안 요청 공유, 시세나 실적을 받지 못한 경우, 비로그인 401, 404, 관심 종목의 시세를 요청 1건으로 조회 |
-| `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 시장·업종·종목 요약과 이슈 선택, 값이 없을 때의 문장, 늦게 저장된 시장·산업군 리포트 반영, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. |
+| `backend/tests/test_watchlist_report.py` | 두 글자 이름과 일반 낱말의 보도자료 연결, 먼저 확인할 종목의 순서, 새 공시 기간, 시장 리포트가 바뀔 때만 재생성, 회원별 분리. 동시 요청과 탈퇴 시 삭제는 `WATCHLIST_REPORT_TEST_DATABASE_URL`이 필요해 CI에서는 건너뜀 |
+| `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 종목·업종 요약과 이슈 선택, 주요 공시 선택과 실적 문장, 값이 없을 때의 문장, 늦게 저장된 시장·산업군 리포트 반영, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. |
 
 - 백엔드의 사건 5종 목록(`chat/events.py`)이 `shared/ontology.json`과 같은지는 테스트로 확인하지 않음
 
@@ -837,16 +916,17 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 
 - 기존 챗봇 평가 코드(`rag_goal_eval.py`, `rag_goal_questions.csv`, `chat_eval.py`)는 이 저장소에 없음
 - 질문 55개 중 46개 사용. 학습 자료 질문 9개(L07 ~ L15)는 이 서비스에 없는 학습 문항이 출처라 제외
-- 스톡냥이의 마지막 기록(55개 기준 근거 일치 40건 중 38건, 거절 15건 중 15건)은 챗봇 프롬프트 `chat-v10`의 결과. 현재 코드는 `chat-v22`
+- 스톡냥이의 마지막 기록(55개 기준 근거 일치 40건 중 38건, 거절 15건 중 15건)은 챗봇 프롬프트 `chat-v10`의 결과. 현재 코드는 `chat-v24`
 
 ## 14. 남은 작업과 알려진 문제
 
 | 항목 | 위치 | 영향 |
 |---|---|---|
-| 리포트를 열고 산업군을 다른 말로 물으면 찾지 못함 | `chat/events.py`의 `match_sector`가 산업군 이름에 들어 있는 말만 인정 | 종목·시장 리포트를 열고 "2차전지 산업"의 공시를 물으면 "정확한 정보를 찾지 못했어요"로 답변. 리포트를 열지 않은 질문은 LLM이 산업군 목록에서 골라 조회됨 |
+| 리포트를 열고 산업군을 다른 말로 물으면 찾지 못함 | `chat/events.py`의 `match_sector`가 산업군 이름에 들어 있는 말과 "2차전지"만 인정 | 종목·시장 리포트를 열고 "조선 산업"의 공시를 물으면 "정확한 정보를 찾지 못했어요"로 답변. 리포트를 열지 않은 질문은 LLM이 산업군 목록에서 골라 조회됨 |
 | 기준가격 채우기 (종목 리포트, 산업군 기간 수익률) | 이미 적재한 기간은 데이터 명세서 12장의 방법으로 채움. EC2의 DB는 2026-11-26 ~ 12-28의 22거래일을 채움 (2026-12-30) | EC2에서는 종목 리포트의 최근 20거래일 등락률을 계산할 수 있음. 3개월, 6개월 산업군 수익률은 기준가격이 없는 거래일에 기존 분할·병합 보정을 사용. 채우지 않은 DB에서는 최근 20거래일 등락률을 표시하지 못함 |
 | 기존 챗봇 회귀 평가 | 13장의 평가 코드 가져오기 | 챗봇 수정 뒤 일반 질문의 정확도를 측정하지 않음. 리포트를 열지 않은 질문도 `chat-v14`부터 리포트를 먼저 사용하므로 다시 평가 필요. 리포트 질문 20개는 [평가 질문](../eval/chatbot_eval.md) 6장에서 확인 |
 | 쓰지 않는 코드 제거 | 10장 | - |
+| 분기 누적 금액의 서버 적재 | 서버 DB의 `thstrm_add_amount`, `frmtrm_add_amount`가 비어 있으면 분기보고서의 원본 파일(`financials.jsonl`)로 `load_raw.py financials` 실행. 서버에 원본이 있는지 확인 필요 | 채우기 전까지 서버의 재무 부담과 실적 전환은 2025년 사업보고서로 판단 |
 | 금융 캘린더의 서버 반영 | EC2에 마이그레이션 `0011`과 새 코드 배포. 첫 `update_calendar`는 최근 60일 공시 약 1,100건을 읽어 10분 안팎 추가 | 배포 전까지 서버의 화면과 리포트에 일정이 없음 |
 | 장 중과 장외 시간의 실시간 시세 확인 | `stock_quote.py`의 `parse_quote`. 2026-12-31 휴장일의 응답과 가짜 응답으로만 확인 | 2027-01-04 장 중에 장 상태와 10초 갱신, 16:00 ~ 20:00에 현재가와 시각을 확인해야 함 |
 | 서버 운영 검증 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) | EC2에서 `daily` 뒤에 이어서 실행하는 `news`, 일요일 `weekly`의 첫 예약 실행 | `daily`의 첫 예약 실행은 2026-12-30 06:00 ~ 06:06에 모두 성공. `news`는 12-31, `weekly`는 2027-01-03이 첫 실행 |
@@ -855,6 +935,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 
 | 항목 | 제안 | 이유 |
 |---|---|---|
+| WAT-03의 기준값 | 등락률 ±5%, 산업군과의 차이 3%p, 새 공시와 보도자료 최대 7일, 먼저 확인할 종목의 순서 | 자료로 알맞은 값을 비교하지 않고 정한 값 |
 | `daily` 시작 시각 | 06:00으로 설정. EC2 소요 시간은 약 6분 ([데이터 수집](../ops/data_collection.md) 2장) | 리포트가 `daily` 직후에 생성되므로 `daily`의 소요 시간만큼 리포트가 늦어짐 |
 
 알려진 한계

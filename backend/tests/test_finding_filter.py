@@ -102,6 +102,17 @@ def test_different_rules_must_all_match(db_session):
     assert result.sources[0]['published_at'] == '2026-03-20' and [s['n'] for s in result.sources] == [1, 2, 3, 4]
 
 
+def test_quarter_report_is_named_with_the_annual_report(db_session):
+    '''감사 위험은 사업보고서, 재무 부담은 분기보고서로 판단하므로 둘 다 표시'''
+    rid = open_report(db_session)
+    rule, values = burden()
+    with db_session() as db:
+        save(db, [('000001', GOODS, audit('한정')),
+                  ('000001', GOODS, (rule, {**values, 'fiscal_year': 2026, 'report_name': '2026년 3분기보고서'}))])
+    result = answer(db_session, rid, ['감사 위험', '재무 부담'])
+    assert '기준: 2025년 사업보고서, 2026년 3분기보고서, 시세 2026-12-28' in result.text
+
+
 @pytest.mark.parametrize('conditions,expected', [
     (['감사 위험'], ['회사000001', '회사000002', '회사000003']),
     (['의견거절', '한정'], ['회사000001', '회사000002']),
@@ -205,3 +216,17 @@ def test_other_questions_keep_existing_flow(client, use, db_session, saved, rout
             save(db, ROWS)
     use(route_with(['감사 위험'], **route), FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     assert ask_report(client, rid, '감사의견을 확인해야 하는 회사가 있어?').json()['answer_type'] == expected
+
+
+def test_reclassified_turn_is_explained(db_session):
+    rid = open_report(db_session)
+    rule, values = turn('흑자 전환')
+    with db_session() as db:
+        save(db, [('000001', GOODS, (rule, {**values, 'reclassified': True})), ('000005', GOODS, (rule, {**values, 'reclassified': False}))])
+    result = answer(db_session, rid, ['흑자 전환'])
+    assert listed(result) == ['회사000001', '회사000005']  # 판단은 그대로 유지
+    assert '손익 재분류 영향이 있는 1곳: 회사000001.' in result.text
+    with db_session() as db:
+        db.query(RuleFinding).delete()
+        save(db, [('000001', GOODS, turn('흑자 전환'))])  # 표시를 저장하기 전의 판단
+    assert '재분류' not in answer(db_session, rid, ['흑자 전환']).text

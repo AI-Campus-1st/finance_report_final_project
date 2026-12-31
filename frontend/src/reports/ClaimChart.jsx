@@ -1,9 +1,9 @@
 // 분석 문장 옆의 그래프와 표 (RPT-01·RPT-02). 저장된 계산 값(claim.values)만 사용하고 새로 계산하지 않음
 // - 막대: 산업 동반 움직임, 종목 고유 움직임, 의견과 흐름 비교, 사건 집중, 재무 부담. 비교하는 값은 세로선으로 표시
-// - 표: 실적 전환(두 해의 영업이익), 감사 위험(사유)
+// - 표: 실적 전환(두 기간의 영업이익), 감사 위험(사유)
 // - 등락률 막대는 오르면 빨강, 내리면 파랑. 건수와 비율은 방향이 없어 와인색
 // - 값을 모두 글자로 함께 표시해 막대는 화면 읽기 프로그램에 읽히지 않음
-import { Change, auditReasons, signed } from './common.jsx'
+import { Change, RECLASSIFIED, auditReasons, signed } from './common.jsx'
 
 const count = (x) => `${x.toLocaleString('ko-KR')}건`
 const ratio = (x) => `${x.toFixed(2)}%`
@@ -101,9 +101,10 @@ function Bars({ spec, items, note }) {
   )
 }
 
-function EarningsTable({ items, note }) {
-  const year = items[0].fiscal_year
-  return (
+function EarningsTable({ items, note, values }) {
+  const { fiscal_year: year, period = `${year}년`, previous_period: previous = `${year - 1}년` } = items[0]
+  const reclassified = values.reclassified ?? [] // 표에 없는 회사도 포함
+  const table = (
     <div className="table-scroll claim-figure" tabIndex={0} role="region" aria-label="영업이익 비교 표">
       <table className="table">
         <caption>
@@ -112,8 +113,8 @@ function EarningsTable({ items, note }) {
         <thead>
           <tr>
             <th scope="col">회사</th>
-            <th scope="col">{year - 1}년</th>
-            <th scope="col">{year}년</th>
+            <th scope="col">{previous}</th>
+            <th scope="col">{period}</th>
             <th scope="col">변화</th>
           </tr>
         </thead>
@@ -123,11 +124,29 @@ function EarningsTable({ items, note }) {
               <th scope="row">{i.stock_name}</th>
               <td>{eok(i.previous_operating_income)}</td>
               <td>{eok(i.operating_income)}</td>
-              <td>{i.turn}</td>
+              <td>
+                {i.turn}
+                {i.reclassified && (
+                  <>
+                    <br />
+                    <span className="small muted">{RECLASSIFIED}</span>
+                  </>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+    </div>
+  )
+  if (reclassified.length === 0) return table
+  return (
+    <div className="claim-figure">
+      {table}
+      <p className="small muted">
+        {RECLASSIFIED}이 있는 회사 {reclassified.length}곳: {reclassified.join(', ')}. 비용이나 사업을 다시 분류하면서 흑자와 적자가
+        달라졌을 수 있어 공시 원문을 함께 확인해 주세요.
+      </p>
     </div>
   )
 }
@@ -166,5 +185,5 @@ export default function ClaimChart({ claim }) {
   const { count: total, items } = claim.values
   const note = total > items.length ? `. 전체 ${total}개 중 ${items.length}개` : ''
   const Table = TABLES[claim.rule]
-  return Table ? <Table items={items} note={note} /> : <Bars spec={BARS[claim.rule]} items={items} note={note} />
+  return Table ? <Table items={items} note={note} values={claim.values} /> : <Bars spec={BARS[claim.rule]} items={items} note={note} />
 }

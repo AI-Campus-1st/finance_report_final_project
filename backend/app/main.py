@@ -32,6 +32,7 @@ from app.sectors import router as sectors_router
 from app.stock_quote import router as stock_quote_router
 from app.stock_reports import router as stock_reports_router
 from app.watchlist import router as watchlist_router
+from app.watchlist_report import router as watchlist_report_router
 
 
 @asynccontextmanager
@@ -57,6 +58,7 @@ app.include_router(sectors_router)
 app.include_router(interest_router)
 app.include_router(analyst_router)
 app.include_router(watchlist_router)
+app.include_router(watchlist_report_router)
 app.include_router(peers_router)
 app.include_router(chat_router)
 app.include_router(glossary_router)

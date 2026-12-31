@@ -1,5 +1,6 @@
 // 관심 종목 관리 (WAT-01, docs/spec/functions.md 4-4)
 // - 주요 메뉴 [관심 종목]. 로그인 사용자만
+// - 종합 리포트 카드: 등록한 종목이 있고 오늘의 리포트가 있을 때 맨 위에 표시 (WAT-03)
 // - 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
 // - 종목 목록: 종목명, 현재가와 등락률, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](WAT-02), 휴지통 아이콘(삭제), "N / 30종목"
 // - 개인정보 안내
@@ -13,12 +14,48 @@ import useDebounced from '../hooks/useDebounced.js'
 import useQuote from '../hooks/useQuote.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { STATUS, quoteTime, won } from '../reports/StockQuote.jsx'
-import { Change } from '../reports/common.jsx'
+import { Change, SignedText, shortDate } from '../reports/common.jsx'
 import { trendLine } from './watchSummary.js'
 
 const WATCHLIST_LIMIT = 30 // 서버(backend/app/watchlist.py)와 같은 값
 const SEARCH_DELAY_MS = 300
 const NO_MATCH = '일치하는 종목이 없어요. 종목명이나 6자리 코드를 확인해 주세요'
+
+/* ---------- 종합 리포트 카드 ---------- */
+
+// 날짜는 종합 리포트가 함께 쓰는 오늘의 리포트 기준. 불러오지 못하면 카드를 표시하지 않음
+function ReportEntry({ count }) {
+  const [market, setMarket] = useState(null)
+
+  useEffect(() => {
+    let alive = true
+    api
+      .reportsToday()
+      .then((d) => alive && setMarket(d.market))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  if (!market) return null
+  return (
+    <div className="card entry-card">
+      <div>
+        <p className="meta">
+          <span>오늘의 종합 리포트</span>
+          <span>{shortDate(market.report_date)}</span>
+          <span>시세 기준 {shortDate(market.base_date)}</span>
+        </p>
+        <h2 className="section-title">내 관심 종목에서 확인할 일을 모아 보세요</h2>
+        <p className="muted">등록한 {count}종목의 움직임, 새 공시, 관련 보도자료와 뉴스</p>
+      </div>
+      <Link to="/watchlist/report" className="button primary block-mobile">
+        종합 리포트 보기
+      </Link>
+    </div>
+  )
+}
 
 /* ---------- 종목 검색 ---------- */
 
@@ -121,7 +158,7 @@ function WatchRow({ stock, quote, trend, onRemove, onOpinion, busy }) {
           <span>{stock.sector}</span>
           <span>{stock.added_on} 등록</span>
         </p>
-        {trend && <p className="small">{trend}</p>}
+        {trend && <p className="small"><SignedText>{trend}</SignedText></p>}
         {lacking && !trend && <p className="small muted">데이터가 쌓이면 최근 1개월 비교를 볼 수 있어요</p>}
       </div>
       <div className="watch-actions">
@@ -220,6 +257,7 @@ function WatchlistBody() {
 
   return (
     <>
+      {count > 0 && <ReportEntry count={count} />}
       <div className="stack">
         <StockSearch
           inputRef={inputRef}
@@ -245,7 +283,7 @@ function WatchlistBody() {
         </div>
         {count > 0 && <QuoteStatus {...quotes} />}
         {items.length === 0 ? (
-          <p className="notice">관심 종목을 등록하면 현재가, 최근 1개월 비교, 애널리스트 의견을 볼 수 있어요</p>
+          <p className="notice">관심 종목을 등록하면 현재가, 종합 리포트, 최근 1개월 비교, 애널리스트 의견을 볼 수 있어요</p>
         ) : (
           <ul className="list">
             {items.map((s) => (
@@ -263,7 +301,7 @@ function WatchlistBody() {
         )}
       </section>
 
-      <p className="small muted">관심 종목은 현재가, 최근 1개월 비교, 애널리스트 의견 보기에만 쓰여요. 보유 수량과 금액은 받지 않아요</p>
+      <p className="small muted">관심 종목은 현재가, 종합 리포트, 최근 1개월 비교, 애널리스트 의견 보기에만 쓰여요. 보유 수량과 금액은 받지 않아요</p>
       {opinion && <AnalystStockModal stock={opinion} onClose={() => setOpinion(null)} />}
     </>
   )

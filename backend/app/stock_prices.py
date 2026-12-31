@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.models import RawPrice, Report, ReportClaim
 from app.stock_summary import stock_summary
 
-RULE_VERSION = 'stock-price-v3'
+RULE_VERSION = 'stock-price-v4'
 LONG_PERIOD = 20
 PRICE_LIMIT = Decimal('30.10')
 
@@ -87,7 +87,8 @@ def corrected_stock_view(db: Session, report: Report, claims: list[ReportClaim])
         if report.body.get('close') is not None:
             facts = [f'{name} 종가는 {report.body["close"]:,.2f}원이에요.']
         facts.append('원천 시세가 없어 등락률을 확인할 수 없어요.')
-    summary, basis = stock_summary(db, report.stock_code, name, report.base_date, facts, revised, prices, report.report_date)
+    summary, basis = stock_summary(db, report.stock_code, name, report.base_date, facts, revised, prices, report.report_date,
+                                   (report.body.get('profile') or {}).get('financial'))
     ids = {c.seq: c.claim_id for c in claims}
     for claim in revised:
         claim.claim_id = ids.get(claim.seq, -(report.report_id * 10 + claim.seq))

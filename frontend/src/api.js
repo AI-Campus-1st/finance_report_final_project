@@ -50,6 +50,7 @@ export const api = {
   watchlist: () => request('/api/me/watchlist'),
   addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
   removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
+  openWatchlistReport: () => request('/api/me/watchlist/report', { method: 'POST' }), // 종합 리포트 (WAT-03)
   watchlistQuotes: () => request('/api/me/watchlist/quotes'), // 종목코드별 현재가와 등락률
   watchlistSectorTrends: () => request('/api/me/watchlist/sector-trends'),
 

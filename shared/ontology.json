@@ -1,12 +1,12 @@
 {
-  "version": "ontology-v1",
+  "version": "ontology-v2",
   "entities": {
     "market": {"name": "시장", "table": "raw_indicators", "key": ["indicator_code"]},
     "sector": {"name": "산업군", "table": "stock_sectors", "key": ["sector_name"]},
     "company": {"name": "회사", "table": "stock_sectors", "key": ["stock_code"]},
     "disclosure": {"name": "공시", "table": "raw_disclosures", "key": ["rcept_no"]},
     "event": {"name": "사건", "table": "events", "key": ["rcept_no"], "types": ["유상증자", "전환사채", "최대주주변경", "감자", "회사분할"]},
-    "financial": {"name": "재무", "table": "raw_financials", "key": ["corp_code", "bsns_year"]},
+    "financial": {"name": "재무", "table": "raw_financials", "key": ["corp_code", "bsns_year", "reprt_code"]},
     "audit": {"name": "감사의견", "table": "raw_audit_opinions", "key": ["corp_code", "bsns_year"]},
     "analyst_opinion": {"name": "애널리스트 의견", "table": "raw_analyst_opinions", "key": ["broker", "post_id"]},
     "price_move": {"name": "주가 움직임", "table": "raw_prices", "key": ["stock_code", "trade_date"]},
@@ -65,7 +65,7 @@
     "financial_burden": {
       "name": "재무 부담",
       "judgment": "확인이 필요한 회사",
-      "criteria": "부채비율이 산업군 {debt_ratio_quantile}이고, 최근 {event_months}개월에 {event_types} 공시가 있음. {excluded_sectors} 산업군은 제외",
+      "criteria": "최근 정기보고서의 부채비율이 산업군 {debt_ratio_quantile}이고, 최근 {event_months}개월에 {event_types} 공시가 있음. {excluded_sectors} 산업군은 제외",
       "risk": true,
       "paths": [["sector", "company", "financial"], ["sector", "company", "disclosure", "event"]],
       "thresholds": {"debt_ratio_quantile": 0.75, "event_months": 6, "event_types": ["유상증자", "전환사채"], "excluded_sectors": ["금융"]},
@@ -74,7 +74,7 @@
     "earnings_turn": {
       "name": "실적 전환",
       "judgment": "실적 변화",
-      "criteria": "사업보고서의 영업이익이 전년과 비교해 흑자에서 적자로, 또는 적자에서 흑자로 바뀜",
+      "criteria": "최근 정기보고서의 연초부터 누적한 영업이익이 전년 같은 기간과 비교해 흑자에서 적자로, 또는 적자에서 흑자로 바뀜",
       "paths": [["sector", "company", "financial"]],
       "thresholds": {},
       "watch": "다음 정기보고서의 영업이익"

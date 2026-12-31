@@ -342,6 +342,16 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .toggle { display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; margin-top: var(--space-sm); font-weight: 550; }
 .icon-chevron { flex: none; color: var(--gray); }
 
+/* 헤더의 설정 메뉴. 버튼과 메뉴 사이 8px도 메뉴 영역(::before)이라 마우스가 지나가도 닫히지 않음 */
+.settings { position: relative; }
+.settings-menu { position: absolute; top: calc(100% + 8px); right: 0; width: 240px; padding: 16px 8px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--canvas); box-shadow: var(--shadow-float); }
+.settings-menu::before { content: ''; position: absolute; left: 0; right: 0; top: -9px; height: 9px; }
+.settings-menu > :first-child { padding: 0 12px 12px; border-bottom: 1px solid var(--line); }
+.settings-menu ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.settings-menu li > * { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 44px; padding: 8px 12px; border: none; border-radius: var(--radius-sm); background: none; font-size: 0.9375rem; font-weight: 600; text-align: left; text-decoration: none; }
+.settings-menu .is-danger { color: var(--orange); }
+@media (hover: hover) { .settings-menu li > :not(:disabled):hover { background: var(--surface-2); } }
+
 /* 헤더의 코스피·코스닥 */
 .index-ticker { display: flex; gap: var(--space-md); margin: 0 var(--space-xs) 0 0; padding: 0; list-style: none; white-space: nowrap; font-size: 0.8125rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .index-ticker > li { display: flex; align-items: center; gap: var(--space-xs); }
@@ -403,6 +413,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .claim-main.has-chart { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .claim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); margin-bottom: 4px; }
 .claim-figure { min-width: 0; margin: 0; }
+.claim-figure > p { margin: var(--space-xs) 0 0; }
 @media (max-width: 1039px) { .claim-main.has-chart { grid-template-columns: minmax(0, 1fr); } }
 
 /* 분석 문장의 막대: 0에서 시작하고 비교하는 값은 세로선. 639px 이하는 막대를 이름과 값 아래에 배치 */
@@ -644,4 +655,23 @@ a.relation-node .relation-label { text-decoration: underline; text-decoration-co
   .calendar-day { justify-items: center; padding: 6px 0; }
   .calendar-mark { display: none; }
   .calendar-count { display: block; }
+}
+
+/* 관심 종목 종합 리포트 (WAT-03) */
+.entry-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.pick-list { list-style: none; }
+.list-row > .pick { display: flex; gap: 14px; }
+.pick-number { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--wine-tint); color: var(--wine); font-size: 0.875rem; }
+.move-table .change { white-space: nowrap; }
+.stock-group { padding: 16px 0; }
+.stock-group:last-child { padding-bottom: 0; }
+.stock-group h3 { margin: 0; font-size: 1rem; }
+.stock-group .source-row { padding: 12px 0; }
+.stock-boxes { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.stock-boxes li { padding: 10px 14px; border-radius: var(--radius-sm); background: var(--surface-2); }
+@media (max-width: 639px) {
+  .entry-card { grid-template-columns: 1fr; }
+  .pick-list .list-row { flex-direction: column; align-items: stretch; }
+  .pick-list .button { align-self: flex-start; margin-left: 42px; }
+  .move-table th:last-child, .move-table td:last-child { padding-right: 0; }
 }

@@ -14,7 +14,7 @@
 |---|---|---|
 | 외부 출처, API 키 | 금융 일정의 공식 페이지 (3-5). API 키는 없음 | 스톡냥이의 수집 코드와 `.env` 항목. 이슈는 기존 뉴스 카드의 웹 검색 사용 |
 | 수집 범위 | 2026년부터 분기·반기 재무제표 | 같은 DART API와 `raw_financials` |
-| DB 표 | `events`(`0002`), `reports`, `report_claims`(`0004`), `event_links`(`0006`), `event_returns`(`0007`), `rule_findings`(`0009`), `user_sector_folder`(`0010`), `calendar_events`(`0011`) | 항목별 값은 JSONB 열에 저장 |
+| DB 표 | `events`(`0002`), `reports`, `report_claims`(`0004`), `event_links`(`0006`), `event_returns`(`0007`), `rule_findings`(`0009`), `user_sector_folder`(`0010`), `calendar_events`(`0011`), `user_watchlist_reports`(`0012`) | 항목별 값은 JSONB 열에 저장 |
 | DB 열 | `raw_financials`의 누적·전년 동기 금액 3개(`0003`), `reports.stock_code`(`0005`), `raw_prices`의 `reference_price`, `source_change_pct`(`0008`) | - |
 | 정의 파일 | `shared/ontology.json` (개체, 관계, 규칙), `shared/financial_calendar.csv` (금융 일정) | - |
 
@@ -28,7 +28,7 @@
 | 이슈 | `reports.body.issues` | 이슈 표, 기사 본문, 기사 날짜 |
 | 업계 의견 한 줄 요약 | `mart_analyst_summaries.headline` | 리포트용 LLM 호출 |
 | 리포트 기준 질문의 근거 (CHT-04) | `reports.body`의 `facts`, `analyst`, `issues`, `report_claims.evidence` | 리포트 임베딩 |
-| 조건으로 찾는 질문 (CHT-05) | `events`와 `stock_sectors` | 집계 표 |
+| 조건으로 찾는 질문 (CHT-05) | `events`와 `stock_sectors`. 관심 종목으로 좁히면 `user_watchlist`, 공시 뒤 주가는 `event_returns`, 회사의 부채비율은 `raw_financials` | 집계 표 |
 | 자유 질문의 검색 자료 (CHT-02) | 스톡냥이 DB의 `public_docs`를 변환해 복사 (8-1) | 전체 임베딩 |
 | 홈에 표시할 관심 업종 | `user_sector_prefs`, `user_sector_signals` | 새 회원 표 |
 | 화면 개발용 자료 | `tests/fixtures/report_*.json`, `pipeline/load_sample_reports.py` | 별도 시험 자료 |
@@ -51,7 +51,7 @@ raw_* -> events, stock_sectors, mart_*
 raw_*, events, stock_sectors, mart_* -> reports, report_claims -> 화면, 챗봇
                                         -> rule_findings
 LLM 웹 검색 -> reports.body.issues
-raw_prices, stock_sectors, reports.body (시장, 산업군) -> reports, report_claims (종목 리포트. 백엔드가 처음 조회할 때 저장)
+raw_prices, stock_sectors, raw_disclosures, reports.body (시장, 산업군) -> reports, report_claims (종목 리포트. 백엔드가 처음 조회할 때 저장)
 raw_prices, raw_disclosures, reports.body.issues -> event_links -> 종목 리포트의 차트
 events, raw_prices, stock_sectors -> event_returns -> 종목 리포트의 비슷한 사례
 공시 원문, shared/financial_calendar.csv -> calendar_events -> 캘린더 화면, reports.body.calendar
@@ -73,7 +73,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 
 ### 3-1. 자동 수집
 
-단계 이름은 `pipeline/run_all.py`의 `STEPS` 기준. 스톡냥이와 다른 점은 재무제표의 분기·반기 수집, 한국거래소 보도자료의 매일 수집, 정정된 사업보고서의 재수집, 새 공시의 유형 판정
+단계 이름은 `pipeline/run_all.py`의 `STEPS` 기준. 스톡냥이와 다른 점은 재무제표의 분기·반기 수집, 한국거래소 보도자료의 매일 수집, 정정된 정기보고서의 재수집, 새 공시의 유형 판정
 
 | 자료 | 출처 | 수집 / 적재 단계 | 원본 파일 (`data/raw/`) | 저장 표 | 주기 |
 |---|---|---|---|---|---|
@@ -91,7 +91,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 한국거래소 보도자료 | 한국거래소 홈페이지 | `collect_press_krx` | `press/krx/` | `raw_press_releases` (`krx`) | 매일 |
 | 회사 고유번호 | DART `corpCode.xml` | `collect_corp_codes` / `load_corp_codes` | `dart/corp_codes.csv` | `raw_corp_codes` | 매주 |
 | 재무제표, 감사의견 | DART `fnlttSinglAcntAll`, `accnutAdtorNmNdAdtOpinion` | `collect_financials` / `load_financials` | `dart/full/*.jsonl` | `raw_financials`, `raw_audit_opinions` | 매주 |
-| 정정된 사업보고서의 재무제표, 감사의견 | 위와 같음 | `refresh_corrected_reports` | 위와 같음 | 위와 같음 | 매일 |
+| 정정된 정기보고서의 재무제표, 사업보고서의 감사의견 | 위와 같음 | `refresh_corrected_reports` | 위와 같음 | 위와 같음 | 매일 |
 
 - 시세와 지수는 다음 영업일 13시 이후 공개. 리포트의 시세 기준일이 직전 거래일보다 한 거래일 앞서는 이유
 - 투자자별 순매수는 시장 전체의 값. 종목별·산업군별 값, KOSDAQ의 개인·기관 값, 개인·기관의 일별 값은 없음
@@ -104,7 +104,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 - 공시 원문은 주요사항보고서 전체와, 제목에 위험 관련 단어가 있는 거래소 공시만 수집. 거래소 공시인 최대주주변경은 이 단어 목록에 포함
 - 재무제표는 연결을 먼저 요청하고, 없으면 별도를 저장
 - 재무제표와 감사의견은 한 번 받은 보고서를 다시 요청하지 않음. 정정된 값은 `refresh_corrected_reports` 단계(`pipeline/collect/dart_corrected.py`)가 반영
-  - 대상: 최근 60일에 나온 [기재정정] 사업보고서 중 접수번호가 DB의 재무제표나 감사의견보다 뒤인 것. [첨부정정]은 DART API가 정정 전 값을 그대로 주므로 제외. 분기·반기보고서는 분석 규칙이 쓰지 않아 제외
+  - 대상: 최근 60일에 나온 [기재정정] 정기보고서 중 접수번호가 DB의 재무제표나 감사의견보다 뒤인 것. [첨부정정]은 DART API가 정정 전 값을 그대로 주므로 제외
   - 저장된 보고서를 통째로 교체. 원본 파일에는 정정 전·후 응답이 모두 남고, 적재할 때 마지막 응답 사용. 저장된 접수번호가 더 뒤이면 적재하지 않음
   - 이미 만든 리포트는 바뀌지 않음
 - 이어 받는 위치는 DB가 아니라 `data/raw/`의 원본 파일로 정함. DB만 복원한 컴퓨터에서는 첫 수집 전에 `pipeline/collect/restore_state.py`로 이어받기 기록을 만듦. 만들지 않으면 공시를 2021년, 재무제표를 2015년부터 다시 받음
@@ -196,7 +196,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
   - EPS: 34개 종목에서 네이버 분기 EPS 4개의 합과 5% 이내로 같음
   - BPS: DART 2026년 3분기 지배기업 자본을 상장주식 수(우선주 포함)로 나눈 값과의 차이는 중앙값 0.46%, 3개 종목은 10% 초과. 자기주식을 세는 방법이 다른 것으로 추정
 - ROE는 네이버 화면의 값과 다름. 네이버의 분기 ROE는 적자인데 양수인 종목이 있어(우리기술 EPS -162원, ROE 19.05%) 함께 표시하는 EPS, BPS로 계산
-- `raw_financials`를 쓰지 않는 이유: 2026년 분기 누적 금액(7-1)이 로컬과 서버 DB에 채워져 있지 않아 최근 4분기 순이익을 계산할 수 없고, 재무제표는 매주 수집
+- `raw_financials`를 쓰지 않는 이유: 2026년 분기 누적 금액(7-1)이 로컬과 서버 DB에 채워져 있지 않아(2026-12-31) 최근 4분기 순이익을 계산할 수 없고, 재무제표는 매주 수집
 - Yahoo Finance(`https://query1.finance.yahoo.com/v8/finance/chart/{종목코드}.KS`)를 쓰지 않는 이유: 응답은 하지만 2026-12-30 삼성전자의 마지막 값이 15:30의 176,100원으로 네이버의 176,500원(20:00)과 다르고, 장 상태와 EPS, BPS가 없음
 - 전 거래일 대비 값은 KRX 공식 종가 기준. 장이 끝난 뒤의 현재가는 다음 영업일에 공개되는 KRX 공식 종가와 다를 수 있음
 - 로컬과 서버(EC2)에서 모두 응답 확인. 휴장일에 확인했으므로 장 중과 16:00 ~ 20:00의 응답은 확인 전
@@ -231,9 +231,9 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|---|---|
 | 2,786건 | 2,185건 | 1,068건 | 417건 | 162건 |
 
-### 4-2. 표 41개의 사용 구분
+### 4-2. 표 42개의 사용 구분
 
-`0001`의 33개와 이 저장소에서 추가한 8개
+`0001`의 33개와 이 저장소에서 추가한 9개
 
 | 구분 | 표 | 개수 |
 |---|---|---|
@@ -241,7 +241,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 유지: 가공 자료 | `stock_sectors`, `mart_sector_trend`, `mart_analyst_summaries`, `mart_disclosure_labels`, `mart_price_adjust_events`, `glossary` | 6 |
 | 유지: 회원 | `users`, `sessions`, `login_attempts`, `llm_usage`, `user_watchlist`, `user_sector_prefs`, `user_sector_signals`, `user_activity_days` | 8 |
 | 유지: 검색, 운영 | `public_docs`, `pipeline_runs` | 2 |
-| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns`, `rule_findings`, `user_sector_folder`, `calendar_events` | 8 |
+| 신규 | `events`, `reports`, `report_claims`, `event_links`, `event_returns`, `rule_findings`, `user_sector_folder`, `calendar_events`, `user_watchlist_reports` | 9 |
 | 화면에서 호출하지 않는 API만 조회 | `news_briefs` | 1 |
 | 적재되지만 서비스에서 조회하지 않음 | `raw_corp_info`, `mart_sector_leaders`, `raw_market_actions`, `mart_price_jumps` | 4 |
 | 비어 있음 | `corp_master`, `raw_kind_managed`, `raw_delisting` | 3 |
@@ -312,7 +312,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 회사 | `stock_sectors` | `stock_code` |
 | 공시 | `raw_disclosures` | `rcept_no` |
 | 사건 | `events` | `rcept_no` |
-| 재무 | `raw_financials` | `corp_code`, `bsns_year` |
+| 재무 | `raw_financials` | `corp_code`, `bsns_year`, `reprt_code` |
 | 감사의견 | `raw_audit_opinions` | `corp_code`, `bsns_year` |
 | 애널리스트 의견 | `raw_analyst_opinions` | `broker`, `post_id` |
 | 주가 움직임 | `raw_prices` | `stock_code`, `trade_date` |
@@ -339,7 +339,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 이슈 - 언급 -> 산업군, 회사 | `issues`의 `sectors`, `companies` |
 | 분석 문장 - 근거 -> 공시, 주가 움직임, 의견 | `report_claims.evidence` |
 
-- 재무와 감사의견 근거는 해당 사업보고서의 접수번호를 공시 근거로 저장
+- 재무와 감사의견 근거는 해당 정기보고서의 접수번호를 공시 근거로 저장
 - "같은 시기"는 날짜가 겹친다는 뜻이며 원인을 뜻하지 않음
 
 ### 6-3. 사건 (`events`)
@@ -408,7 +408,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `raw_indicators` | `value` | `KS11`, `KQ11`, `KTB3Y`, `KTB10Y`, 투자자별 순매수 5종(3-1) | 시장 흐름, 의견과 흐름 비교, 투자자별 순매수 |
 | `events` | `event_type`, `event_date`, `withdrawn_on` | 최근 13개월, 철회 제외 | 사건 건수, 사건 집중, 재무 부담 |
 | `raw_disclosures` | `report_nm`, `rcept_dt` | 새 공시 기간의 주요사항보고서, 크게 움직인 종목의 직전 거래일 ~ `base_date` 공시, 근거로 쓴 접수번호 | 주요 사건, 종목 고유 움직임의 근거, 공시 제목 |
-| `raw_financials` | `fs_div`, `sj_div`, `account_id`, `account_nm`, `thstrm_amount`, `frmtrm_amount` | 사업보고서(`11011`), 최근 사업연도, 연결 우선 | 대표 기업, 재무 부담, 실적 전환 |
+| `raw_financials` | `fs_div`, `sj_div`, `account_id`, `account_nm`, `thstrm_amount`, `frmtrm_amount` | 사업보고서(`11011`), 최근 사업연도, 연결 우선 | 대표 기업. 쓸 수 있는 분기·반기보고서가 없을 때의 재무 부담, 실적 전환 |
+| `raw_financials` | 위의 열과 `thstrm_add_amount`, `frmtrm_add_amount`, `frmtrm_q_amount` | 최근 분기·반기보고서(`11013`, `11012`, `11014`), 연결 우선. 선택 방법은 기술 명세서 5-2 | 재무 부담, 실적 전환 |
 | `raw_audit_opinions` | `opinion_group`, `emphasis` | 최근 사업연도, `term`이 `당기` 또는 `NULL` | 감사 위험, 확인 불가 회사 수 |
 | `raw_analyst_opinions` | `target_type`, `sector`, `stock_code`, `opinion`, `published_at` | 최근 1개월 | 의견 목록, 의견과 흐름 비교 |
 | `mart_analyst_summaries` | `headline` | 새 업계 의견이 있는 날만. 그 의견을 포함하고 `filing_date` 뒤의 의견은 포함하지 않은 최신 1건 | 시장 리포트의 의견 요약 |
@@ -424,7 +425,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 재무와 감사의견
 
 - 최근 사업연도: 4월부터 전년도, 3월까지는 전전년도. 2027-04-01부터 2026년 사업보고서를 사용하므로 그 전에 주간 수집이 끝나야 함. 종목 리포트는 날짜와 관계없이 `base_date`까지 제출된 가장 늦은 사업보고서 사용
-- 2026년 분기·반기 재무제표는 규칙과 화면에 사용하지 않음. 손익계산서의 `thstrm_amount`는 3개월 금액이고 사업보고서는 연간 금액이라 직접 비교 불가
+- 분기·반기 손익계산서의 `thstrm_amount`는 3개월 금액이고 사업보고서는 연간 금액이라 직접 비교 불가. 규칙은 누적 금액끼리 비교
+- 분기·반기보고서의 기간은 `raw_disclosures.report_nm`의 "(2026.09)" 같은 결산월로 확인. 12월 결산이 아니어서 기간이 다른 회사는 재무 부담과 실적 전환에서 제외
 - 분기·반기의 누적 금액은 `thstrm_add_amount`, 전년 같은 기간은 `frmtrm_q_amount`와 `frmtrm_add_amount`. 마이그레이션 `0003` 이전에 적재한 행은 `load_raw.py financials`를 다시 실행해야 값이 채워짐
 - 감사의견은 한 회사에 여러 행이 있음 (연결·별도 등). 한 행이라도 조건에 맞으면 감사 위험으로 판단
 
@@ -485,7 +487,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `trend` | 객체 | `median_1d`, `return_*`(%), `median_*`(%), `excess_*`(%p). 기간은 `1m`, `3m`, `6m` |
 | `events` | 객체 | `{사건 종류: {recent, monthly_average}}`. 최근 1개월 건수와 이전 12개월 월평균 |
 | `new_events` | 목록 | `stock_code`, `stock_name`, `event_type`, `rcept_no`, `title`, `event_date` |
-| `fiscal_year` | 숫자 | 재무와 감사의견의 사업연도 |
+| `fiscal_year` | 숫자 | 대표 기업의 재무와 감사의견의 사업연도. 재무 부담과 실적 전환의 기간은 `report_claims.values.items`에 있음 |
 | `leaders` | 목록 최대 5개 | `stock_code`, `stock_name`, `market_cap`(원), `revenue_growth`, `op_margin`, `debt_ratio`(%) |
 | `audit_unknown` | 숫자 | 감사의견을 확인할 수 없는 회사 수 |
 | `audit_unknown_companies` | 객체 목록 | 기준일에 감사의견을 확인할 수 없는 회사의 `stock_code`, `stock_name` |
@@ -507,8 +509,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | `stock_name` | 문자열 | 종목 이름 |
 | `close` | 숫자 | `base_date`의 종가(원) |
-| `facts` | 문자열 목록 | 요약에 쓴 시장·업종·종목 문장(이슈 제외), 종가, 기준 거래일 등락률, 최근 20거래일 등락률, 예정된 일정 문장. 등락률을 확인할 수 없으면 그 사실을 적은 문장 |
-| `issues` | 목록 최대 2개 | 요약에 쓴 시장 리포트와 산업군 리포트의 이슈. 형식은 위의 공통 항목과 같음 |
+| `facts` | 문자열 목록 | 요약에 쓴 종목 등락, 공시나 실적, 업종 문장(이슈 제외), 종가, 기준 거래일 등락률, 최근 20거래일 등락률, 예정된 일정 문장. 등락률을 확인할 수 없으면 그 사실을 적은 문장 |
+| `issues` | 목록 최대 1개 | 요약에 쓴 산업군 리포트의 이슈. 형식은 위의 공통 항목과 같음 |
 | `price_basis_complete` | 참, 거짓 | 등락률 계산에 필요한 기준가격이 모두 있었는지 여부. 이 항목을 추가하기 전에 만든 리포트에는 없음 |
 | `market_basis_complete` | 참, 거짓 | 요약을 만들 때 같은 `base_date`의 시장 리포트와 산업군 리포트가 모두 있었는지 여부. 업종 분류가 없는 종목은 시장 리포트만 확인. 이 항목을 추가하기 전에 만든 리포트에는 없음 |
 | `profile` | 객체 | 업종 안 순위와 재무 비교, 감사의견, 애널리스트 의견 (아래 표) |
@@ -523,7 +525,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `audit` | 객체, `null` | `year`, `rcept_no`, `opinions`. `opinions`는 `auditor`, `opinion`, `emphasis` 목록. 의견이 비어 있으면 "확인 불가" |
 | `opinions` | 목록 | 증권사별 최신 의견의 `broker`, `opinion`(`바이`, `홀드`, `셀`), `published_at`. 상세 조회 시 기준일 이전 의견을 최신순으로 조회. 조회한 의견이 없으면 저장된 의견을 표시하고 5단계 `level`은 `opinion`으로 변환 |
 
-- `profile`이 없는 이전 리포트는 저장된 행을 바꾸지 않고 조회할 때 계산. 등락률과 요약도 규칙 버전이 `stock-price-v3`가 아니거나 `price_basis_complete`, `market_basis_complete` 중 하나가 참이 아니면 같은 방법으로 다시 계산
+- `profile`이 없는 이전 리포트는 저장된 행을 바꾸지 않고 조회할 때 계산. 등락률과 요약도 규칙 버전이 `stock-price-v4`가 아니거나 `price_basis_complete`, `market_basis_complete` 중 하나가 참이 아니면 같은 방법으로 다시 계산
 - 종목 리포트의 차트와 비슷한 사례는 저장하지 않고 `event_links`, `event_returns`에서 조회 (12장)
 
 - 산업군 리포트의 `events`에는 최근 13개월 동안 1건 이상 나온 사건만 키가 있음. 키가 없는 사건은 0건으로 처리
@@ -537,7 +539,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `claim_id`, `report_id`, `seq` | 번호, 리포트, 순서. 리포트를 지우면 함께 삭제 |
 | `text`, `tone` | 분석 문장, `positive`·`negative`·`neutral` |
 | `rule` | 규칙 키 |
-| `values` | `{rule_name, criteria, count, items}`. `criteria`는 리포트를 만들 때의 기준값을 넣은 문장. `rule_name`과 `criteria`는 이전에 만든 리포트에 없음. 실적 전환에는 `to_profit`과 `to_loss`, 감사 위험에는 `reasons`(사유별 회사 수)가 함께 있음 |
+| `values` | `{rule_name, criteria, count, items}`. `criteria`는 리포트를 만들 때의 기준값을 넣은 문장. `rule_name`과 `criteria`는 이전에 만든 리포트에 없음. 실적 전환에는 `to_profit`, `to_loss`, `reclassified`(손익 재분류 영향이 있는 회사 이름 목록), 감사 위험에는 `reasons`(사유별 회사 수)가 함께 있음 |
 | `evidence` | 근거 최대 5개. 형식은 기술 명세서 6-3 |
 
 `values.items`의 항목. 회사 단위 규칙에는 `stock_code`, `stock_name`이 있고, 모든 규칙에 `sector_name`이 있음
@@ -548,12 +550,14 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `stock_move` 종목 고유 움직임 | 회사 | `change`, `sector_median` |
 | `event_surge` 사건 집중 | 산업군 | `event_type`, `recent`, `monthly_average` |
 | `opinion_gap` 의견과 흐름 비교 | 산업군, 회사 | `opinion`, `return_1m`, `market_return_1m` |
-| `financial_burden` 재무 부담 | 회사 | `fiscal_year`, `debt_ratio`, `capital_impaired`, `sector_cutoff` |
-| `earnings_turn` 실적 전환 | 회사 | `fiscal_year`, `operating_income`, `previous_operating_income`, `turn` |
+| `financial_burden` 재무 부담 | 회사 | `fiscal_year`, `balance_date`(예: 2026년 9월 말), `report_name`, `debt_ratio`, `capital_impaired`, `sector_cutoff` |
+| `earnings_turn` 실적 전환 | 회사 | `fiscal_year`, `period`(예: 2026년 1~3분기), `previous_period`, `report_name`, `operating_income`, `previous_operating_income`, `turn`, `reclassified`(손익 재분류 영향 여부) |
 | `audit_risk` 감사 위험 | 회사 | `fiscal_year`, `opinions`, `going_concern` |
 
-- 종목 리포트의 규칙 키는 `stock_price_change`이고 `values`는 `{rule_name, change}`. `rule_name`은 `KRX 기준가격 등락률`, `원 종가 비교`, `20거래일 KRX 기준가격 연결 등락률` 중 하나
+- 종목 리포트의 공시나 실적 문장은 규칙 키가 `stock_highlight`이고 `values`는 `{rule_name}`. `rule_name`은 `최근 1개월 주요 공시`, `최근 사업연도 실적` 중 하나
+- 종목 리포트의 등락률 문장은 규칙 키가 `stock_price_change`이고 `values`는 `{rule_name, change}`. `rule_name`은 `KRX 기준가격 등락률`, `원 종가 비교`, `20거래일 KRX 기준가격 연결 등락률` 중 하나
 - `count`는 전체 대상 수, `items`는 최대 5개. 화면에 개수를 표시할 때 `items`의 길이를 세지 않음
+- `balance_date`, `period`, `previous_period`, `report_name`은 `sector-rules-v4`부터 저장. 없는 리포트는 `fiscal_year`로 표시
 - `financial_burden`의 자금 조달 공시 근거에는 `event_type`이 함께 있음
 
 ## 8. 챗봇 자료
@@ -604,10 +608,11 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 표 | 저장하는 값 | 보관 |
 |---|---|---|
 | `users` | 닉네임, 비밀번호 해시(Argon2id), 상태 | 탈퇴할 때까지 |
-| `sessions` | 토큰 해시, 최근 대화 20개(질문, 답변, 출처, 시각) | 마지막 이용 뒤 30일. 로그아웃하면 삭제 |
+| `sessions` | 토큰 해시, 최근 대화 20개(질문, 답변, 출처, 시각, 마지막 답변의 목록을 이어 볼 조회 조건과 회사 종목코드) | 마지막 이용 뒤 30일. 로그아웃하면 삭제 |
 | `login_attempts` | 입력한 닉네임, IP, 실패 시각 | 로그인에 성공하면 그 닉네임의 기록 삭제. 나머지는 15분이 지난 뒤 누군가 가입하거나 로그인할 때 삭제 |
 | `llm_usage` | 회원 번호, 날짜, 질문 수 | 삭제 규칙 없음. 탈퇴해도 남음 |
 | `user_watchlist` | 종목코드, 등록일 | 탈퇴할 때까지 |
+| `user_watchlist_reports` | 관심 종목 종합 리포트의 날짜, 제목, 요약, 본문(만들 때의 종목코드 포함) | 회원마다 가장 최근 1건. 새로 만들면 교체하고 탈퇴하면 삭제 |
 | `user_sector_prefs` | 관심 업종 1개 | 탈퇴할 때까지 |
 | `user_sector_folder` | 즐겨찾기에 추가한 산업군, 추가한 시각 | 탈퇴할 때까지 |
 | `user_sector_signals` | 챗봇 답변에 나온 산업군, 시각 | 탈퇴할 때까지. 계산에는 최근 30일만 사용 |
@@ -615,7 +620,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 
 - 탈퇴하면 `users`를 삭제하고, 외래 키가 있는 표의 행도 함께 삭제. `llm_usage`와 `login_attempts`에는 외래 키가 없음
 - 이메일, 실명, 전화번호, 보유 수량, 금액은 받지 않음
-- 리포트 생성은 회원 자료를 사용하지 않음. 관심 업종을 읽는 뉴스 카드 생성 코드(`news_brief.py`의 `run`)는 남아 있지만 배치에서 실행하지 않음. LLM에 보내지 않는 값은 기술 명세서 12장을 따름
+- 시장·산업군·종목 리포트 생성은 회원 자료를 사용하지 않음. 관심 종목 종합 리포트(WAT-03)만 본인의 관심 종목 사용. 관심 업종을 읽는 뉴스 카드 생성 코드(`news_brief.py`의 `run`)는 남아 있지만 배치에서 실행하지 않음. LLM에 보내지 않는 값은 기술 명세서 12장을 따름
 - 화면의 질문 중인 리포트(`report_id`)는 DB에 저장하지 않음
 
 ## 10. 품질 확인
@@ -667,7 +672,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | 문제 | 영향 |
 |---|---|
 | 2026-12-02까지의 공시가 기획 당시보다 323건 많음. 서버 DB도 같은 값이며 원인 미확인 | 사건 건수가 기획안 6장의 값과 다를 수 있음 |
-| 분기·반기 재무제표에서 자산과 부채·자본의 합이 맞지 않는 7건, 분기 매출 합계가 누적과 다른 65개 회사 | 현재 규칙은 사업보고서만 사용하므로 영향 없음 |
+| 분기·반기 재무제표에서 자산과 부채·자본의 합이 맞지 않는 7건, 분기 매출 합계가 누적과 다른 65개 회사 | 규칙은 회사가 공시한 누적 금액을 그대로 사용. 2026년 3분기에 차이로 실적 전환이 달라질 수 있는 디와이덕양, 케이바이오랩스, 티피씨글로벌, 서진시스템은 원문과 대조해 금액이 같음을 확인. 손익 재분류로 흑자와 적자가 달라진 회사는 안내 문구 표시 |
 | 애널리스트 의견이 증권사 1곳이고 대부분 긍정 | 의견 수와 증권사 수를 함께 표시 |
 | 한국거래소 보도자료는 2024-11-21 ~ 2026-12-03만 있음. 그 뒤는 EC2의 `collect_press_krx`가 이어서 수집 | 챗봇이 그 밖의 기간 자료를 찾지 못함 |
 | 과거의 업종 변경이 반영되지 않음 | 지난 날짜의 리포트에도 현재 산업군 사용 |
@@ -713,7 +718,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 
 | 기능 | 추가한 표, 열 | 사용하는 자료 |
 |---|---|---|
-| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns`, `mart_price_adjust_events`, 시장·산업군 리포트의 `reports.body`. 현재가와 핵심 지표는 네이버페이 증권 (3-6) |
+| RPT-06 종목 리포트 | `reports.stock_code`, `reports.kind`의 `stock`, `raw_prices`의 `reference_price`와 `source_change_pct` | `raw_prices`, `stock_sectors`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`(사업보고서), `raw_audit_opinions`, `raw_analyst_opinions`, `event_links`, `event_returns`, `mart_price_adjust_events`, 시장·산업군 리포트의 `reports.body`. 현재가와 핵심 지표는 네이버페이 증권 (3-6) |
 | RPT-07 관계 보기 | 없음 | `report_claims.values`, `report_claims.evidence` |
 | DAT-06 움직임과 공시·이슈 연결 | `event_links` | `raw_prices`, `raw_indicators`(`KS11`), `mart_price_adjust_events`, `raw_disclosures`, `stock_sectors`(종목 이름), `reports.body.issues` |
 | DAT-07 사건 뒤 주가 변화 | `event_returns` | `events`, `raw_disclosures.rcept_time`, `raw_prices`, `mart_price_adjust_events`, `stock_sectors` |

@@ -152,6 +152,21 @@ class UserWatchlist(Base):
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
 
 
+class UserWatchlistReport(Base):
+    '''관심 종목 종합 리포트 (WAT-03). 회원마다 가장 최근 1건'''
+
+    __tablename__ = 'user_watchlist_reports'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    report_date: Mapped[date] = mapped_column(Date, nullable=False)  # 함께 사용한 오늘의 리포트의 날짜 3개
+    base_date: Mapped[date] = mapped_column(Date, nullable=False)
+    filing_date: Mapped[date] = mapped_column(Date, nullable=False)
+    headline: Mapped[str] = mapped_column(String(60), nullable=False)
+    summary: Mapped[list] = mapped_column(JsonData, nullable=False)
+    body: Mapped[dict] = mapped_column(JsonData, nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class StockSector(Base):
     '''종목 → (시장, 업종) 대응표 (파이프라인 sector_trend 적재, 백엔드는 종목명·업종 조회만)'''
 
