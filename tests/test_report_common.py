@@ -325,6 +325,15 @@ def check_listing(text=None, findings=LISTINGS, **change):
     common.check(draft, written([text or common.claim_text(draft['claims'][0])], **change))
 
 
+def test_check_separates_review_result_from_decision():
+    '''실질심사에서 상장폐지 기준에 해당한다고 정한 것은 상장폐지 결정이 아님'''
+    findings = [listed('아이티켐', '상장폐지 기준 해당 결정')]
+    check_listing(findings=findings)
+    check_listing('아이티켐은 상장폐지 기준 해당 결정을 받았어요', findings)
+    with pytest.raises(ValueError, match='상장 위험 사유'):
+        check_listing('아이티켐은 상장폐지가 결정됐어요', findings)
+
+
 def test_listing_claim():
     [claim] = make_draft(LISTINGS)['claims']
     assert (claim['tone'], claim['values']['not_traded']) == ('negative', 2)

@@ -14,7 +14,7 @@ UNTIL = date(2026, 12, 28)
 DELIST = '기타시장안내 (상장적격성 실질심사 사유 발생)'
 
 
-def judge(*filings, until=UNTIL):
+def judge(*filings, until=UNTIL, halted=()):
     '''(제목, 본문, 날짜) 목록의 판정. 날짜가 없으면 순서대로 하루씩'''
     rows = []
     for n, (title, *rest) in enumerate(filings, 1):
@@ -22,7 +22,7 @@ def judge(*filings, until=UNTIL):
         day = day or date(2026, 11, n)
         rows.append((f'{day:%Y%m%d}{n:06d}', day, 'A1', title, body))
     frame = pd.DataFrame(rows, columns=['rcept_no', 'rcept_dt', 'stock_code', 'report_nm', 'body'])
-    return [r['stage'] for r in listing_risks(frame, until, 12, 5, 10).get('A1', [])]
+    return [r['stage'] for r in listing_risks(frame, until, 12, 36, 5, 10, halted).get('A1', [])]
 
 
 @pytest.mark.parametrize('title, stage', [
@@ -85,6 +85,15 @@ def test_reason_only_in_body():
     assert judge(('주권매매거래정지', '2.정지사유 | 주식의 병합')) == []
 
 
+def test_review_result_only_in_body():
+    title = '기타시장안내 (상장적격성 실질심사 결과 안내 )'
+    unfit = '개선기간을 부여한 바 있습니다. 심의한 결과 상장폐지기준에 해당한다고 결정하였습니다.(2026.12.9)'
+    improving = '기타시장안내 (개선기간 부여 결정)'
+    assert judge((improving,), (title, unfit)) == judge((title, unfit.replace('폐지기준', '폐지 기준'))) == ['상장폐지 기준 해당 결정']
+    assert judge((improving,), (title,)) == ['상장폐지 개선기간 부여']  # 결과를 확인할 수 없으면 앞 단계 유지
+    assert judge((title, unfit), ('기타시장안내 (상장폐지 관련 이의신청서 접수)',)) == ['상장폐지 이의신청']
+
+
 def test_subsidiary_marked_only_in_body():
     assert judge(('[기재정정]회생절차개시신청', '종속회사인 | 나다건설의 주요경영사항 신고')) == []
 
@@ -126,5 +135,19 @@ def test_period_and_order():
         '상장폐지 사유 발생', '회생절차 개시 결정', '불성실공시 누계 벌점 12점']
 
 
+def test_unfinished_procedure_of_halted_company():
+    '''오래 거래가 없는 회사만 12개월이 지난 상장폐지·회생절차 공시 사용. 나머지 두 종류는 12개월 유지'''
+    old = date(2025, 3, 3)
+    improving = '기타시장안내 (개선기간 부여 결정)', None, old
+    assert judge(improving) == judge(improving, halted=['B1']) == []
+    assert judge(improving, halted=['A1']) == ['상장폐지 개선기간 부여']
+    assert judge(('회생절차개시결정', None, old), halted=['A1']) == ['회생절차 개시 결정']
+    assert judge(improving, ('주권매매거래정지해제 (상장유지 결정)',), halted=['A1']) == []
+    # 절차 안내만 다시 나와도 오래된 단계 유지
+    assert judge(improving, (DELIST,), halted=['A1']) == ['상장폐지 개선기간 부여'] and judge(improving, (DELIST,)) == ['상장폐지 사유 발생']
+    assert judge(('기타시장안내 (개선기간 부여 결정)', None, date(2023, 12, 28)), halted=['A1']) == []
+    assert judge(('횡령ㆍ배임혐의발생', '자기자본대비(%) | 10', old), ('불성실공시법인지정', '누계벌점 | 12', old), halted=['A1']) == []
+
+
 def test_no_filings():
-    assert listing_risks(pd.DataFrame(), UNTIL, 12, 5, 10) == {}
+    assert listing_risks(pd.DataFrame(), UNTIL, 12, 36, 5, 10) == {}

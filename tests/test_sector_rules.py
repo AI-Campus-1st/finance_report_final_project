@@ -115,7 +115,7 @@ def test_load_reads_events_and_opinions_until_filing_date():
     filed = date(2026, 12, 4)
     assert sr.load(Conn(), BASE, filed)['filing_date'] == filed
     listing = next(params for sql, params in calls if sr.TITLES in params)
-    assert listing == (filed, 12, filed, sr.TITLES)
+    assert listing == (filed, 36, filed, sr.TITLES)
     calls = [(sql, params) for sql, params in calls if sr.TITLES not in params]
     used = {table: set(params) for table in ('FROM events', 'FROM raw_analyst_opinions', 'FROM raw_disclosures') for sql, params in calls if table in sql}
     assert used == {'FROM events': {filed, f'{filed:%Y%m%d}'},
@@ -161,6 +161,15 @@ def test_listing_risk_with_trading_state():
     prices = source['prices']  # 기준일의 시세가 없으면 상장폐지가 끝난 회사
     source['prices'] = prices[(prices['stock_code'] != 'A2') | (prices['trade_date'] != BASE)]
     assert [c for _, c, _ in found(sr.compute(source), 'listing_risk')] == ['A1']
+
+
+def test_listing_risk_older_filing_needs_long_halt():
+    '''기준일 하루만 거래가 없던 회사(A1)는 오래된 공시를 쓰지 않음'''
+    filings = [(f'2025030300000{n}', date(2025, 3, 3), code, '기타시장안내 (개선기간 부여 결정)', None) for n, code in enumerate(('A1', 'A2'), 1)]
+    source = data(volume={'A1': 0, 'A2': 0}, listing_filings=filings)
+    prices = source['prices']
+    prices.loc[(prices['stock_code'] == 'A1') & (prices['trade_date'] == DAYS[-2]), 'volume'] = 10
+    assert [(c, v['reasons'][0]['date']) for _, c, v in found(sr.compute(source), 'listing_risk')] == [('A2', '2025-03-03')]
 
 
 def test_audit_unknown_counts_companies_without_confirmed_opinion():
