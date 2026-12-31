@@ -73,7 +73,6 @@ def suggested_questions(report: Report, rules: set[str], *, has_rights_burden: b
         rates = body.get('market', {}).get('rates', [])
         choices = [
             (any(s.get('median_1d') is not None for s in sectors), '오늘 가장 약했던 산업군은 어디야?'),
-            ('event_surge' in rules, '평소보다 공시가 늘어난 산업군은 어디야?'),
             ('stock_move' in rules, '산업군과 다르게 움직인 종목은 어디야?'),
             (any(s.get('excess_1m') is not None for s in sectors), '최근 1개월 가장 강했던 산업군은 어디야?'),
             (any(r.get('code', '').startswith('KTB') and r.get('change') is not None for r in rates),

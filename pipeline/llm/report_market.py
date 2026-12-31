@@ -1,7 +1,7 @@
 '''오늘의 리포트(시장)의 내용 선정 (LLM 없음)
 
 - 지수·금리, 24개 산업군의 값(최근 1개월 시장 대비 차이가 큰 순서), 큰 회사의 주요 공시, 새 업계 의견
-- 분석 문장: 24개 산업군의 하루 움직임, 사건 집중, 의견과 흐름 비교
+- 분석 문장: 24개 산업군의 하루 움직임, 의견과 흐름 비교
 - 투자자별 순매수는 값만 저장. LLM 입력과 챗봇 근거(`facts`)에는 넣지 않아 등락의 원인으로 쓰이지 않게 함
 - 시세와 규칙은 시세 기준일까지, 새 공시와 의견은 시세 기준일 다음 날부터 공시 기준일까지 사용
 - 직전 리포트와 달라진 회사는 24개 산업군 전체
@@ -18,7 +18,7 @@ RATES = {'KTB3Y': '국고채 3년', 'KTB10Y': '국고채 10년'}
 FOREIGN_DAILY = {'KOSPI_NET_FOREIGN': 'KOSPI', 'KOSDAQ_NET_FOREIGN': 'KOSDAQ'}
 INVESTORS_MONTHLY = {'KOSPI_NET_INDIVIDUAL_M': 'individual', 'KOSPI_NET_INSTITUTION_M': 'institution', 'KOSPI_NET_FOREIGN_M': 'foreign'}
 INVESTOR_MONTHS = 6
-MARKET_RULES = {'sector_move', 'stock_move', 'event_surge', 'opinion_gap'}
+MARKET_RULES = {'sector_move', 'stock_move', 'opinion_gap'}
 MAJOR_LIMIT = 200  # 주요 공시를 보여 줄 회사의 시가총액 순위
 SECTOR_KEYS = ('median_1d', *(f'{name}_{label}' for label in ('1m', '3m', '6m') for name in ('return', 'excess')))
 

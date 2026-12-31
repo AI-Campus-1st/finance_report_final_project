@@ -10,7 +10,7 @@ import {
 const RULE_NAMES = {
   sector_move: '산업 동반 움직임',
   stock_move: '종목 고유 움직임',
-  event_surge: '사건 집중',
+  event_surge: '사건 집중', // 지난 리포트에만 있는 문장
   opinion_gap: '의견과 흐름 비교',
   financial_burden: '재무 부담',
   earnings_turn: '실적 전환',

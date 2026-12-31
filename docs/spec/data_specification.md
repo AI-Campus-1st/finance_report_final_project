@@ -551,7 +551,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 |---|---|---|
 | `sector_move` 산업 동반 움직임 | 산업군 | `sector_median`, `market_median`, `same_direction`, `stock_count` |
 | `stock_move` 종목 고유 움직임 | 회사 | `change`, `sector_median` |
-| `event_surge` 사건 집중 | 산업군 | `event_type`, `recent`, `monthly_average` |
+| `event_surge` 사건 집중 | 산업군 | `event_type`, `recent`, `monthly_average`. `rule_findings`에만 저장하며 `report_claims`에는 `report-v5`까지의 리포트에만 있음 |
 | `opinion_gap` 의견과 흐름 비교 | 산업군, 회사 | `opinion`, `return_1m`, `market_return_1m` |
 | `financial_burden` 재무 부담 | 회사 | `fiscal_year`, `balance_date`(예: 2026년 9월 말), `report_name`, `debt_ratio`, `capital_impaired`, `sector_cutoff` |
 | `earnings_turn` 실적 전환 | 회사 | `fiscal_year`, `period`(예: 2026년 1~3분기), `previous_period`, `report_name`, `operating_income`, `previous_operating_income`, `turn`, `reclassified`(손익 재분류 영향 여부) |

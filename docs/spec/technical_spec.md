@@ -195,14 +195,14 @@
 | `report_sector.py` | `analyst_opinions`: `filing_date`까지 최근 1개월의 의견 |
 | `report_market.py`, `report_sector.py` | `report_events`: 다가온 시장 일정과 시가총액이 큰 회사 5개의 일정 (5-10) |
 | `report_changes.py` | `load`: 저장된 직전 판단과 이번 판단의 비교. `select`: 리포트에 넣을 회사 선택. 아래 참고 |
-| `report_common.py` | `group_claims`: 판단을 규칙별로 묶어 최대 7개 |
+| `report_common.py` | `group_claims`: 판단을 규칙별로 묶어 최대 7개. 사건 집중은 제외 |
 | `report_common.py` | `report_facts`: 챗봇이 읽을 사실 목록 `facts` |
 
 - `facts`: 문장 작성에 쓴 값과 기본 분석 문장에 다음을 추가한 문자열 목록. 백엔드에 같은 계산을 다시 만들지 않기 위해 저장
   - 시장: 24개 산업군의 하루 중앙값 순위, 최근 1개월 시장 대비 순위
-  - 산업군: 최근 1개월 사건 공시 합계, 새 사건 공시, 감사의견 확인 불가 회사 수, 확인할 점
+  - 산업군: 사건 종류별 이전 12개월 월평균, 최근 1개월 사건 공시 합계, 새 사건 공시, 감사의견 확인 불가 회사 수, 확인할 점
   - 공통: 직전 리포트와 달라진 회사와 비교하지 않은 규칙 (`change_lines`)
-- 문장 작성 LLM에는 `facts` 전체가 아니라 `body_lines`와 `claim_lines`만 전달
+- 문장 작성 LLM에는 `facts` 전체가 아니라 `body_lines`와 `claim_lines`만 전달. 사건 공시의 월평균은 전달하지 않음
 
 **직전 리포트와 비교** (`pipeline/llm/report_changes.py`)
 
@@ -234,7 +234,7 @@
 
 ### 5-5. 문장 작성과 검사 (GEN-04, GEN-05)
 
-`report_common.py`의 `write`, `check`, `save`. 프롬프트 버전 `report-v5`
+`report_common.py`의 `write`, `check`, `save`. 프롬프트 버전 `report-v6`
 
 ```text
 build (코드) -> draft -> write (LLM) -> check (코드) -> save
@@ -242,7 +242,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
                             └───────────────┘ 다시 실패: default_written (data_only)
 ```
 
-- 여러 산업군을 묶은 문장(산업 동반 움직임, 사건 집중)은 저장할 때 문장에 나온 산업군과 사건 종류의 근거만 고름 (`match_evidence`)
+- 여러 산업군을 묶은 문장(산업 동반 움직임)은 저장할 때 문장에 나온 산업군의 근거만 고름 (`match_evidence`)
+- 공시가 늘었다거나 평소와 비교한 문장은 거부 (`SURGE_WORD`). "많다"처럼 정해진 표현이 아니면 놓칠 수 있음
 - 분기·반기보고서로 판단한 실적 전환을 기간 없이 쓰면 거부 (`check_profit_period`)
 - 상장 위험 회사를 저장된 사유와 다르게 쓰거나, 결정 전인데 상장폐지가 결정됐다고 쓰거나, 횡령·배임 혐의를 혐의 표시 없이 쓰면 거부 (`check_listing`)
 - 예정된 일정은 `body_lines`의 "예정된 일정" 줄로 전달. 이 줄이 있으면 요약 1개에 가장 가까운 주요 일정과 움직임을 쓰게 하고, "선반영"은 금지 표현으로 거부. 기본 문장으로 저장한 리포트의 요약에는 일정이 없음
@@ -804,7 +805,6 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 리포트 | 질문 | 조건 |
 |---|---|---|
 | 시장 | 오늘 가장 약했던 산업군은 어디야? | 산업군의 하루 중앙값 있음 |
-| 시장 | 평소보다 공시가 늘어난 산업군은 어디야? | 사건 집중 문장 있음 |
 | 시장 | 산업군과 다르게 움직인 종목은 어디야? | 종목 고유 움직임 문장 있음 |
 | 시장 | 최근 1개월 가장 강했던 산업군은 어디야? | 1개월 시장 대비 값 있음 |
 | 시장 | 국고채 금리는 어떻게 변했어? | 금리 값 있음 |
