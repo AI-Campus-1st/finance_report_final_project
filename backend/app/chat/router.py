@@ -1,6 +1,6 @@
 '''RAG 챗봇 API (로그인 사용자 전용, CHT-01~CHT-05, docs/spec/technical_spec.md 8장)'''
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user_id
@@ -26,3 +26,11 @@ def get_history(request: Request, user_id: int = Depends(get_current_user_id), d
     row = state.load_session(db, request, user_id)
     db.commit()
     return state.history(row)
+
+
+@router.delete('/history', status_code=204)
+def delete_history(request: Request, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    '''이 로그인 세션의 대화 삭제 (CHT-01). 대화가 없어도 204'''
+    state.clear_history(state.load_session(db, request, user_id))
+    db.commit()
+    return Response(status_code=204)

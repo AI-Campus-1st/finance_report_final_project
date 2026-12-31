@@ -73,6 +73,11 @@ def append_turn(row: ServerSession, turn: dict) -> None:
     row.data = {**row.data, 'chat': (earlier + [turn])[-HISTORY_TURNS:]}
 
 
+def clear_history(row: ServerSession) -> None:
+    '''세션의 대화를 모두 삭제. 하루 요청 수는 그대로'''
+    row.data = {k: v for k, v in row.data.items() if k != 'chat'}
+
+
 def context_messages(row: ServerSession) -> list[dict]:
     '''최근 대화를 LLM 메시지 형식으로 (질문·답변 문장만, 출처 카드·회원 정보 제외)'''
     messages = []
