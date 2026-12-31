@@ -38,7 +38,7 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
-from app.chat.events import (LISTED, LISTED_WATCHED, WATCHED, EventAnswer, answer_events, answer_stock_events,
+from app.chat.events import (DATED, LISTED, LISTED_WATCHED, WATCHED, EventAnswer, answer_events, answer_stock_events,
                              asks_recent_stock_disclosures, parse_event_filter, recent_stock_disclosures, report_filing_date)
 from app.chat.findings import answer_findings, parse_finding_filter
 from app.chat.guard import MAX_QUESTION_CHARS, Route, alias_code, is_stock_code, parse_route
@@ -49,7 +49,7 @@ from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_F
                                 keyword_anchor, latest_corrections, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
 from app.chat.returns import answer_event_returns
-from app.chat.rights_burden import answer_company_burden, answer_rights_burden, asked_sectors, names_company
+from app.chat.rights_burden import answer_company_burden, answer_rights_burden, asked_sectors, named_companies
 from app.activity import today_kst
 from app.config import get_settings
 from app.errors import AppError
@@ -67,9 +67,6 @@ EARLIER_LIST = re.compile(r'그\s*중|거기서|그\s*(?:회사|종목|기업)�
 # 앞 답변의 회사 목록 안에서 다시 찾는 말. '집중', '이 산업 중'은 제외
 PREVIOUS_LIST = re.compile(r'(?<![가-힣])[그이]\s*중(?:에서|에)?도?(?![가-힣])|거기서|여기서'
                            r'|(?:(?<![가-힣])[그이]|위의?|앞의|앞에\s*나온|방금\s*(?:말한|알려\s*준|보여\s*준))\s*(?:회사|종목|기업|곳)(?:들|\s*중)')
-# 특정한 달, 날짜, 기간을 적은 말. '3개월'과 '20일 동안'의 숫자는 제외
-DATED = re.compile(r'\d{4}\s*년|(?<!\d)\d{1,2}\s*월|(?<!\d)\d{1,2}\s*일(?!\s*(?:동안|간|전|뒤|후|이내))|\d{4}[-./]\d'
-                   r'|지난\s*(?:달|주|해)|이번\s*(?:달|주)|올해|금년|작년|전년|재작년|어제|그제|상반기|하반기|분기|연초')
 # 앞 답변의 목록을 이어서 보여 달라는 질문. 새 조건이 섞인 질문은 분류 LLM이 처리
 MORE_WORD = r'나머지|남은|남아있는|다음|더|계속|이어서|전부|모두|다른|그밖의|그외'
 MORE = re.compile(rf'(?=.*(?:{MORE_WORD}|다보여|다알려))(?:{MORE_WORD}|그럼|그러면|그|또|다|좀|회사|기업|종목|공시|목록|리스트|들|곳|것|거|도|은|는|를|을|의|이|가'
@@ -177,7 +174,7 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
     # 산업군 전체를 답하는 조회라 앞 답변의 회사 안에서 찾는 질문에는 쓰지 않음
     burden = answer_rights_burden(db, report, question) if listed is None else None
     # 회사 하나를 묻는 질문일 수 있으면 산업군 질문으로 답하지 않고 분류 결과를 확인
-    if burden is not None and not names_company(db, report, question):
+    if burden is not None and not named_companies(db, report, question):
         return list_result(burden, report)
 
     candidates = glossary.definition_candidates(question)
@@ -240,7 +237,9 @@ def _answer(question: str, context: list[dict], llm: LLMClient, retriever: Retri
         if route.stock is None and codes is None:
             result = answer_event_returns(db, report, question)
         else:
-            code = _stock_code(db, retriever, route) if '부채비율' in question and not DATED.search(question) else None
+            code = None
+            if '부채비율' in ''.join(question.split()):
+                code = stock_report.stock_code if about_report_stock else _stock_code(db, retriever, route)
             result = answer_company_burden(db, report, code, question) if code else None
         if result is not None:
             return list_result(result, report)

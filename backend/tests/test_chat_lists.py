@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
-from app.chat import returns, service
+from app.chat import returns, rights_burden, service
 from app.chat.events import EventFilter, parse_event_filter, pick_sector
 from app.models import RawCorpCode, RawFinancial, Report, ServerSession, StockSector, UserWatchlist
 from tests.conftest import user_id_of
@@ -280,6 +280,56 @@ def test_company_question_is_not_asked_for_sector(client, use, company, question
     data, _ = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
     assert '2025년 사업보고서 기준 150.0%' in data['answer'] and '총 1건' in data['answer'] and '산업군' not in data['answer']
     assert [s['url'][-14:] for s in data['sources']] == ['20261210000001', '20260320000001']
+
+
+@pytest.fixture
+def compared(db_session, company):
+    '''같은 시장·산업군의 비교 회사 3곳. 부채비율 50%, 100%, 120%'''
+    with db_session() as db:
+        for code, debt in (('000003', 50), ('000005', 100), ('000007', 120)):
+            corp = f'00{code}'
+            db.add(RawCorpCode(corp_code=corp, corp_name=f'회사{code}', stock_code=code))
+            for n, (name, amount) in enumerate((('부채총계', debt), ('자본총계', 100)), start=1):
+                db.add(RawFinancial(corp_code=corp, bsns_year=2025, reprt_code='11011', fs_div='CFS', sj_div='BS', row_no=n,
+                                    account_id='', account_nm=name, thstrm_amount=amount, rcept_no=f'20260320{code}'))
+        db.commit()
+
+
+@pytest.mark.parametrize('question', [
+    '회사000001 부채비율은?', '회사000001 부채 비율이 어떻게 돼?', '회사000001 부채비율 높아?', '회사000001 부채비율이 업종 평균보다 높아?',
+    '그 회사 부채비율은?', '회사000001 작년 부채비율은?', '회사000001 2025년 부채비율은?'])
+def test_company_debt_ratio_uses_annual_report(client, use, compared, question, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(rights_burden, 'today_kst', lambda: date(2026, 12, 31))
+    data, llm = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([chunk(1, 'press')], corp='00000001'))
+    assert data['answer'].split('\n') == ['회사000001의 부채비율은 2025년 사업보고서 기준 150.0%예요.',
+                                          f'같은 KOSPI {BATTERY} 회사 3곳의 중앙값은 100.0%이고, 이보다 50.0%p 높아요.']
+    assert [s['url'][-14:] for s in data['sources']] == ['20260320000001'] and len(llm.calls) == 1
+
+
+@pytest.mark.parametrize('question', [
+    '회사000001 부채비율이 왜 높아?', '회사000001 2023년 부채비율은?', '회사000001 재작년 부채비율은?', '회사000001 3분기 부채비율은?',
+    '회사000001 최근 3년 부채비율은?', '회사000001 부채비율이 전년보다 높아?', '회사000001 부채비율과 영업이익은?',
+    '회사000001과 회사000003 부채비율 비교해 줘', '회사000001 부채비율은 얼마나 늘었어?', '회사000001처럼 부채비율이 높으면 위험해?'])
+def test_other_debt_questions_use_existing_flow(client, use, compared, question):  # noqa: F811
+    data, _ = chat(client, use, question, {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    assert '사업보고서 기준' not in data['answer']
+
+
+def test_company_without_annual_report_is_searched(client, use, compared, db_session):  # noqa: F811
+    with db_session() as db:
+        db.add(RawCorpCode(corp_code='00000009', corp_name='회사000009', stock_code='000009'))
+        db.commit()
+    data, _ = chat(client, use, '회사000009 부채비율은?', {'stock': '회사000009'}, FakeRetriever([], corp='00000009'))
+    assert data['answer_type'] == 'no_evidence'
+
+
+def test_capital_impaired_company_is_not_compared(client, use, compared, db_session):  # noqa: F811
+    with db_session() as db:
+        equity = db.scalars(select(RawFinancial).where(RawFinancial.corp_code == '00000001', RawFinancial.account_nm == '자본총계')).one()
+        equity.thstrm_amount = -200
+        db.commit()
+    data, _ = chat(client, use, '회사000001 부채비율은?', {'stock': '회사000001'}, FakeRetriever([], corp='00000001'))
+    assert '자본잠식' in data['answer'] and '중앙값' not in data['answer'] and '%' not in data['answer']
 
 
 def test_company_like_word_still_finds_companies(client, use, market, db_session):  # noqa: F811
