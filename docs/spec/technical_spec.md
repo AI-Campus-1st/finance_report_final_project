@@ -486,6 +486,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `GET /api/reports/{report_id}/similar-cases` | 필요 | 종목 리포트의 비슷한 사례 (7-5) |
 | `GET /api/reports/{report_id}/quote` | 필요 | 종목 리포트의 현재가와 핵심 지표 (7-7) |
 | `GET /api/me/watchlist/quotes` | 필요 | 등록한 종목의 현재가와 등락률 (7-7) |
+| `GET /api/stocks/search?q=&offset=` | 불필요 | 최신 업종표의 종목 중 이름이나 코드가 일치하는 종목을 시가총액 순으로 50개씩, 일치하는 전체 수는 `total`. `q`가 없으면 전체 종목 |
 | `GET /api/reports/event-returns?event_type=&as_of=` | 필요 | 사건 종류 1개의 기간별 수익률 (7-5). 화면에서는 호출하지 않음 |
 | `GET /api/market/indices` | 불필요 | 코스피·코스닥의 종가, 변화율, 최근 20거래일 종가 |
 | `GET /api/calendar?month=YYYY-MM` | 불필요 | 그 달의 금융 일정 (7-6) |
@@ -503,7 +504,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|
 | 계정 | `POST /api/auth/signup`, `login`, `logout`, `GET /api/me/account`, `PUT /api/me/password`, `DELETE /api/me` |
 | 관심 업종 | `GET /api/sectors`, `GET·PUT /api/me/sector` |
-| 관심 종목 | `GET /api/stocks/search`, `GET·POST /api/me/watchlist`, `DELETE /api/me/watchlist/{code}`, `GET /api/me/watchlist/sector-trends`, `GET /api/analyst/stocks/{code}` |
+| 관심 종목 | `GET·POST /api/me/watchlist`, `DELETE /api/me/watchlist/{code}`, `GET /api/me/watchlist/sector-trends`, `GET /api/analyst/stocks/{code}` |
 | 그 밖 | `GET /api/chat/history`, `GET /api/glossary`, `GET /api/data-status` |
 
 ### 7-1. 홈 카드
@@ -799,7 +800,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `/sectors` | 산업군 목록 | `sectors/SectorsPage.jsx` |
 | `/sectors/:name` | 산업군 1개 | `sectors/SectorPage.jsx` |
 | `/calendar` | 금융 캘린더. 달과 날짜는 `?month=&day=` | `calendar/CalendarPage.jsx` |
-| `/watchlist` | 관심 종목 | `watchlist/WatchlistPage.jsx` |
+| `/watchlist` | 관심 종목 | `watchlist/WatchlistPage.jsx`, `watchlist/StockSearch.jsx` |
 | `/watchlist/report` | 관심 종목 종합 리포트 | `watchlist/WatchlistReportPage.jsx` |
 | `/account` | 계정 | `pages/AccountPage.jsx` |
 
@@ -944,6 +945,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_chat_lists.py` | 이어 보기의 순서와 끝, 날짜 지정 기간과 철회, 날짜가 없는 질문의 지시문 유지, 관심 종목 제한, 앞 답변의 회사와 기간 안에서 다시 찾기, 회사 하나의 부채비율 질문과 유상증자를 함께 묻는 질문, 회사 하나의 영업이익과 영업이익률 질문, 공시 뒤 주가 질문의 구분 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |
 | `backend/tests/test_stock_quote.py` | 핵심 지표 계산, 적자와 자본잠식, 거래정지, 유효 시간 동안 요청 공유, 시세나 실적을 받지 못한 경우, 비로그인 401, 404, 관심 종목의 시세를 요청 1건으로 조회 |
+| `backend/tests/test_watchlist.py` | 종목 검색의 일치 조건과 순서, 검색어가 없을 때의 전체 종목, 50개씩 이어 받기, 관심 종목의 등록·삭제와 30종목 제한 |
 | `backend/tests/test_watchlist_report.py` | 두 글자 이름과 일반 낱말의 보도자료 연결, 먼저 확인할 종목의 순서, 새 공시 기간, 시장 리포트가 바뀔 때만 재생성, 회원별 분리. 동시 요청과 탈퇴 시 삭제는 `WATCHLIST_REPORT_TEST_DATABASE_URL`이 필요해 CI에서는 건너뜀 |
 | `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 종목·업종 요약과 이슈 선택, 주요 공시 선택과 실적 문장, 값이 없을 때의 문장, 늦게 저장된 시장·산업군 리포트 반영, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. |
 

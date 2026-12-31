@@ -5,8 +5,9 @@
   - 기업 기준 정보(corp_master) 적재 전이라 대응표 사용. 등록한 종목은 모두 업종이 있어 대장주 비교 가능
   - 우선주·스팩 등 업종표에 없는 종목은 검색·등록 불가
 
-종목 검색 (`GET /api/stocks/search?q=`)
-- 종목명 부분 일치(영문 대소문자 무시) 또는 종목코드 앞자리 일치, 시가총액 큰 순 최대 10개
+종목 검색 (`GET /api/stocks/search?q=&offset=`)
+- 종목명 부분 일치(영문 대소문자 무시) 또는 종목코드 앞자리 일치, 시가총액 큰 순. 검색어가 없으면 전체 종목
+- offset 다음부터 최대 50개와 일치하는 전체 종목 수(total)
 - 로그인 없이 조회 가능. 등록 여부는 화면이 관심 종목 목록과 비교해 표시
 
 관심 종목 (`/api/me/watchlist`)
@@ -21,7 +22,7 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -35,7 +36,7 @@ from app.models import RawPrice, StockSector, UserWatchlist
 from app.stock_quote import LiveQuote, live_quotes
 
 WATCHLIST_LIMIT = 30
-SEARCH_LIMIT = 10
+SEARCH_LIMIT = 50  # 한 번에 응답하는 종목 수. 화면은 목록을 내릴 때 offset으로 이어서 요청
 FULL_DAYS = 121  # 6개월(120거래일) 변화율에 필요한 거래일 수
 PRICE_SOURCE = 'krx'
 
@@ -51,6 +52,7 @@ class StockItem(BaseModel):
 
 class StockSearch(BaseModel):
     items: list[StockItem]
+    total: int  # 검색어와 일치하는 전체 종목 수
 
 
 class WatchItem(StockItem):
@@ -75,18 +77,17 @@ def stock_item(s: StockSector) -> StockItem:
     return StockItem(code=s.stock_code, name=s.stock_name, market=s.market, sector=s.sector_name)
 
 
-def search_stocks(db: Session, q: str) -> list[StockItem]:
+def search_stocks(db: Session, q: str, offset: int = 0) -> StockSearch:
     q = q.strip()
-    base_date = latest_base_date(db)
-    if not q or base_date is None:
-        return []
-    rows = db.scalars(select(StockSector)
-                      .where(StockSector.base_date == base_date,
-                             or_(func.lower(StockSector.stock_name).contains(q.lower(), autoescape=True),
-                                 StockSector.stock_code.startswith(q, autoescape=True)))
+    match = [StockSector.base_date == latest_base_date(db)]
+    if q:
+        match.append(or_(func.lower(StockSector.stock_name).contains(q.lower(), autoescape=True),
+                         StockSector.stock_code.startswith(q, autoescape=True)))
+    rows = db.scalars(select(StockSector).where(*match)
                       .order_by(StockSector.market_cap.desc().nulls_last(), StockSector.stock_code)
-                      .limit(SEARCH_LIMIT)).all()
-    return [stock_item(s) for s in rows]
+                      .offset(offset).limit(SEARCH_LIMIT)).all()
+    total = db.scalar(select(func.count()).select_from(StockSector).where(*match))
+    return StockSearch(items=[stock_item(s) for s in rows], total=total)
 
 
 def insufficient_codes(db: Session, codes: list[str], base_date: date) -> set[str]:
@@ -152,8 +153,8 @@ def add_watch(db: Session, user_id: int, code: str, today: date) -> WatchItem:
 
 
 @router.get('/stocks/search', response_model=StockSearch)
-def get_stock_search(q: str = '', db: Session = Depends(get_db)):
-    return StockSearch(items=search_stocks(db, q))
+def get_stock_search(q: str = '', offset: int = Query(0, ge=0, le=100_000), db: Session = Depends(get_db)):
+    return search_stocks(db, q, offset)
 
 
 @router.get('/me/watchlist', response_model=Watchlist)
