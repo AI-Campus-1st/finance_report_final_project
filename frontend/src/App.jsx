@@ -15,6 +15,7 @@ import SectorPage from './sectors/SectorPage.jsx'
 import SectorsPage from './sectors/SectorsPage.jsx'
 import { ToastProvider } from './toast.jsx'
 import WatchlistPage from './watchlist/WatchlistPage.jsx'
+import WatchlistReportPage from './watchlist/WatchlistReportPage.jsx'
 
 export default function App() {
   return (
@@ -37,6 +38,7 @@ export default function App() {
                 <Route path="reports/:id/relations" element={<RelationPage />} />
                 <Route path="reports/stocks/:code" element={<StockReportEntry />} />
                 <Route path="sectors/:name" element={<SectorPage />} />
+                <Route path="watchlist/report" element={<WatchlistReportPage />} />
               </Route>
               <Route path="watchlist" element={<WatchlistPage />} />
               <Route path="account" element={<AccountPage />} />
