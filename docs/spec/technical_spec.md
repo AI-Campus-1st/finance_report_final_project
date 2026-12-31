@@ -603,7 +603,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 |---|---|
 | `reports/ReportCards.jsx` | 홈 카드 2개와 산업군 흐름 카드 |
 | `reports/ReportPage.jsx` | 날짜, 제목, 요약, 리포트 종류별 항목, 분석, 확인할 점, 근거 목록. 401이면 로그인 안내, 404면 홈으로 가는 안내 |
-| `reports/ClaimList.jsx` | 분석 문장과 [근거 보기]. HTML `<details>` 사용 |
+| `reports/ClaimList.jsx` | 분석 문장과 [근거 보기]. HTML `<details>` 사용. 문장 속 비율의 색은 `common.jsx`의 `SignedText` |
 | `reports/ClaimChart.jsx` | 분석 문장의 막대와 표. `report_claims.values`의 `items`만 사용하고 차트 라이브러리 없이 HTML과 CSS로 표시 |
 | `reports/MarketSections.jsx` | 지수·금리, 산업군 순위, 주요 공시, 이슈, 의견 |
 | `reports/SectorSections.jsx` | 흐름, 사건, 이슈, 대표 기업, 감사의견, 의견, 확인할 점. 대표 기업과 새 사건 공시의 종목명은 `/reports/stocks/:code`로 연결 |
@@ -614,7 +614,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/SimilarCases.jsx` | 종목 리포트의 비슷한 사례 표. 상세와 따로 조회하고, 실패하면 이 자리에만 [다시 시도] 표시 |
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
 | `reports/AskButton.jsx` | [챗봇에게 질문하기] |
-| `reports/common.jsx` | 날짜와 값 표시, 등락 색(`Change`, `SignedText`), 원문 링크, 요약, 흐름 표 |
+| `reports/common.jsx` | 날짜와 값 표시, 등락 색(`Change`), 원문 링크, 요약, 흐름 표 |
 | `sectors/SectorsPage.jsx` | 24개 산업군 목록, 기간 버튼, 정렬, "리포트 있음" 표시 |
 | `sectors/SectorPage.jsx` | 흐름, 최신 리포트([자세히 보기], [챗봇에게 질문하기]), 지난 리포트. 리포트는 `RequireLogin`으로 보호 |
 | `chat/chatContext.jsx` | 챗봇 창의 열림 상태와 질문 중인 리포트 |
