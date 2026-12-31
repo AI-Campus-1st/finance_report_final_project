@@ -606,6 +606,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 | 파일 | 내용 |
 |---|---|
+| `layout/SettingsMenu.jsx` | 헤더의 설정 메뉴. 마우스는 올리면, 터치와 키보드는 누르면 열림 |
+| `account/useAccountActions.jsx` | 비밀번호·관심 업종 변경, 로그아웃, 탈퇴와 그 모달. 설정 메뉴와 계정 화면이 함께 사용 |
 | `layout/IndexTicker.jsx` | 헤더의 코스피·코스닥. 선 그래프는 SVG로 직접 그림 |
 | `reports/ReportCards.jsx` | 홈 카드 2개와 산업군 흐름 카드 |
 | `reports/ReportPage.jsx` | 날짜, 제목, 요약, 리포트 종류별 항목, 분석, 확인할 점, 근거 목록. 401이면 로그인 안내, 404면 홈으로 가는 안내 |
