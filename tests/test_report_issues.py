@@ -85,6 +85,7 @@ def test_one_failed_report_does_not_stop_others(monkeypatch):
     monkeypatch.setattr(report.sector_rules, 'save_findings', lambda *_: 0)
     monkeypatch.setattr(report.sector_rules, 'compute', lambda data: {'sectors': {}})
     monkeypatch.setattr(report.financial_calendar, 'upcoming', lambda *args: [])
+    monkeypatch.setattr(report.report_changes, 'load', lambda *args: None)
     monkeypatch.setattr(report.report_market, 'filing_date', lambda *args: None)
     monkeypatch.setattr(report.report_market, 'build', lambda *args: 1 / 0)
     monkeypatch.setattr(report.report_sector, 'build', lambda conn, result, sector: {'claims': [], 'body': {'issues': []}, 'sector': sector})

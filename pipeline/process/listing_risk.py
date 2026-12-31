@@ -85,8 +85,8 @@ def cleared(title, body):
     return '혐의발생' not in title and bool(CLEARED.search(detail)) and not NOT_CLEARED.search(detail)
 
 
-def listing_risks(filings, filing_date, months, halted_months, embezzlement_pct, penalty_points, halted=()):
-    '''{종목코드: [사유]}. 사유는 `kind`, `stage`(화면에 쓰는 말), `date`, `rcept_no`, `title`과 횡령·배임의 `ratio`, 불성실공시의 `points`
+def listing_states(filings, filing_date, months, halted_months, embezzlement_pct, penalty_points, halted=()):
+    '''{종목코드: [사유]}. 해소 공시로 끝난 사유도 `stage`가 SOLVED인 상태로 포함. 사유는 `kind`, `stage`(화면에 쓰는 말), `date`, `rcept_no`, `title`과 횡령·배임의 `ratio`, 불성실공시의 `points`
 
     filings: rcept_no, rcept_dt, stock_code, report_nm, body. filing_date까지 최근 months개월만 사용
     halted: 오래 거래가 없는 종목코드. 상장폐지와 회생절차만 최근 halted_months개월까지 사용
@@ -119,7 +119,9 @@ def listing_risks(filings, filing_date, months, halted_months, embezzlement_pct,
             if ratio is not None and ratio < RATIO_MAX:
                 ratios[row.stock_code] = ratio
             ratio = ratios.get(row.stock_code)
-            if cleared(title, body) or ratio is None or ratio < embezzlement_pct:
+            if cleared(title, body):
+                found[key] = {'kind': '횡령·배임', 'stage': SOLVED, **base}
+            elif ratio is None or ratio < embezzlement_pct:
                 found.pop(key, None)
             else:
                 word = '혐의' if '혐의' in title else '확인'
@@ -132,8 +134,19 @@ def listing_risks(filings, filing_date, months, halted_months, embezzlement_pct,
                 found[key] = {'kind': '불성실공시', 'stage': f'불성실공시 누계 벌점 {points:g}점', 'points': points, **base}
             elif points is not None:
                 found.pop(key, None)
-    risks = {}
+    states = {}
     for (code, _), reason in sorted(found.items(), key=lambda item: KINDS.index(item[0][1])):
-        if reason['stage'] != SOLVED:
-            risks.setdefault(code, []).append(reason)
-    return risks
+        states.setdefault(code, []).append(reason)
+    return states
+
+
+def split_solved(states):
+    '''listing_states() 결과를 (남은 사유, 해소된 사유)로 나눔. 해소된 사유는 {종목코드: {종류: 사유}}'''
+    risks = {code: left for code, reasons in states.items() if (left := [r for r in reasons if r['stage'] != SOLVED])}
+    solved = {code: done for code, reasons in states.items() if (done := {r['kind']: r for r in reasons if r['stage'] == SOLVED})}
+    return risks, solved
+
+
+def listing_risks(*args):
+    '''남은 사유만. 인자는 listing_states()와 같음'''
+    return split_solved(listing_states(*args))[0]

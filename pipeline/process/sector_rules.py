@@ -42,7 +42,7 @@ from psycopg.types.json import Jsonb
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'pipeline' / 'collect'), str(ROOT / 'pipeline' / 'process')]
-from listing_risk import TITLES, listing_risks  # noqa: E402
+from listing_risk import TITLES, listing_states, split_solved  # noqa: E402
 from sector_trend import WINDOWS  # noqa: E402
 
 OUT_PATH = ROOT / 'data' / 'processed' / 'sector_rules.json'
@@ -393,7 +393,7 @@ def compute(data):
     confirmed = set(audits.loc[audits['opinion_group'].notna() & (audits['opinion_group'] != UNKNOWN_AUDIT), 'stock_code'])
     risky = audits[audits['opinion_group'].isin(BAD_AUDITS) | going_concern].groupby('stock_code')
     halted = set(today.index) - set(prices.loc[prices['volume'] > 0, 'stock_code'])  # 조회한 시세(약 7개월) 동안 거래가 하루도 없던 종목
-    listing = listing_risks(data.get('listing_filings', pd.DataFrame()), filing, *LISTING_LIMITS, halted)
+    listing, listing_solved = split_solved(listing_states(data.get('listing_filings', pd.DataFrame()), filing, *LISTING_LIMITS, halted))
     for code in stocks.index:
         sector = sector_of[code]
         if code in listing and code in today.index:  # 시세가 없는 회사는 상장폐지가 끝난 것으로 봄
@@ -478,7 +478,8 @@ def compute(data):
         result[sector] = {**values, 'events': counts.get(sector, {}), 'fiscal_year': year, 'leaders': leaders,
                           'audit_unknown': len(unknown_companies), 'audit_unknown_companies': unknown_companies,
                           'findings': findings[sector]}
-    return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result}
+    return {'base_date': f'{base:%Y-%m-%d}', 'rule_version': RULE_VERSION, 'market': market, 'sectors': result,
+            'listing_solved': listing_solved}  # 직전 리포트와 비교할 때 사용 (report_changes.py)
 
 
 def save_findings(conn, result, filing_date=None):

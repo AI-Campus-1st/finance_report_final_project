@@ -1,7 +1,7 @@
 // 관심 종목 관리 (WAT-01, docs/spec/functions.md 4-4)
 // - 주요 메뉴 [관심 종목]. 로그인 사용자만
 // - 종합 리포트 카드: 등록한 종목이 있고 오늘의 리포트가 있을 때 맨 위에 표시 (WAT-03)
-// - 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
+// - 종목 검색(StockSearch): 누르면 전체 종목, 입력하면 일치하는 종목을 표시. 종목을 누르면 바로 등록
 // - 종목 목록: 종목명, 현재가와 등락률, 코드, 업종, 등록일, 최근 1개월 비교 한 줄, [애널리스트 의견](WAT-02), 휴지통 아이콘(삭제), "N / 30종목"
 // - 개인정보 안내
 import { useEffect, useRef, useState } from 'react'
@@ -10,16 +10,14 @@ import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { api } from '../api.js'
 import { IconTrash } from '../components/icons.jsx'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
-import useDebounced from '../hooks/useDebounced.js'
 import useQuote from '../hooks/useQuote.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { STATUS, quoteTime, won } from '../reports/StockQuote.jsx'
 import { Change, SignedText, shortDate } from '../reports/common.jsx'
+import StockSearch from './StockSearch.jsx'
 import { trendLine } from './watchSummary.js'
 
 const WATCHLIST_LIMIT = 30 // 서버(backend/app/watchlist.py)와 같은 값
-const SEARCH_DELAY_MS = 300
-const NO_MATCH = '일치하는 종목이 없어요. 종목명이나 6자리 코드를 확인해 주세요'
 
 /* ---------- 종합 리포트 카드 ---------- */
 
@@ -53,73 +51,6 @@ function ReportEntry({ count }) {
       <Link to="/watchlist/report" className="button primary block-mobile">
         종합 리포트 보기
       </Link>
-    </div>
-  )
-}
-
-/* ---------- 종목 검색 ---------- */
-
-function StockSearch({ inputRef, registered, full, onPick }) {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState(null) // null: 검색 전, []: 일치 없음
-  const q = useDebounced(query.trim(), SEARCH_DELAY_MS)
-
-  useEffect(() => {
-    if (!q) {
-      setResults(null)
-      return undefined
-    }
-    let alive = true
-    api
-      .searchStocks(q)
-      .then((d) => alive && setResults(d.items))
-      .catch(() => alive && setResults([]))
-    return () => {
-      alive = false
-    }
-  }, [q])
-
-  async function pick(stock) {
-    const ok = await onPick(stock)
-    if (ok) {
-      setQuery('')
-      setResults(null)
-    }
-  }
-
-  return (
-    <div className="stock-search">
-      <input
-        ref={inputRef}
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="종목명 또는 6자리 코드"
-        aria-label="종목 검색"
-        maxLength={30}
-        disabled={full}
-      />
-      {full && <p className="small muted">최대 30종목까지 등록할 수 있어요</p>}
-      {results?.length === 0 && <p className="small muted">{NO_MATCH}</p>}
-      {results?.length > 0 && (
-        <ul className="stock-results" aria-label="검색 결과">
-          {results.map((s) => {
-            const done = registered.has(s.code)
-            return (
-              <li key={s.code}>
-                <button type="button" className="stock-result" disabled={done} onClick={() => pick(s)}>
-                  <strong>{s.name}</strong>
-                  <span className="meta">
-                    <span>{s.code}</span>
-                    <span>{s.market}</span>
-                  </span>
-                  {done && <span className="tag">등록됨</span>}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
     </div>
   )
 }

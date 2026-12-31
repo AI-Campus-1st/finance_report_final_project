@@ -70,6 +70,13 @@
       "전환사채 발행 조건의 정정 공시와 납입 결과",
       "다음 정기보고서의 부채비율"
     ],
+    "changes": {
+      "since": "2026-12-28",
+      "rule_changed": false,
+      "skipped": [],
+      "dropped": 0,
+      "items": []
+    },
     "calendar": [
       {
         "date": "2027-01-01",

@@ -502,6 +502,8 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `issues` | 목록 최대 3개 | `text`, `sectors`, `companies`, `sources`(`title`, `url`, `publisher`) |
 | `analyst` | 목록 | `broker`, `published_at`, `target`, `opinion`, `post_id`. 최신순 |
 | `calendar` | 목록 | `date`, `kind`, `title`, `stock_code`, `rcept_no`, `since`(일정 10거래일 전 날짜), `moves`. `moves`는 `name`, `change`, `unit`(`%` 또는 `%p`) 목록이며 계산할 수 없는 `change`는 `null`. 날짜 순서. 형식은 종목 리포트도 같음 |
+| `changes` | 객체 또는 `null` | 직전 판단과의 비교 (기술 명세서 5-3). `since`(직전 판단의 공시 기준일), `rule_changed`(규칙 버전이 바뀌어 비교하지 않았는지), `skipped`(비교하지 않은 규칙 이름), `dropped`(해소 공시 없이 빠진 회사 수), `items` |
+| `changes.items` | 목록 | `rule`, `rule_name`, `stock_code`, `stock_name`, `sector_name`, `change`(`new`, `stage`, `solved`), `before`, `after`(없으면 `null`), `date`(공시 접수일), `rcept_no`, `title`. 상장 위험, 감사 위험, 재무 부담, 실적 전환 순서이며 규칙 안에서는 시가총액이 큰 순서 |
 | `facts` | 문자열 목록 | 챗봇이 읽는 사실. 화면에는 보내지 않음 |
 
 종목 리포트

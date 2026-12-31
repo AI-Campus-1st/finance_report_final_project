@@ -40,17 +40,30 @@ def test_search_by_name_and_code(client, market):
     assert client.get('/api/stocks/search', params={'q': '00593'}).json()['items'] == [
         {'code': '005930', 'name': '삼성전자', 'market': 'KOSPI', 'sector': '반도체 및 디스플레이'}]
     assert client.get('/api/stocks/search', params={'q': '옛종목'}).json()['items'] == []  # 최신 업종표만
-    assert client.get('/api/stocks/search', params={'q': '  '}).json()['items'] == []
     assert client.get('/api/stocks/search', params={'q': '%'}).json()['items'] == []  # LIKE 특수문자는 글자로
 
 
-def test_search_limit(client, db_session):
+def test_search_without_query_lists_all(client, market):
+    for q in ('', '  '):
+        body = client.get('/api/stocks/search', params={'q': q}).json()
+        caps = {code: cap for code, _, _, _, cap in STOCKS}
+        assert [i['code'] for i in body['items']] == sorted(caps, key=lambda c: (-caps[c], c))  # 지난 업종표의 종목 제외
+        assert body['total'] == len(STOCKS)
+
+
+def test_search_pages(client, db_session):
+    '''50개씩 이어 받으면 빠지거나 겹치는 종목이 없음. 시가총액이 같거나 없는 종목 포함'''
+    assert client.get('/api/stocks/search').json() == {'items': [], 'total': 0}  # 업종표가 없을 때
     with db_session() as db:
-        for i in range(15):
-            db.add(StockSector(base_date=BASE, stock_code=f'1000{i:02d}', stock_name=f'테스트{i}', market='KOSDAQ',
-                               sector_name='금융', market_cap=i))
+        for i in range(120):
+            db.add(StockSector(base_date=BASE, stock_code=f'1{i:05d}', stock_name=f'테스트{i}', market='KOSDAQ',
+                               sector_name='금융', market_cap=None if i < 60 else 7))
         db.commit()
-    assert len(client.get('/api/stocks/search', params={'q': '테스트'}).json()['items']) == 10
+    for q in ('', '테스트'):
+        pages = [client.get('/api/stocks/search', params={'q': q, 'offset': o}).json() for o in (0, 50, 100, 150)]
+        assert [len(p['items']) for p in pages] == [50, 50, 20, 0] and {p['total'] for p in pages} == {120}
+        assert len({i['code'] for p in pages for i in p['items']}) == 120
+    assert client.get('/api/stocks/search', params={'offset': -1}).status_code == 422
 
 
 def test_add_list_delete(client, market):
