@@ -3,9 +3,9 @@
 - 업종 목록 (GET /api/sectors): stock_sectors 최신 기준일의 KRICS 중분류, 업종명순. 로그인 불필요
 - 선택 업종 (GET·PUT /api/me/sector): 가입 직후 1개 선택(ACC-03), 계정 화면에서 변경. 목록에 없으면 404 SECTOR_NOT_FOUND
   - 선택 전이면 계정 API가 sector_required = true를 응답 (app/accounts.py)
-- 내 폴더 (GET /api/me/sector-folder, PUT·DELETE /api/me/sector-folder/{업종명}): 산업군 화면(RPT-04)에서 담은 업종. 개수 제한 없음
-  - 홈 카드의 선택 업종, 개인화 업종과 별개. 폴더에 담아도 홈 카드는 바뀌지 않음
-  - 이미 담은 업종을 다시 담거나 담지 않은 업종을 빼도 204 (결과가 같으므로). 목록에 없는 업종을 담으면 404 SECTOR_NOT_FOUND
+- 즐겨찾기 (GET /api/me/sector-folder, PUT·DELETE /api/me/sector-folder/{업종명}): 산업군 화면(RPT-04)에서 추가한 업종. 개수 제한 없음
+  - 홈 카드의 선택 업종, 개인화 업종과 별개. 즐겨찾기에 추가해도 홈 카드는 바뀌지 않음
+  - 이미 추가한 업종을 다시 추가하거나 추가하지 않은 업종을 삭제해도 204 (결과가 같으므로). 목록에 없는 업종을 추가하면 404 SECTOR_NOT_FOUND
 - 개인화 업종(personal_sector): 최근 30일(한국 시간, 오늘 포함) 신호 수가 가장 많은 업종
   - 같으면 마지막 신호가 최근인 업종, 신호가 없으면 선택 업종
   - 파이프라인 news_brief.PERSONAL_SECTOR_SQL과 같은 규칙 (그날 만들 업종 카드를 정할 때 사용)
@@ -126,7 +126,7 @@ def choose_sector(db: Session, user_id: int, sector_name: str, today: date) -> M
 
 
 def folder_sectors(db: Session, user_id: int) -> list[str]:
-    '''폴더에 담은 업종 (담은 순서)'''
+    '''즐겨찾기에 추가한 업종 (추가한 순서)'''
     return list(db.scalars(select(UserSectorFolder.sector_name).where(UserSectorFolder.user_id == user_id)
                            .order_by(UserSectorFolder.added_at, UserSectorFolder.sector_name)))
 

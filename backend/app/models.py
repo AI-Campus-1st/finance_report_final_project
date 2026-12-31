@@ -377,7 +377,7 @@ class UserSectorPref(Base):
 
 
 class UserSectorFolder(Base):
-    '''산업군 화면에서 내 폴더에 담은 산업군 1개 (RPT-04). 홈 카드의 관심 업종과 별개'''
+    '''산업군 화면에서 즐겨찾기에 추가한 산업군 1개 (RPT-04). 홈 카드의 관심 업종과 별개'''
 
     __tablename__ = 'user_sector_folder'
 

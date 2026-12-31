@@ -1,4 +1,4 @@
-'''산업군 폴더 API 테스트 (RPT-04)'''
+'''산업군 즐겨찾기 API 테스트 (RPT-04)'''
 
 from datetime import date
 

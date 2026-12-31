@@ -429,7 +429,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .evidence-items { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 @media (max-width: 639px) { .ranks { grid-template-columns: minmax(0, 1fr); } }
 
-/* 산업군 목록: 담기 버튼은 줄 전체 링크의 왼쪽 */
+/* 산업군 목록: 즐겨찾기 버튼은 줄 전체 링크의 왼쪽 */
 .sector-row { display: flex; align-items: center; gap: var(--space-sm); }
 .sector-row > .list-row { flex: 1; min-width: 0; }
 .folder-button.is-added { background: var(--wine-tint); color: var(--wine); }

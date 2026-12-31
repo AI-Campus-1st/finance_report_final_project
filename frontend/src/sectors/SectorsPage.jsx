@@ -2,7 +2,7 @@
 // - 정렬: 수익률순(선택한 기간), 최근 관심순(최근 1개월 뉴스 수, GET /api/sectors/news-counts), 가나다순
 //   - 수익률순은 시장 대비 차이로 정렬. 모든 산업군에서 같은 시장 수익률을 뺀 값이라 수익률과 순서가 같음. 값이 없는 산업군은 맨 뒤
 //   - 뉴스 수는 최근 관심순을 골랐을 때만 조회
-// - 내 폴더: 줄마다 담기 버튼, [내 폴더]에서 담은 산업군만 표시. 정렬과 기간은 전체 목록과 같음. 로그인 사용자만
+// - 즐겨찾기: 줄마다 추가 버튼, [즐겨찾기]에서 추가한 산업군만 표시. 정렬과 기간은 전체 목록과 같음. 로그인 사용자만
 // - 보기, 기간, 정렬은 주소(?view=&period=&sort=)에 두어 산업군을 보고 돌아와도 유지
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
@@ -23,7 +23,7 @@ const SORTS = [
 
 const VIEWS = [
   ['all', '전체'],
-  ['folder', '내 폴더'],
+  ['folder', '즐겨찾기'],
 ]
 
 const byName = (a, b) => a.sector_name.localeCompare(b.sector_name, 'ko')
@@ -118,12 +118,12 @@ export default function SectorsPage() {
   )
 
   function folderView() {
-    if (folder.error) return <ErrorState message={`내 폴더를 불러오지 못했어요. ${folder.error.message}`} onRetry={folder.reload} />
-    if (!folder.ready) return <Loading lines={3} label="내 폴더를 불러오는 중이에요" />
+    if (folder.error) return <ErrorState message={`즐겨찾기를 불러오지 못했어요. ${folder.error.message}`} onRetry={folder.reload} />
+    if (!folder.ready) return <Loading lines={3} label="즐겨찾기를 불러오는 중이에요" />
     if (added.length > 0) return list
     return (
       <Empty
-        title="아직 담은 산업군이 없어요"
+        title="아직 즐겨찾기한 산업군이 없어요"
         hint="산업군 이름 앞의 + 버튼을 누르면 여기에 모아 보여 드려요"
         action={
           <button type="button" className="primary" onClick={() => change('view', 'all')}>
@@ -155,7 +155,7 @@ export default function SectorsPage() {
               </button>
             ))}
           </div>
-          {view === 'all' ? list : <RequireLogin title="내 폴더">{folderView()}</RequireLogin>}
+          {view === 'all' ? list : <RequireLogin title="즐겨찾기">{folderView()}</RequireLogin>}
         </>
       )}
     </section>

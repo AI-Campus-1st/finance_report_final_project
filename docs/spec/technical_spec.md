@@ -377,8 +377,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `GET /api/market/indices` | 불필요 | 코스피·코스닥의 종가, 변화율, 최근 20거래일 종가 |
 | `GET /api/sectors/overview` | 불필요 | 24개 산업군의 흐름 |
 | `GET /api/sectors/news-counts` | 불필요 | 산업군별 최근 1개월 뉴스 수 |
-| `GET /api/me/sector-folder` | 필요 | 내 폴더에 담은 산업군 이름 목록, 담은 순서 |
-| `PUT·DELETE /api/me/sector-folder/{sector_name}` | 필요 | 담기, 빼기. 이미 같은 상태여도 204. 목록에 없는 산업군을 담으면 404 `SECTOR_NOT_FOUND` |
+| `GET /api/me/sector-folder` | 필요 | 즐겨찾기에 추가한 산업군 이름 목록, 추가한 순서 |
+| `PUT·DELETE /api/me/sector-folder/{sector_name}` | 필요 | 즐겨찾기에 추가, 삭제. 이미 같은 상태여도 204. 목록에 없는 산업군을 추가하면 404 `SECTOR_NOT_FOUND` |
 | `POST /api/chat` | 필요 | 답변. 요청은 `question`, `report_id`, `web_search` |
 
 스톡냥이에서 가져온 API. 응답 형식은 같고, 수료한 회원만 쓰던 관심 종목 API를 로그인한 회원이 모두 사용
@@ -621,8 +621,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | `reports/EvidenceList.jsx` | 리포트에 사용한 근거 목록 |
 | `reports/AskButton.jsx` | [챗봇에게 질문하기] |
 | `reports/common.jsx` | 날짜와 값 표시, 등락 색(`Change`), 원문 링크, 요약, 흐름 표 |
-| `sectors/SectorsPage.jsx` | 24개 산업군 목록, 전체와 내 폴더 전환, 기간 버튼, 정렬, "리포트 있음" 표시 |
-| `sectors/SectorFolder.jsx` | 내 폴더의 조회와 담기·빼기 버튼. 목록과 산업군 1개 화면에서 사용 |
+| `sectors/SectorsPage.jsx` | 24개 산업군 목록, 전체와 즐겨찾기 전환, 기간 버튼, 정렬, "리포트 있음" 표시 |
+| `sectors/SectorFolder.jsx` | 즐겨찾기의 조회와 추가·삭제 버튼. 목록과 산업군 1개 화면에서 사용 |
 | `sectors/SectorPage.jsx` | 흐름, 최신 리포트([자세히 보기], [챗봇에게 질문하기]), 지난 리포트. 리포트는 `RequireLogin`으로 보호 |
 | `chat/chatContext.jsx` | 챗봇 창의 열림 상태와 질문 중인 리포트 |
 
@@ -718,7 +718,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_reports.py` | 최신 리포트 선택, 관심 업종 대체 순서 |
 | `backend/tests/test_report_detail.py` | `facts` 제외, 저장된 `rule_name`과 `criteria`, 두 값이 없는 리포트의 `null`, 비로그인 401, 404 |
 | `backend/tests/test_sector_reports.py` | 산업군 흐름, 지난 리포트의 순서와 개수, 리포트마다 맞는 추천 질문 |
-| `backend/tests/test_sector_folder.py` | 내 폴더의 담기, 빼기, 반복 요청, 없는 산업군, 회원별 분리, 홈의 관심 업종 유지 |
+| `backend/tests/test_sector_folder.py` | 즐겨찾기의 추가, 삭제, 반복 요청, 없는 산업군, 회원별 분리, 홈의 관심 업종 유지 |
 | `backend/tests/test_report_chat.py` | 리포트 근거 답변, 숫자 대조, 없는 리포트에서 질문 수가 줄지 않음, 리포트를 열지 않은 질문의 리포트 선택과 검색 전환 |
 | `backend/tests/test_event_filter.py` | 조건 검증, 철회 제외, 리포트와 같은 건수, 0건 |
 | `backend/tests/test_finding_filter.py` | 조건 검증, 여러 조건을 모두 만족하는 회사, 리포트와 같은 기준일의 판단만 사용, 긴 목록의 회사 수, 판단이 없을 때 기존 순서 |
