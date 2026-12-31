@@ -1,4 +1,5 @@
 // 리포트에 사용한 근거 목록: 분석 문장의 공시, 이슈의 기사, 증권사 의견을 모아 중복 제거. 없으면 숨김
+import { IconChevron } from '../components/icons.jsx'
 import { SourceLink, dartUrl, receiptDate } from './common.jsx'
 
 function collect({ body, claims }) {
@@ -20,8 +21,11 @@ export default function EvidenceList({ report }) {
   const sources = collect(report)
   if (sources.length === 0) return null
   return (
-    <section className="section">
-      <h2 className="section-title">근거 자료</h2>
+    <details className="section section-fold">
+      <summary>
+        <h2 className="section-title">근거 자료</h2>
+        <IconChevron />
+      </summary>
       <ul className="list">
         {sources.map((s) => (
           <li key={s.key} className="source-row">
@@ -34,6 +38,6 @@ export default function EvidenceList({ report }) {
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   )
 }

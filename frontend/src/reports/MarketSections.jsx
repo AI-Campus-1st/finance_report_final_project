@@ -71,8 +71,8 @@ function SectorRanks({ sectors }) {
         <p className="small muted">최근 1개월 수익률에서 시장 수익률을 뺀 차이예요</p>
       </div>
       <div className="ranks">
-        <RankList title="시장보다 강한 순서" sectors={strong} />
-        {weak.length > 0 && <RankList title="시장보다 약한 순서" sectors={weak} />}
+        <RankList title="강세 업종" sectors={strong} />
+        {weak.length > 0 && <RankList title="약세 업종" sectors={weak} />}
       </div>
     </section>
   )
