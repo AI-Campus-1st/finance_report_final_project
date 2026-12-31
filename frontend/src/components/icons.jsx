@@ -96,7 +96,7 @@ export function IconCandleChart(props) {
   )
 }
 
-// 폴더에 담기, 담은 상태
+// 즐겨찾기에 추가, 추가한 상태
 export function IconPlus(props) {
   return (
     <svg {...base} width={20} height={20} {...props}>

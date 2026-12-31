@@ -361,7 +361,7 @@ def withdraw(web):
 
 
 def test_withdraw_deletes_account(web, db_session, fk_on):
-    '''탈퇴하면 세션·관심 업종·산업군 폴더·관심 종목도 삭제. 다른 회원의 행은 유지'''
+    '''탈퇴하면 세션·관심 업종·산업군 즐겨찾기·관심 종목도 삭제. 다른 회원의 행은 유지'''
     tables = (UserSectorPref, UserSectorFolder, UserWatchlist)
     signup(web, '냥이2')
     web.post('/api/auth/logout')

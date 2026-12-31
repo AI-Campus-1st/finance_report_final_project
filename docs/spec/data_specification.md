@@ -551,7 +551,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | `llm_usage` | 회원 번호, 날짜, 질문 수 | 삭제 규칙 없음. 탈퇴해도 남음 |
 | `user_watchlist` | 종목코드, 등록일 | 탈퇴할 때까지 |
 | `user_sector_prefs` | 관심 업종 1개 | 탈퇴할 때까지 |
-| `user_sector_folder` | 내 폴더에 담은 산업군, 담은 시각 | 탈퇴할 때까지 |
+| `user_sector_folder` | 즐겨찾기에 추가한 산업군, 추가한 시각 | 탈퇴할 때까지 |
 | `user_sector_signals` | 챗봇 답변에 나온 산업군, 시각 | 탈퇴할 때까지. 계산에는 최근 30일만 사용 |
 | `user_activity_days` | 접속한 날짜와 시각 | 탈퇴할 때까지 |
 
