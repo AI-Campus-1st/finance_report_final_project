@@ -61,8 +61,9 @@ def parse_route(raw: dict, question: str) -> Route:
     - topic이 이상하면 finance로 둠 (차단보다 근거 검색 후 거절이 안전)
     - kind가 이상하면 fact로 둠 (근거 없는 사실 답변을 막는 쪽)
     '''
-    topic = raw.get('topic') if raw.get('topic') in TOPICS else 'finance'
-    kind = raw.get('kind') if raw.get('kind') in KINDS else 'fact'
+    topic, kind = raw.get('topic'), raw.get('kind')
+    topic = topic if isinstance(topic, str) and topic in TOPICS else 'finance'
+    kind = kind if isinstance(kind, str) and kind in KINDS else 'fact'
     advice = raw.get('advice') is True or is_advice_text(question)
     stock = raw.get('stock')
     stock = COMPANY_MARK.sub('', stock).strip()[:40] or None if isinstance(stock, str) else None

@@ -48,7 +48,7 @@ class OpenAIClient:
             )
         except OpenAIError as exc:
             raise LLMUnavailable(type(exc).__name__) from exc
-        text = response.choices[0].message.content or ''
+        text = (response.choices[0].message.content or '').replace('\\u0000', '')  # PostgreSQL은 NUL 문자를 저장하지 못함
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:

@@ -5,6 +5,7 @@
 
 from dataclasses import replace
 from datetime import date, datetime
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +13,7 @@ from sqlalchemy import select
 
 from app.chat import prompts, state
 from app.chat.guard import is_stock_code, parse_route
-from app.chat.llm import LLMUnavailable, get_llm
+from app.chat.llm import LLMUnavailable, OpenAIClient, get_llm
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
 from app.chat.retrieval import KEYWORD_BOOST, Filing, asks_any_kind, corrected_date, latest_corrections, cap_per_date, recent_filings, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
@@ -311,12 +312,25 @@ def test_cleared_history_does_not_come_back(client, use):
 @pytest.mark.parametrize('question, code', [
     ('', 'EMPTY_QUESTION'),
     ('   ', 'EMPTY_QUESTION'),
+    ('\x00', 'EMPTY_QUESTION'),
     ('가' * 501, 'QUESTION_TOO_LONG'),
 ])
 def test_question_length_limit(client, use, question, code):
     use(FakeLLM(ROUTE_CONCEPT), FakeRetriever([]))
     res = ask(client, question)
     assert res.status_code == 422 and res.json()['error']['code'] == code
+
+
+def test_nul_characters_are_removed(client, use):
+    '''PostgreSQL은 NUL 문자를 저장하지 못하므로 질문과 LLM 응답에서 지움'''
+    llm, _ = use(FakeLLM(ROUTE_FACT, answer={'answer': '공시가 있어요 [1]', 'citations': [1]}), FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+    assert ask(client, '가나전자\x00 최근 공시는?').status_code == 200
+    assert llm.calls[0][1][-1]['content'] == '가나전자 최근 공시는?'
+
+    reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"answer": "매출\\u0000은"}'))])
+    openai = object.__new__(OpenAIClient)
+    openai._chat_model, openai._client = 'test', SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **_: reply)))
+    assert openai.complete_json('', [], 10) == {'answer': '매출은'}
 
 
 def test_question_length_counts_after_strip(client, use):
@@ -508,6 +522,12 @@ def test_find_corp_falls_back_to_latest_disclosure(db_session):
     assert retriever.corp_name('00139889') == 'SKC' and retriever.corp_name('없음') is None
     db.execute(text("INSERT INTO corp_master VALUES ('99999999', 'SK', '034730', '2009-11-11', NULL)"))
     assert retriever.find_corp('SK') == '99999999'  # corp_master가 있으면 먼저 사용
+
+
+@pytest.mark.parametrize('value', [['finance'], {'name': 'finance'}, None, 3, '금융'])
+def test_malformed_topic_and_kind_use_defaults(value):
+    route = parse_route({'topic': value, 'kind': value}, '질문')
+    assert (route.topic, route.kind) == ('finance', 'fact')
 
 
 def test_route_separates_company_name_and_code():
