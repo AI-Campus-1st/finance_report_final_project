@@ -16,6 +16,7 @@ done
 docker compose up -d --wait db
 docker compose --profile app run --rm --no-deps backend sh -c 'cd /app && alembic upgrade head'
 docker compose --profile app up -d --remove-orphans
+docker compose --profile app restart caddy  # Caddyfile만 바뀐 배포에서는 up이 caddy를 다시 시작하지 않음
 docker image prune -f >/dev/null
 
 SITE=$(grep -E '^SITE_ADDRESS=' .env | cut -d= -f2-)

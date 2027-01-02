@@ -1,8 +1,11 @@
 '''현재 사용자 식별과 로그인 세션 (ACC-01, docs/spec/technical_spec.md 12장)
 
 세션 로그인
-- 로그인·가입하면 무작위 토큰을 HttpOnly 쿠키(sn_session)로 보내고, sessions 테이블에는 토큰의 SHA-256 해시만 저장
+- 로그인·가입하면 무작위 토큰을 HttpOnly 쿠키로 보내고, sessions 테이블에는 토큰의 SHA-256 해시만 저장
   - DB가 유출돼도 해시로는 쿠키를 만들 수 없음
+- 쿠키 이름은 서버에서 `__Host-sn_session`, 개발 환경에서 `sn_session`
+  - 브라우저는 `__Host-`로 시작하는 쿠키를 그 주소의 HTTPS 응답이 Domain 없이 보냈을 때만 저장하므로, 상위 도메인이 같은 다른 주소가 이 쿠키를 만들거나 덮어쓰지 못함
+  - HTTPS가 필요하므로 개발 환경(http://localhost)에서는 붙이지 않음
 - 로그인 세션은 마지막 요청 후 30일 유지. 요청이 오면 만료 시각과 쿠키를 연장
   - 요청마다 DB에 쓰지 않도록 마지막 연장 후 1시간이 지났을 때만 연장
 - 로그인할 때마다 새 세션 ID 발급 (로그인 전 세션 ID를 이어 쓰는 세션 고정 공격 방지)
@@ -64,19 +67,23 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def session_cookie() -> str:
+    return f'__Host-{SESSION_COOKIE}' if get_settings().app_env == 'production' else SESSION_COOKIE
+
+
 def set_session_cookie(response: Response, token: str) -> None:
-    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 24 * 3600, path='/',
+    response.set_cookie(session_cookie(), token, max_age=SESSION_DAYS * 24 * 3600, path='/',
                         httponly=True, samesite='lax', secure=get_settings().app_env == 'production')
 
 
 def clear_session_cookie(response: Response) -> None:
-    response.delete_cookie(SESSION_COOKIE, path='/', httponly=True, samesite='lax',
+    response.delete_cookie(session_cookie(), path='/', httponly=True, samesite='lax',
                            secure=get_settings().app_env == 'production')
 
 
 def current_session(request: Request, db: Session) -> ServerSession | None:
     '''요청 쿠키의 세션 행 (만료 여부는 확인하지 않음)'''
-    token = request.cookies.get(SESSION_COOKIE)
+    token = request.cookies.get(session_cookie())
     return db.get(ServerSession, token_hash(token)) if token else None
 
 
@@ -135,7 +142,7 @@ def _session_user_id(request: Request, response: Response, db: Session) -> int:
         row.last_seen_at = now
         row.expires_at = now + timedelta(days=SESSION_DAYS)
         db.commit()
-        set_session_cookie(response, request.cookies[SESSION_COOKIE])
+        set_session_cookie(response, request.cookies[session_cookie()])
     return user.user_id
 
 
@@ -144,7 +151,7 @@ def _resolve_user_id(request: Request, response: Response, db: Session, allow_pe
     header = request.headers.get('X-Dev-User')
     if header is not None and _dev_allowed():
         user_id = _dev_user_id(db, header)
-    elif _dev_allowed() and SESSION_COOKIE not in request.cookies:
+    elif _dev_allowed() and session_cookie() not in request.cookies:
         raise AppError(401, 'UNAUTHORIZED', '개발 모드: X-Dev-User 헤더에 닉네임(2~20자)을 넣거나 로그인해 주세요')
     else:
         user_id = _session_user_id(request, response, db)

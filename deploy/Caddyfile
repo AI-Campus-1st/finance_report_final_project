@@ -1,6 +1,14 @@
 # HTTPS 접속을 받아 frontend(nginx)로 전달. /api는 nginx가 backend로 전달
+# - 화면은 자기 주소의 파일만 사용하므로 다른 주소의 스크립트와 연결을 막음 (Content-Security-Policy)
+#   외부 글꼴, 이미지, 스크립트를 화면에 추가하면 그 주소를 여기에도 추가
+# - frame-ancestors: 다른 사이트가 이 화면을 자기 화면 안에 넣지 못함
 {$SITE_ADDRESS} {
 	encode gzip
-	header Strict-Transport-Security "max-age=86400"
+	header {
+		Strict-Transport-Security "max-age=86400"
+		Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
 	reverse_proxy frontend:80
 }
