@@ -130,6 +130,7 @@
 - 단계 목록의 기준은 `pipeline/run_all.py`의 `STEPS`, 시각의 기준은 `pipeline/crontab.example`(UTC)
 - `daily`에서 실패한 단계가 있어도 `news` 실행. 다른 `daily`가 실행 중이라 건너뛴 경우(종료 코드 2)에는 실행하지 않음
 - 단계마다 시작·종료 시각과 오류를 `pipeline_runs`에 기록. `--only`로 지정한 단계만 다시 실행 가능
+- 요청 주소에 든 인증키는 로그와 `pipeline_runs`의 오류에서 `***`로 가림 (`pipeline/collect/safe_log.py`)
 - 주기 이름 `news`는 `pipeline_runs.schedule`의 허용 값이라 이름을 바꾸면 마이그레이션이 필요
 - 생성 순서: 판단 전체 저장(`rule_findings`), 시장 1건, 기준일 산업군 전체. `sector_rules.load`와 `compute`는 최대 한 번 실행하고, 판단과 리포트가 같은 계산 결과를 사용. 만들 리포트가 없으면 판단도 저장하지 않음
 - `report.py`의 날짜 지정 (평가용)

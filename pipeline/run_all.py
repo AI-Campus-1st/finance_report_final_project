@@ -15,7 +15,7 @@
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
 - 중복 실행 방지: 같은 schedule이 이미 실행 중이면(`data/logs/run_all_<schedule>.lock` 잠금) 바로 종료 코드 2로 끝냄
   - 운영체제 파일 잠금이라 프로세스가 비정상 종료되어도 잠금이 자동으로 풀림
-- 로그: 단계 시작·완료·실패를 화면과 `data/logs/run_all.log`에 함께 기록 (실패 시 오류 내용 전체 포함)
+- 로그: 단계 시작·완료·실패를 화면과 `data/logs/run_all.log`에 함께 기록 (실패 시 오류 내용 전체 포함, 주소의 인증키는 가림)
   - 각 단계의 진행 출력은 화면에만 나오므로 cron에서는 출력을 파일로 넘겨 보관 (`pipeline/crontab.example`)
 - 실행 기록: 단계마다 DB `pipeline_runs`에 시작·종료 시각과 성공 여부 기록 (데이터 갱신 지연 표시 근거)
   - DB에 기록하지 못해도 수집은 계속 진행 (로그에만 경고)
@@ -65,6 +65,7 @@ import pykrx_collect  # noqa: E402
 import rag_index  # noqa: E402
 import report  # noqa: E402
 import sector_trend  # noqa: E402
+from safe_log import hide_keys  # noqa: E402
 
 # (단계 이름, 실행 함수). cron 실행은 한도에 닿으면 대기하지 않고 종료해 다음 실행과 겹치지 않게 함
 STEPS = {
@@ -118,10 +119,17 @@ STEPS = {
 logger = logging.getLogger('run_all')
 
 
+class SafeFormatter(logging.Formatter):
+    '''오류 내용 전체(traceback)에서도 인증키를 가림'''
+
+    def format(self, record):
+        return hide_keys(super().format(record))
+
+
 def setup_logging(log_path=LOG_PATH):
     '''화면과 로그 파일에 같은 내용을 기록'''
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    formatter = logging.Formatter('[%(asctime)s] %(levelname)s %(message)s', '%Y-%m-%d %H:%M:%S')
+    formatter = SafeFormatter('[%(asctime)s] %(levelname)s %(message)s', '%Y-%m-%d %H:%M:%S')
     logger.handlers.clear()
     for handler in (logging.StreamHandler(sys.stdout), logging.FileHandler(log_path, encoding='utf-8')):
         handler.setFormatter(formatter)
@@ -209,7 +217,7 @@ def run_steps(steps, recorder=None):
             failed.append(name)
             logger.exception(f'{name} 실패: {error!r}')
             if recorder:
-                recorder.finish(run_id, repr(error)[:500])
+                recorder.finish(run_id, hide_keys(repr(error))[:500])
             continue
         if recorder:
             recorder.finish(run_id)

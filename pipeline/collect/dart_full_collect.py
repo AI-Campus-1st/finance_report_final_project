@@ -38,6 +38,8 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
+from safe_log import hide_keys
+
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / '.env')
 API_KEY = os.getenv('DART_API_KEY') or os.getenv('DART_API_KEY_1')
@@ -110,7 +112,7 @@ class Caller:
                 res = requests.get(f'{BASE_URL}/{endpoint}.json', params=params, timeout=30)
                 data = res.json()
             except (requests.RequestException, ValueError) as error:
-                log(f'요청 실패({attempt + 1}/5): {error}')
+                log(f'요청 실패({attempt + 1}/5): {hide_keys(error)}')
                 time.sleep(30 * (attempt + 1))
                 continue
             finally:

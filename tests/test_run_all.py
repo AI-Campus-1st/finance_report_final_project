@@ -2,6 +2,7 @@
 import importlib.util
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,6 +27,35 @@ def test_failed_step_does_not_stop_next_steps():
     failed = run_all.run_steps([('first', ok), ('broken', broken), ('exits', exits), ('last', ok)])
     assert failed == ['broken', 'exits']
     assert called == ['ok', 'ok']
+
+
+def test_api_key_is_hidden_in_log_and_record(tmp_path):
+    def broken():
+        raise RuntimeError('500 Server Error for url: https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key=SECRET1&page_no=1')
+
+    recorded = []
+    recorder = SimpleNamespace(start=lambda name: 1, finish=lambda run_id, error=None: recorded.append(error))
+    log_path = tmp_path / 'run_all.log'
+    run_all.setup_logging(log_path)
+    try:
+        run_all.run_steps([('broken', broken)], recorder)
+    finally:
+        for handler in run_all.logger.handlers:
+            handler.close()
+        run_all.logger.handlers.clear()
+    for text in (log_path.read_text(encoding='utf-8'), recorded[0]):
+        assert 'SECRET1' not in text and 'crtfc_key=***&page_no=1' in text
+
+
+@pytest.mark.parametrize('text, hidden', [
+    ('/api/list.json?crtfc_key=SECRET1 (Caused by NewConnectionError)', '/api/list.json?crtfc_key=*** (Caused by NewConnectionError)'),
+    ("HTTPError('... for url: https://apis.data.go.kr/a?serviceKey=SE%2BC%2FRET%3D%3D')", "HTTPError('... for url: https://apis.data.go.kr/a?serviceKey=***')"),
+    ('bodoInfo.jsp?apiType=json&authKey=SECRET1&startDate=2027-01-01', 'bodoInfo.jsp?apiType=json&authKey=***&startDate=2027-01-01'),
+    ('https://ecos.bok.or.kr/api/StatisticSearch/SECRET1/json/kr/1/100', 'https://ecos.bok.or.kr/api/StatisticSearch/***/json/kr/1/100'),
+    ('공시 12건 저장', '공시 12건 저장'),
+])
+def test_hide_keys(text, hidden):
+    assert run_all.hide_keys(text) == hidden
 
 
 def test_keyboard_interrupt_stops_run():

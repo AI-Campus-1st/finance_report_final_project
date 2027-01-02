@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 COLLECT_DIR = Path(__file__).resolve().parents[1] / 'pipeline' / 'collect'
 sys.path.insert(0, str(COLLECT_DIR))
@@ -102,6 +103,25 @@ def test_quarterly_collection_resumes_and_keeps_annual(tmp_path, monkeypatch):
     FakeCaller.calls = []
     full.run()
     assert FakeCaller.calls == []
+
+
+def test_failed_dart_request_does_not_log_key(monkeypatch, capsys):
+    '''닫힌 포트로 실제 요청을 보내 requests의 오류 문구를 그대로 확인'''
+    monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+    monkeypatch.setattr('time.sleep', lambda seconds: None)
+    for module in (disc, full):
+        monkeypatch.setattr(module, 'BASE_URL', 'http://127.0.0.1:9')
+    monkeypatch.setattr(disc, 'KEYS', {'KEY_1': 'SECRET1'})
+    monkeypatch.setattr(full, 'API_KEY', 'SECRET1')
+    monkeypatch.setattr(full, 'load_counts', lambda: {})
+    monkeypatch.setattr(full, 'save_counts', lambda counts: None)
+
+    with pytest.raises(RuntimeError, match='5회 연속 실패'):
+        disc.request(SimpleNamespace(take=lambda name: None), 'KEY_1', 'list.json', {'bgn_de': '20270101'})
+    with pytest.raises(RuntimeError, match='5회 연속 실패'):
+        full.Caller().call('fnlttSinglAcntAll', corp_code='00000001', bsns_year='2026')
+    output = capsys.readouterr().out
+    assert output.count('crtfc_key=***') == 10 and 'SECRET1' not in output
 
 
 def test_months_split_until_end():
