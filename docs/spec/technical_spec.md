@@ -60,7 +60,7 @@
 | 화면 | React 18.3.1, react-router-dom 6.30.6, Recharts 3.11.3. 빌드는 Node.js 22, Vite 6.0.7, vite-plugin-pwa 0.21.1 |
 | DB | PostgreSQL 16, pgvector. 서버 이미지는 `0.8.7-pg16-bookworm`, 로컬은 `pg16` 태그. 마이그레이션은 Alembic 1.20.1 |
 | LLM | `.env.example` 기준 문장과 답변은 `gpt-6-luna`, 임베딩은 `text-embedding-3-small`(1,536차원) |
-| 실행 환경 | Docker Compose, Caddy 2, nginx 1.27 |
+| 실행 환경 | Docker Compose, Caddy 2, nginx 1.30 |
 | 자동 검사 | GitHub Actions, pytest 9.2.0 |
 
 - 배치, 백엔드, 화면의 버전은 스톡냥이와 같음
