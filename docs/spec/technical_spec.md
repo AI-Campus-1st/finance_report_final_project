@@ -22,7 +22,7 @@
 
 | 구분 | 상태 | 기능 |
 |---|---|---|
-| 필수 32개 | 구현됨 | 전체. GEN-06의 서버 운영 검증은 [Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59) |
+| 필수 32개 | 구현됨 | 전체. GEN-06의 서버 운영 검증은 14장 |
 | 선택 7개 | 구현됨 | RPT-06, RPT-07, CAL-01, GEN-07, DAT-06, DAT-07, DAT-08 |
 | 선택 1개 | 구현됨. 기준은 팀 확정 필요 | WAT-03 |
 
@@ -50,7 +50,7 @@
 
 - `backend` 이미지에는 `pipeline/`과 `shared/`가 없음. 재무 계정(`peers.py`)과 증권사 업종명 대응표(`interest.py`)는 양쪽에 같은 값을 두고 `tests/test_sector_rules.py`로 확인
 - 서버의 실행 구성은 `Caddy -> nginx -> FastAPI -> PostgreSQL`. Caddy는 HTTPS 인증서를 발급하고 갱신하며, nginx는 화면 파일을 제공하고 `/api`를 백엔드로 전달
-- nginx는 `/api` 응답을 120초까지 기다림(`frontend/nginx.conf`의 `proxy_read_timeout`). 챗봇은 질문 1개에 LLM을 최대 4회 호출하고 호출마다 30초(`LLM_TIMEOUT_SECONDS`)까지 기다림. 시간을 넘긴 호출은 SDK가 한 번 더 시도하므로 여러 호출이 잇달아 늦으면 120초를 넘을 수 있음
+- nginx는 `/api` 응답을 120초까지 기다림(`frontend/nginx.conf`의 `proxy_read_timeout`). 챗봇은 질문 1개에 LLM을 최대 5회(8-1) 호출하고 호출마다 30초(`LLM_TIMEOUT_SECONDS`)까지 기다림. 시간을 넘긴 호출은 SDK가 한 번 더 시도하므로 여러 호출이 잇달아 늦으면 120초를 넘을 수 있음
 - 구성도와 기술을 선택한 이유는 [아키텍처](architecture.md), 배포 방법은 [배포](../ops/deploy.md)
 
 | 구분 | 사용 기술 |
@@ -428,7 +428,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 회원 | `users`, `sessions`, `login_attempts`, `user_sector_prefs`, `user_sector_signals`, `user_sector_folder`, `user_watchlist`, `user_watchlist_reports`, `user_activity_days`, `llm_usage` | 백엔드 |
 | 챗봇 검색 | `public_docs`, `glossary` | 배치가 저장, 백엔드가 조회 |
 | 실행 기록 | `pipeline_runs` | 배치가 저장, 백엔드가 조회(COM-03) |
-| 원본과 계산 자료 | `raw_*`, `mart_*` | 배치. `raw_prices`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_analyst_opinions`, `raw_press_releases`, `mart_sector_trend`, `mart_price_adjust_events`는 백엔드도 조회 |
+| 원본과 계산 자료 | `raw_*`, `mart_*` | 배치. `raw_prices`, `raw_disclosures`, `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_analyst_opinions`, `raw_press_releases`, `raw_indicators`, `mart_sector_trend`, `mart_price_adjust_events`는 백엔드도 조회 |
 
 - `events`, `event_returns`, `raw_disclosures`, `raw_press_releases`, `public_docs`는 백엔드에 ORM 모델을 두지 않고 SQL로 조회
 - `raw_news`는 산업군별 뉴스 수(7-3)에 사용
@@ -736,7 +736,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 **관심 종목으로 좁히기**
 
 - 질문에 "관심 종목"이 있거나, 앞 질문이 관심 종목을 묻고 이번 질문에 "그중", "거기서", "그 회사"가 있으면 위의 두 조회를 `user_watchlist`의 종목으로 제한
-- 관심 종목은 서버에서만 조회하고 LLM에 보내지 않음. 지시문(`WATCHLIST_RULES`)에는 관심 종목 조건을 무시하라는 내용만 추가
+- 관심 종목 목록은 서버에서만 조회하고 LLM에 보내지 않음(답변에 나온 회사 이름은 12장). 지시문(`WATCHLIST_RULES`)에는 관심 종목 조건을 무시하라는 내용만 추가
 - 산업군은 질문에 적힌 이름만 사용. `sectors`는 분류 LLM이 짐작한 값일 수 있어 사용하지 않음
 
 **앞 답변의 회사로 좁히기**
@@ -987,7 +987,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 이슈 수집 | 날짜, 산업군 이름 | 사용자 정보, 빅카인즈 기사 |
 | 업계 의견 요약 | 업종명, 증권사명, 의견, 발표일, 리포트 제목 | 사용자 정보 |
 | 검색 자료 임베딩 | 용어 풀이, 공시 본문, 보도자료 본문 | 사용자 정보, 빅카인즈 기사 |
-| 챗봇 분류와 답변 | 질문, 최근 대화 3개(분류만), 산업군 이름 목록, 리포트 사실과 근거, 검색 근거 | 닉네임, 회원 번호, 세션, 관심 종목 |
+| 챗봇 분류, 검색용 임베딩, 답변 | 질문, 최근 대화 3개(분류만), 산업군 이름 목록, 리포트 사실과 근거, 검색 근거 | 닉네임, 회원 번호, 세션, 관심 종목 목록 |
 | 챗봇 웹 검색 | 질문 | 이전 대화, 리포트, 사용자 정보 |
 
 - 비밀번호는 Argon2id 해시로 저장. 로그인 토큰은 HttpOnly 쿠키(`SameSite=Lax`, 서버에서는 HTTPS 전용)로 보내고 DB에는 SHA-256 해시만 저장
@@ -996,6 +996,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - API 키와 DB 비밀번호는 `.env`에만 저장하고 저장소에 올리지 않음
 - 산업군·종목 리포트의 로그인 확인은 서버에서 처리. 화면의 잠금 표시는 안내용
 - 네이버페이 증권에는 종목코드만 보냄. 관심 종목은 등록한 종목코드를 한 번에 보내며, 회원 정보는 보내지 않음
+- 관심 종목에서 찾은 답변도 최근 대화에 들어가므로, 그 답변에 나온 회사 이름은 다음 질문을 분류할 때 LLM에 함께 보냄
 - 이슈의 기사 주소는 `http(s)`만 저장하고 새 창에서 `rel="noopener noreferrer"`로 엶
 - LLM이 고른 조건은 허용 목록으로 확인한 뒤 바인딩 값으로만 조회. LLM이 SQL을 만들지 않음
 - 서버 DB에 반영할 작업은 로컬 DB에서 시험하고 승인받은 뒤 진행
@@ -1023,6 +1024,13 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `tests/test_dart_corrected.py` | 정정된 정기보고서의 대상 선택, 보고서 단위 교체, 오래된 파일을 다시 적재해도 정정된 값 유지, 한 사업연도에 사업보고서가 2개인 회사. DB를 쓰는 4개는 `DART_CORRECTED_TEST_DSN`이 필요해 CI에서는 건너뜀 |
 | `tests/test_collect_incremental.py` | 공시, 재무제표, 시세의 이어받기. 시세 CSV의 변환, 기준가격과 원천 등락률이 맞지 않거나 없으면 둘 다 저장하지 않음. 전일 대비 값이 없는 CSV를 다시 적재해도 저장된 기준가격 유지 |
 | `tests/test_crontab.py`, `tests/test_run_all.py` | 실행 시각, `daily` 뒤 `news` 실행, 중복 실행 방지 |
+| `tests/test_load_financials.py` | 분기·반기보고서의 누적 금액과 전년 같은 기간 금액의 적재 |
+| `tests/test_restore_state.py` | DB 기준으로 만든 이어받기 기록. 받은 자료는 건너뛰고, 확인하지 못한 보고서와 빠진 최신 보고서는 다시 받음 |
+| `tests/test_fill_server.py` | 서버에 채울 단계의 선택. 실패하거나 오래된 단계의 묶음, 실행 순서, 입력할 수 없는 환경에서는 실행하지 않음 |
+| `tests/test_receive_db.py` | 서버 DB 교체와, 교체 전후에 실패하거나 접속이 끊겼을 때의 되돌리기 |
+| `backend/tests/test_accounts.py` | 가입 규칙과 닉네임 중복, 가입과 로그인의 제한, 프록시 뒤의 실제 IP, 세션 쿠키의 발급·연장·만료, 다른 주소의 변경 요청 거부, 임시 비밀번호, 비밀번호 변경, 탈퇴 |
+| `backend/tests/test_config.py` | 로컬과 서버에서 접속할 DB 주소의 결정 |
+| `backend/tests/test_reports_model.py` | 예시 리포트가 DB 모델과 같은 구조 |
 | `backend/tests/test_market.py` | 코스피·코스닥의 순서와 변화율, 최근 20거래일만 사용, 자료가 부족한 지수 제외, 비로그인 조회 |
 | `backend/tests/test_financial_calendar.py` | 월별 조회와 잘못된 달, 종목 리포트의 일정 선택과 움직임, 기준가격이 없을 때의 `null`, 챗봇 근거 |
 | `backend/tests/test_reports.py` | 최신 리포트 선택, 관심 업종 대체 순서 |
@@ -1039,6 +1047,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | `backend/tests/test_watchlist_report.py` | 두 글자 이름과 일반 낱말의 보도자료 연결, 먼저 확인할 종목의 순서, 새 공시 기간, 시장 리포트가 바뀔 때만 재생성, 회원별 분리. 동시 요청과 탈퇴 시 삭제는 `WATCHLIST_REPORT_TEST_DATABASE_URL`이 필요해 CI에서는 건너뜀 |
 | `backend/tests/test_stock_reports.py` | 공유, 생성 중 응답, 종목·업종 요약과 이슈 선택, 주요 공시 선택과 실적 문장, 값이 없을 때의 문장, 늦게 저장된 시장·산업군 리포트 반영, KRX 기준가격 등락률과 20거래일 계산, 이전 규칙 버전 리포트의 재계산, 업종 비교와 제출일 제한, 시세 기준일의 시가총액 순위, 기준일까지의 차트 자료, 이동평균과 분할·병합·권리락 처리. |
 
+- 표에 없는 테스트는 스톡냥이에서 가져온 것이며, 확인하는 내용은 각 파일의 첫 줄에 있음
 - 백엔드의 사건 5종 목록(`chat/events.py`)이 `shared/ontology.json`과 같은지는 테스트로 확인하지 않음
 
 | 평가 | 방법 | 목표 |
@@ -1060,7 +1069,7 @@ DB와 API 키 없이 실행 (SQLite, 가짜 LLM). PostgreSQL이 필요한 테스
 | 기존 챗봇 회귀 평가 | 13장의 평가 코드 가져오기 | 챗봇 수정 뒤 일반 질문의 정확도를 측정하지 않음. 리포트를 열지 않은 질문도 `chat-v14`부터 리포트를 먼저 사용하므로 다시 평가 필요. 리포트 질문 20개는 [평가 질문](../eval/chatbot_eval.md) 6장에서 확인 |
 | 쓰지 않는 코드 제거 | 10장 | - |
 | 장 중과 장외 시간의 실시간 시세 확인 | `stock_quote.py`의 `parse_quote`. 2026-12-31 휴장일의 응답과 가짜 응답으로만 확인 | 2027-01-04 장 중에 장 상태와 10초 갱신, 16:00 ~ 20:00에 현재가와 시각을 확인해야 함 |
-| 서버 운영 검증 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)) | EC2에서 `daily` 뒤에 이어서 실행하는 `news`, 일요일 `weekly`의 첫 예약 실행 | `daily`의 첫 예약 실행은 2026-12-30 06:00 ~ 06:06에 모두 성공. `news`는 12-31, `weekly`는 2027-01-03이 첫 실행 |
+| 서버 운영 검증 | EC2에서 일요일 `weekly`의 첫 예약 실행 (2027-01-03 00:30) | `daily`와 이어서 실행한 `news`는 2026-12-31까지의 예약 실행에서 모두 성공 ([Issue 59](https://github.com/AI-Campus-1st/finance_report_final_project/issues/59)). 예약 실행이 실패했을 때의 동작은 서버에서 확인한 적이 없음 |
 
 ## 15. 확정이 필요한 항목
 

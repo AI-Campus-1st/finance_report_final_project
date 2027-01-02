@@ -28,7 +28,7 @@
 | 이슈 | `reports.body.issues` | 이슈 표, 기사 본문, 기사 날짜 |
 | 업계 의견 한 줄 요약 | `mart_analyst_summaries.headline` | 리포트용 LLM 호출 |
 | 리포트 기준 질문의 근거 (CHT-04) | `reports.body`의 `facts`, `analyst`, `issues`, `report_claims.evidence` | 리포트 임베딩 |
-| 조건으로 찾는 질문 (CHT-05) | `events`와 `stock_sectors`. 관심 종목으로 좁히면 `user_watchlist`, 공시 뒤 주가는 `event_returns`, 회사의 부채비율은 `raw_financials` | 집계 표 |
+| 조건으로 찾는 질문 (CHT-05) | `events`와 `stock_sectors`, 저장된 판단은 `rule_findings`. 회사의 재무 값은 `raw_financials`, 주가는 `raw_prices`, 금융 일정은 `calendar_events`, 공시 뒤 주가는 `event_returns`. 관심 종목으로 좁히면 `user_watchlist` | 집계 표 |
 | 자유 질문의 검색 자료 (CHT-02) | 스톡냥이 DB의 `public_docs`를 변환해 복사 (8-1) | 전체 임베딩 |
 | 홈에 표시할 관심 업종 | `user_sector_prefs`, `user_sector_signals` | 새 회원 표 |
 | 화면 개발용 자료 | `tests/fixtures/report_*.json`, `pipeline/load_sample_reports.py` | 별도 시험 자료 |
@@ -65,7 +65,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 가공 표 | `events`, `event_links`, `event_returns`, `calendar_events`, `stock_sectors`, `mart_*`, `public_docs` | 추출·계산한 값 | 각 처리 코드 실행 |
 | 판단 | `rule_findings` | 분석 규칙의 판단 전체 (6-4) | `sector_rules.py --load-db` |
 | 리포트 | `reports`, `report_claims` | 생성 시점의 값과 문장 | 시장·산업군은 `report.py --force`. LLM 문장은 실행마다 달라질 수 있음. 종목은 저장된 행을 지운 뒤 다시 조회 |
-| 회원 | `users` 등 8개 (9장) | 서비스 이용 중 생긴 값 | 다시 만들 수 없음 |
+| 회원 | `users` 등 10개 (9장) | 서비스 이용 중 생긴 값 | 다시 만들 수 없음 |
 
 - 보도자료 크롤링(`press_collect.py`)은 적재 단계 없이 DB에 바로 저장
 
@@ -597,7 +597,7 @@ raw_disclosures, raw_press_releases, glossary -> public_docs -> 챗봇 검색
 | 질문 | 자료 |
 |---|---|
 | 리포트 기준 질문 (CHT-04, 리포트를 열지 않은 CHT-02) | `reports.body`의 `facts`, `analyst`, `issues`와 `report_claims`. 개념 질문은 `glossary` 추가 |
-| 조건으로 찾는 질문 (CHT-05) | `events`, `stock_sectors`, `raw_disclosures`(제목) |
+| 조건으로 찾는 질문 (CHT-05) | 1-2의 표와 `raw_disclosures`(제목) |
 | 자유 질문 (CHT-02) | `public_docs`, `glossary` |
 
 - 리포트를 열지 않은 질문은 최신 시장 리포트와 질문에 나온 산업군의 최신 리포트를 먼저 사용하고, 답하지 못하면 아래 두 행의 자료 사용
@@ -699,7 +699,7 @@ SELECT (SELECT max(trade_date) FROM raw_prices WHERE source = 'krx') AS base_dat
 | `data/raw/` | 새 자료만 추가 | 수집하는 컴퓨터에 보관. 이어 받기에 필요하므로 삭제 금지 |
 
 - 지난 리포트의 값과 문장은 원본 표가 바뀌어도 유지. 숫자를 다시 계산하지 않고 `body`와 `values`를 그대로 표시. 종목 리포트의 등락률, 요약, `profile`만 7-3의 조건에서 다시 계산
-- 필수 범위의 저장량은 하루 리포트 5건과 분석 문장 최대 30개라 삭제 규칙을 두지 않음
+- 시장·산업군 리포트의 저장량은 하루 25건과 분석 문장 최대 171개(시장 3개, 산업군마다 7개)라 삭제 규칙을 두지 않음. 종목 리포트는 회원이 처음 연 종목과 시세 기준일마다 1건 추가
 
 덤프로 옮기는 범위 (README의 "로컬 데이터 준비"). 서버로 옮길 때는 DB 전체를 파일째 복사 ([데이터 수집](../ops/data_collection.md) 1장)
 
