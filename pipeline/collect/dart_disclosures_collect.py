@@ -37,6 +37,8 @@ from pathlib import Path
 import requests
 from dotenv import dotenv_values
 
+from safe_log import hide_keys
+
 ROOT = Path(__file__).resolve().parents[2]
 ENV = dotenv_values(ROOT / '.env')
 KEYS = {name: ENV.get(f'DART_API_{name}') for name in ('KEY_1', 'KEY_2')}
@@ -136,7 +138,7 @@ def request(counter, name, endpoint, params, raw=False):
             res = requests.get(f'{BASE_URL}/{endpoint}', params=params, timeout=60)
             content = res.content
         except requests.RequestException as error:
-            log(f'{name} 요청 실패({attempt + 1}/5): {error}')
+            log(f'{name} 요청 실패({attempt + 1}/5): {hide_keys(error)}')
             time.sleep(30 * (attempt + 1))
             continue
         finally:
