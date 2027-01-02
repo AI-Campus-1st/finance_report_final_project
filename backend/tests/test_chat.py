@@ -17,7 +17,7 @@ from app.chat.llm import LLMUnavailable, OpenAIClient, get_llm
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
 from app.chat.retrieval import KEYWORD_BOOST, Filing, asks_any_kind, corrected_date, latest_corrections, cap_per_date, recent_filings, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
-from app.models import ServerSession, User
+from app.models import LlmUsage, ServerSession, User
 from tests.conftest import user_id_of
 from tests.test_accounts import login, signup, web  # noqa: F401 (web은 픽스처)
 
@@ -247,6 +247,22 @@ def test_daily_limit(client, use, monkeypatch):
     try:
         use(FakeLLM({'topic': 'off_topic', 'search_query': 'x'}), FakeRetriever([]))
         assert [ask(client, f'질문 {i}').status_code for i in range(3)] == [200, 200, 429]
+    finally:
+        get_settings.cache_clear()
+
+
+def test_total_daily_limit(client, use, db_session, monkeypatch):
+    monkeypatch.setenv('LLM_TOTAL_DAILY_REQUEST_LIMIT', '2')
+    get_settings.cache_clear()
+    try:
+        llm, _ = use(FakeLLM({'topic': 'off_topic', 'search_query': 'x'}), FakeRetriever([]))
+        assert [ask(client, f'질문 {i}').status_code for i in range(2)] == [200, 200]
+        client.headers['X-Dev-User'] = 'other'
+        response = ask(client, '질문')
+        assert response.status_code == 429 and response.json()['error']['code'] == 'SERVICE_LIMIT_REACHED'
+        assert len(llm.calls) == 2
+        with db_session() as db:  # 답하지 않은 질문은 회원의 횟수에서 빼지 않음
+            assert sorted((r.usage_key.split(':')[0], r.request_count) for r in db.scalars(select(LlmUsage))) == [('all', 2), ('user', 2)]
     finally:
         get_settings.cache_clear()
 

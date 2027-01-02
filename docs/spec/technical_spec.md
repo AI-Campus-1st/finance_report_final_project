@@ -15,7 +15,7 @@
 | 서버, 컨테이너 | EC2용 `docker-compose.prod.yml`의 `caddy` (HTTPS 인증서) | 기존 `docker-compose.yml`의 4개 서비스 |
 | DB 표, 열 | 표 9개, 열 6개. 목록은 [데이터 명세서](data_specification.md) 1-1 | 항목별 값은 `reports.body`와 `report_claims.values`(JSONB)에 저장 |
 | 외부 패키지 | 없음 | `openai`, `httpx`, `pandas`, `recharts`, `react-router-dom` |
-| 환경 변수 | EC2용 `SITE_ADDRESS`, `COMPOSE_FILE` | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
+| 환경 변수 | EC2용 `SITE_ADDRESS`, `COMPOSE_FILE`. 하루 한도 `LLM_TOTAL_DAILY_REQUEST_LIMIT`, `SIGNUP_DAILY_LIMIT` | 문장 작성은 `LLM_CHAT_MODEL`, 이슈 수집은 `LLM_NEWS_MODEL` |
 | 실행 주기 | 없음 | `news` 주기가 리포트 생성과 급변일 연결을 맡고, `daily`에 이어서 실행 |
 
 ### 1-2. 구현 상태
@@ -566,6 +566,8 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 | 종목 리포트가 아닌 번호로 비슷한 사례, 현재가 조회 | `404 REPORT_NOT_FOUND` |
 | 실시간 시세를 받지 못함 | `502 QUOTE_UNAVAILABLE` |
 | 사건 5종이 아닌 `event_type` | `422 INVALID_EVENT_TYPE` |
+| 하루 질문 수를 넘음 | 회원의 한도는 `429 RATE_LIMITED`, 서비스 전체의 한도는 `429 SERVICE_LIMIT_REACHED` |
+| 한 IP의 하루 가입 수를 넘음 | `429 RATE_LIMITED` |
 
 ### 7-5. 비슷한 사례
 
@@ -651,7 +653,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 - 매매 권유 질문은 6번에서 `ADVICE_SYSTEM`을 사용해 거절 문구를 먼저 표시. `report_id`가 있는데 근거로 답하지 못하면 거절 문구만 표시하고 끝냄
 - [일반 정보 찾아보기]의 웹 검색 요청은 리포트를 사용하지 않음
 - 분류 결과의 `topic`과 `kind`가 허용 값이 아니면 문자열이 아닌 경우까지 포함해 `finance`와 `fact`로 처리(`guard.py`의 `parse_route`). 질문과 LLM 응답의 NUL 문자는 PostgreSQL에 저장할 수 없어 지움
-- 대화 저장, 최근 대화 3개 반영, 하루 20회 제한, 업종 관심 신호 적립은 기존 코드 사용
+- 대화 저장, 최근 대화 3개 반영, 업종 관심 신호 적립은 기존 코드 사용. 하루 질문 수를 세는 방법은 12장
 - 스톡냥이와 다른 점: 답변은 "~요"체이고, 학습 문항 검색, 회원 점수별 설명 깊이, 문제 풀이 중 잠금이 없음. 정정이 여러 번인 공시는 가장 늦은 정정 공시를 근거에 추가(`retrieval.py`의 `latest_corrections`)
 
 | 질문 | LLM 호출 | 임베딩 |
@@ -992,7 +994,7 @@ build (코드) -> draft -> write (LLM) -> check (코드) -> save
 
 - 비밀번호는 Argon2id 해시로 저장. 로그인 토큰은 HttpOnly 쿠키(`SameSite=Lax`, 서버에서는 HTTPS 전용)로 보내고 DB에는 SHA-256 해시만 저장
 - 요청 위조 방어: `Origin` 헤더가 있는 변경 요청은 `ALLOWED_ORIGINS`에 있는 주소에서 온 것만 처리
-- 로그인 시도 제한은 기능 명세서 ACC-01, 질문 수 제한은 CHT-02의 기준. 모두 스톡냥이 코드 사용
+- 로그인 시도와 가입 수 제한은 기능 명세서 ACC-01, 질문 수 제한은 CHT-02의 기준. 가입 수와 질문 수는 `backend/app/usage.py`의 `take_daily`가 `llm_usage`에 세고, 동시에 온 요청도 한도를 넘지 않음. 한도는 `.env`의 `SIGNUP_DAILY_LIMIT`, `LLM_DAILY_REQUEST_LIMIT`, `LLM_TOTAL_DAILY_REQUEST_LIMIT`
 - API 키와 DB 비밀번호는 `.env`에만 저장하고 저장소에 올리지 않음
 - 산업군·종목 리포트의 로그인 확인은 서버에서 처리. 화면의 잠금 표시는 안내용
 - 네이버페이 증권에는 종목코드만 보냄. 관심 종목은 등록한 종목코드를 한 번에 보내며, 회원 정보는 보내지 않음
