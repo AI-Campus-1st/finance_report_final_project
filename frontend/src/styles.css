@@ -573,7 +573,7 @@ input[type='checkbox'], input[type='radio'] { flex: none; min-height: 0; width: 
 .chat-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 12px; border-radius: 12px; background: var(--canvas); font-size: 0.875rem; }
 .chat-source-title { flex: 1 1 8em; }
 .chat-failed { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
-.chat-input { display: grid; gap: var(--space-xxs); padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.chat-input { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xxs); padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .chat-input-row { display: flex; gap: var(--space-xs); }
 .chat-input-row input { flex: 1; min-width: 0; }
 .chat-input-row button { flex: none; }
