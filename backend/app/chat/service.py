@@ -108,7 +108,7 @@ def list_result(answer: EventAnswer, report: Report | None) -> ChatResult:
 
 def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
         web_search: bool = False, *, report_id: int | None = None) -> ChatResult:
-    question = question.strip()
+    question = question.replace('\x00', '').strip()  # PostgreSQL은 NUL 문자를 저장하지 못함
     if not question:
         raise AppError(422, 'EMPTY_QUESTION', '질문을 입력해 주세요')
     if len(question) > MAX_QUESTION_CHARS:
