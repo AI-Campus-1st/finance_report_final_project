@@ -61,11 +61,11 @@ class ServerSession(Base):
 
 
 class LlmUsage(Base):
-    '''사용자별 하루 LLM 요청 수 (LLM_DAILY_REQUEST_LIMIT)'''
+    '''하루 횟수: 회원과 서비스 전체의 챗봇 질문 수, IP별 가입 수 (app/usage.py)'''
 
     __tablename__ = 'llm_usage'
 
-    usage_key: Mapped[str] = mapped_column(String(80), primary_key=True)  # user:<user_id>
+    usage_key: Mapped[str] = mapped_column(String(80), primary_key=True)  # user:<user_id>, all, ip:<주소>
     usage_date: Mapped[date] = mapped_column(Date, primary_key=True)       # 한국 시간 날짜
     request_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 

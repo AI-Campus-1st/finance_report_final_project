@@ -23,6 +23,8 @@ class Settings:
     llm_chat_model: str       # 챗봇 답변 모델 (예: gpt-6-luna)
     embed_model: str          # 질문 임베딩 모델. public_docs 적재 모델과 같아야 함
     llm_daily_limit: int      # 회원별 하루 챗봇 요청 수
+    llm_total_daily_limit: int  # 서비스 전체의 하루 챗봇 요청 수 (하루 LLM 비용의 상한)
+    signup_daily_limit: int   # 한 IP에서 하루에 만들 수 있는 계정 수
     llm_timeout_seconds: float
     rag_min_score: float      # 근거로 인정하는 최소 코사인 유사도 (0~1)
 
@@ -92,6 +94,8 @@ def get_settings() -> Settings:
         llm_chat_model=os.getenv('LLM_CHAT_MODEL', ''),
         embed_model=os.getenv('RAG_EMBED_MODEL', 'text-embedding-3-small'),
         llm_daily_limit=int(os.getenv('LLM_DAILY_REQUEST_LIMIT', '20')),
+        llm_total_daily_limit=int(os.getenv('LLM_TOTAL_DAILY_REQUEST_LIMIT', '500')),
+        signup_daily_limit=int(os.getenv('SIGNUP_DAILY_LIMIT', '30')),
         llm_timeout_seconds=float(os.getenv('LLM_TIMEOUT_SECONDS', '30')),
         rag_min_score=float(os.getenv('RAG_MIN_SCORE', '0.35')),
     )

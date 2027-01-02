@@ -1,6 +1,6 @@
 '''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴 (ACC-01·ACC-02, docs/spec/functions.md 4-5)
 
-- POST /api/auth/signup: 닉네임·비밀번호 규칙 확인 → 대소문자 무시 중복 확인 → Argon2id 해시 저장 → 바로 로그인
+- POST /api/auth/signup: 닉네임·비밀번호 규칙 확인 → 대소문자 무시 중복 확인 → IP의 하루 가입 수 확인 → Argon2id 해시 저장 → 바로 로그인
 - POST /api/auth/login: 시도 제한 확인 → 비밀번호 확인 → 정지·임시 비밀번호 만료 확인 → 새 세션
   - 응답의 must_change_password가 true면 임시 비밀번호 로그인 (화면이 새 비밀번호 설정 팝업을 띄움)
   - 새 비밀번호를 정하기 전에는 다른 API가 403 PASSWORD_CHANGE_REQUIRED (app/auth.py)
@@ -14,6 +14,10 @@
 - DELETE /api/me: 회원탈퇴 (ACC-02). users 행을 지우면 회원 테이블 행은 외래 키 ON DELETE CASCADE로 함께 삭제
   - 성공하면 세션 쿠키도 지움
 
+가입 수 제한 (llm_usage의 `ip:<주소>` 행)
+- 한 IP에서 하루(한국 시간)에 만들 수 있는 계정은 SIGNUP_DAILY_LIMIT개. 넘으면 429. 가입에 성공한 것만 셈
+- 같은 공유기를 쓰는 사람은 같은 IP라 함께 셈
+
 로그인 시도 제한 (login_attempts)
 - 최근 15분 로그인 실패가 닉네임 기준 5회 또는 IP 기준 20회 이상이면 429 (가장 오래된 실패가 15분을 넘기면 다시 시도 가능)
 - 실패만 기록. 성공하면 그 닉네임의 실패 기록 삭제
@@ -22,7 +26,7 @@
   - 프록시 뒤에서 접속 주소를 그대로 쓰면 모든 사용자가 같은 IP가 되어 IP 기준 제한이 전체 로그인을 막음
   - X-Forwarded-For를 오른쪽부터 보며 신뢰 프록시가 아닌 첫 주소를 사용. 클라이언트가 넣은 왼쪽 값(위조 가능)은 쓰지 않음
   - 신뢰 프록시가 아닌 곳에서 온 요청의 X-Forwarded-For는 무시
-- 가입·로그인에 성공할 때 판단 기간(15분)이 지난 실패 기록과 만료된 세션(로그인·개발용)을 함께 삭제 (purge_stale)
+- 가입·로그인에 성공할 때 판단 기간(15분)이 지난 실패 기록, 만료된 세션(로그인·개발용), 지난 날짜의 IP별 가입 수를 함께 삭제 (purge_stale)
   - shortcut: expires_at·attempted_at 단독 인덱스가 없어 표 전체를 훑음, 행이 많아져 로그인이 느려지면 인덱스 추가
 '''
 
@@ -35,16 +39,17 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.activity import KST, record_activity
+from app.activity import KST, record_activity, today_kst
 from app.auth import (aware, clear_session_cookie, current_session, get_current_user_id, get_optional_user_id,
                       get_pending_user_id, now_utc,
                       start_session)
 from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
-from app.models import LoginAttempt, ServerSession, User, UserSectorPref
+from app.models import LlmUsage, LoginAttempt, ServerSession, User, UserSectorPref
 from app.passwords import (burn_verify_time, check_nickname, check_password, hash_password, needs_rehash,
                            verify_password)
+from app.usage import take_daily
 
 FAIL_WINDOW = timedelta(minutes=15)
 NICKNAME_FAIL_LIMIT = 5
@@ -90,7 +95,7 @@ def is_trusted_proxy(value: str) -> bool:
 
 
 def client_ip(request: Request) -> str:
-    '''로그인 시도 제한에 쓰는 클라이언트 IP (위 docstring의 IP 규칙)'''
+    '''로그인 시도와 가입 수 제한에 쓰는 클라이언트 IP (위 docstring의 IP 규칙)'''
     peer = request.client.host if request.client else 'unknown'
     if not is_trusted_proxy(peer):
         return peer
@@ -123,12 +128,14 @@ def check_attempts(db: Session, key: str, ip: str) -> None:
 
 
 def purge_stale(db: Session) -> None:
-    '''만료된 세션과 판단 기간이 지난 로그인 실패 기록 삭제 (커밋은 호출한 쪽에서)'''
+    '''만료된 세션, 판단 기간이 지난 로그인 실패 기록, 지난 날짜의 IP별 가입 수 삭제 (커밋은 호출한 쪽에서)'''
     now = now_utc()
     # synchronize_session=False: 세션에 불러온 행과 시각 비교를 하지 않고 DB에서만 삭제 (SQLite는 시간대 없는 값을 돌려줌)
     db.execute(delete(ServerSession).where(ServerSession.expires_at <= now)
                .execution_options(synchronize_session=False))
     db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at < now - FAIL_WINDOW)
+               .execution_options(synchronize_session=False))
+    db.execute(delete(LlmUsage).where(LlmUsage.usage_key.startswith('ip:'), LlmUsage.usage_date < today_kst())
                .execution_options(synchronize_session=False))
 
 
@@ -142,6 +149,9 @@ def signup(body: Credentials, request: Request, response: Response, db: Session 
     check_password(body.password)
     if find_user(db, body.nickname) is not None:
         raise AppError(409, 'NICKNAME_TAKEN', '이미 사용 중인 닉네임이에요')
+    # 계정을 계속 만들어 챗봇 비용과 해시 계산 부담을 늘리는 것 방지. 가입하지 못하면 아래 커밋까지 가지 않아 세지 않음
+    if take_daily(db, f'ip:{client_ip(request)}', get_settings().signup_daily_limit) is None:
+        raise AppError(429, 'RATE_LIMITED', '이 네트워크에서는 오늘 더 가입할 수 없어요. 내일 다시 시도해 주세요')
     user = User(nickname=body.nickname, password_hash=hash_password(body.password))
     db.add(user)
     try:

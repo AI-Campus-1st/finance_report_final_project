@@ -61,6 +61,7 @@ from app.models import RawCorpCode, Report
 from app.report_detail import load_report
 from app.reports import latest_report
 from app.sectors import add_signals, sectors_of_stocks
+from app.usage import take_daily
 from app.watchlist import get_watchlist_entries
 
 ROUTER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 분류 결과가 비어 503이 됨
@@ -127,10 +128,13 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
         # 범위 밖 질문·임의 요청으로 웹 검색 비용이 나가지 않게, 직전 근거 없음 답변이 있을 때만 허용
         db.commit()
         raise AppError(409, 'WEB_SEARCH_NOT_OFFERED', '이 질문은 일반 정보 찾아보기를 쓸 수 없어요')
-    remaining = state.take_daily_quota(db, user_id, settings.llm_daily_limit)
+    remaining = take_daily(db, f'user:{user_id}', settings.llm_daily_limit)
     if remaining is None:
         db.commit()
         raise AppError(429, 'RATE_LIMITED', f'오늘은 질문을 {settings.llm_daily_limit}번 모두 했어요. 내일 다시 물어봐 주세요')
+    if take_daily(db, 'all', settings.llm_total_daily_limit) is None:
+        db.rollback()  # 답하지 않은 질문은 회원의 횟수에서 빼지 않음
+        raise AppError(429, 'SERVICE_LIMIT_REACHED', '오늘 서비스가 답할 수 있는 질문을 모두 썼어요. 내일 다시 물어봐 주세요')
     db.commit()  # 요청 수는 LLM 실패와 관계없이 차감 (반복 실패 요청으로 비용이 나가는 것 방지)
 
     context = state.context_messages(session_row)

@@ -1,4 +1,4 @@
-'''챗봇 상태: 세션 대화 맥락(CHT-01·CHT-02), 하루 요청 수
+'''챗봇 상태: 세션 대화 맥락(CHT-01·CHT-02)
 
 - 대화는 요청 쿠키의 로그인 세션(sessions.data)에 보관. 로그아웃하거나 세션이 만료되면 함께 사라짐
   - 기기(브라우저)마다 로그인 세션이 따로라 대화도 기기별
@@ -10,14 +10,12 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import current_session
-from app.models import LlmUsage, ServerSession
+from app.models import ServerSession
 
-KST = timezone(timedelta(hours=9))
 HISTORY_TURNS = 20          # 세션에 보관하는 최근 대화 수 (화면 표시용)
 CONTEXT_TURNS = 3           # LLM에 함께 보내는 최근 대화 수 (맥락 유지용)
 DEV_SESSION_HOURS = 12
@@ -85,16 +83,3 @@ def context_messages(row: ServerSession) -> list[dict]:
         messages.append({'role': 'user', 'content': turn['question']})
         messages.append({'role': 'assistant', 'content': turn['answer']})
     return messages
-
-
-def take_daily_quota(db: Session, user_id: int, limit: int) -> int | None:
-    '''오늘 요청 수를 1 늘리고 남은 횟수 반환. 이미 한도면 늘리지 않고 None'''
-    key, today = f'user:{user_id}', datetime.now(KST).date()
-    usage = db.scalar(select(LlmUsage).where(LlmUsage.usage_key == key, LlmUsage.usage_date == today).with_for_update())
-    if usage is None:
-        usage = LlmUsage(usage_key=key, usage_date=today, request_count=0)
-        db.add(usage)
-    if usage.request_count >= limit:
-        return None
-    usage.request_count += 1
-    return limit - usage.request_count

@@ -9,13 +9,14 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 from sqlalchemy import func, select, text
 
-from app import accounts
+from app import accounts, usage
 from app.accounts import client_ip
+from app.activity import today_kst
 from app.auth import SESSION_COOKIE, now_utc, token_hash
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.models import LoginAttempt, ServerSession, User, UserSectorFolder, UserSectorPref, UserWatchlist
+from app.models import LlmUsage, LoginAttempt, ServerSession, User, UserSectorFolder, UserSectorPref, UserWatchlist
 from app.passwords import hash_password
 
 PASSWORD = 'nyang-pass-1'
@@ -84,6 +85,39 @@ def test_nickname_duplicate_ignores_case(web):
     assert signup(web, 'Cat').status_code == 200
     r = signup(web, 'cat')
     assert r.status_code == 409 and r.json()['error']['message'] == '이미 사용 중인 닉네임이에요'
+
+
+@pytest.fixture
+def two_signups(monkeypatch):
+    monkeypatch.setattr(accounts, 'get_settings', lambda: replace(get_settings(), signup_daily_limit=2))
+
+
+def test_signup_limit_by_ip(web, db_session, two_signups, monkeypatch):
+    assert signup(web, '회원1').status_code == 200
+    assert signup(web, '회원1').status_code == 409 and signup(web, '회원2', 'short').status_code == 422  # 실패한 가입은 세지 않음
+    assert signup(web, '회원2').status_code == 200
+    r = signup(web, '회원3')
+    assert r.status_code == 429 and r.json()['error']['code'] == 'RATE_LIMITED'
+    assert login(web, '회원1').status_code == 200  # 이미 있는 회원의 로그인은 그대로
+    with db_session() as db:
+        assert db.scalar(select(func.count()).select_from(User)) == 2
+    monkeypatch.setattr(accounts, 'client_ip', lambda request: '203.0.113.9')
+    assert signup(web, '회원3').status_code == 200
+
+
+def test_signup_limit_restarts_next_day(web, db_session, two_signups, monkeypatch):
+    signup(web, '회원1')
+    signup(web, '회원2')
+    with db_session() as db:
+        db.add(LlmUsage(usage_key='user:1', usage_date=today_kst(), request_count=3))
+        db.commit()
+    tomorrow = today_kst() + timedelta(days=1)
+    for module in (accounts, usage):
+        monkeypatch.setattr(module, 'today_kst', lambda: tomorrow)
+    assert signup(web, '회원3').status_code == 200
+    with db_session() as db:  # 지난 날짜의 IP는 남기지 않음. 질문 수는 그대로
+        assert {(r.usage_key, r.usage_date, r.request_count) for r in db.scalars(select(LlmUsage))} == {
+            ('user:1', tomorrow - timedelta(days=1), 3), ('ip:testclient', tomorrow, 1)}
 
 
 def test_login_logout(web, db_session):
