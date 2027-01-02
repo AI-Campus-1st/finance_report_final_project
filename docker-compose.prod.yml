@@ -39,7 +39,7 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy:/etc/caddy:ro  # 폴더를 연결. 파일만 연결하면 git이 파일을 바꿔도 컨테이너에는 이전 내용이 보임
       - caddy_data:/data  # 인증서. 지우면 다시 발급하므로 발급 횟수 제한에 주의
     depends_on:
       - frontend

@@ -139,6 +139,17 @@ def test_login_logout(web, db_session):
     assert web.post('/api/auth/logout').status_code == 204  # 이미 로그아웃해도 204
 
 
+def test_production_cookie_belongs_to_this_host_only(web, monkeypatch):
+    monkeypatch.setattr('app.auth.get_settings', lambda: replace(get_settings(), app_env='production'))
+    name, value = signup(web).headers['set-cookie'].split('=', 1)
+    token, attributes = value.split('; ', 1)
+    # 브라우저가 __Host- 쿠키를 저장하는 조건: Secure, Path=/, Domain 없음
+    assert name == '__Host-sn_session' and {'HttpOnly', 'Path=/', 'Secure'} <= set(attributes.split('; ')) and 'domain' not in attributes.lower()
+    web.cookies.clear()
+    assert web.get('/api/me/sector', headers={'Cookie': f'{name}={token}'}).status_code == 200
+    assert web.get('/api/me/sector', headers={'Cookie': f'sn_session={token}'}).status_code == 401  # 다른 주소가 만들 수 있는 이름은 읽지 않음
+
+
 def test_login_issues_new_session_id(web, db_session):
     '''로그인할 때 이전 세션을 지우고 새 ID 발급 (세션 고정 방지)'''
     signup(web)

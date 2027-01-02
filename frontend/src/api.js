@@ -1,5 +1,5 @@
 // Backend API 호출
-// - 로그인은 세션 쿠키(sn_session, HttpOnly)로 유지. 같은 주소(/api)로 보내는 요청에는 브라우저가 쿠키를 자동으로 붙임
+// - 로그인은 세션 쿠키(HttpOnly, 이름은 backend/app/auth.py)로 유지. 같은 주소(/api)로 보내는 요청에는 브라우저가 쿠키를 자동으로 붙임
 // - 오류 응답 {"error": {"code", "message"}}를 Error로 바꿔 화면에서 message 표시
 // - 로그인이 풀렸거나(401 UNAUTHORIZED) 새 비밀번호 설정이 필요하면(403 PASSWORD_CHANGE_REQUIRED)
 //   AUTH_EVENT를 알려 로그인 상태(auth.jsx)가 계정 정보를 다시 조회
