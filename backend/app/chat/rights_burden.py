@@ -28,6 +28,7 @@ WORD_END = r'(?=$|[^가-힣A-Za-z0-9]|에|의|은|는|이|가|과|와|나|도|�
 SECTOR_WORD = re.compile(r'([가-힣A-Za-z0-9]{2,})\s*(?:산업군|산업|업종|업계|섹터)')
 # '산업군' 앞에 있어도 산업군 이름이 아닌 말: 열어 둔 산업군을 가리키는 말과 '냈고 산업군 상위 25%'의 '냈고' 같은 말
 NOT_SECTOR = re.compile(r'해당|현재|동일|동종|소속|최근|오늘|리포트|공시|유상증자|부채비율|재무부담|부담|.*(?:고|며|은|는|을|를|의|에서|으로|면서)')
+LAST_YEAR = re.compile(r'(?<!재)작년|지난\s*해|전년(?!도?\s*(?:대비|보다))')  # '전년 대비'는 같은 보고서의 전년 값과 비교하는 말
 
 
 def iso_date(value) -> date | None:
@@ -161,11 +162,16 @@ def named_companies(db: Session, report: Report | None, question: str) -> list[s
 
 
 def asks_other_period(question: str, year: int) -> bool:
-    '''최근 사업보고서의 사업연도가 아닌 기간을 물었는지'''
+    '''최근 사업보고서의 사업연도가 아닌 기간을 물었는지. 작년 사업보고서가 나오기 전에는 그 앞 해의 보고서로 "작년"에 답함'''
     rest = re.sub(rf'{year}\s*년', '', question)
-    if today_kst().year - 1 == year:
-        rest = re.sub(r'(?<!재)작년|지난\s*해|전년(?!도?\s*(?:대비|보다))', '', rest)
+    if today_kst().year - year in (1, 2):
+        rest = LAST_YEAR.sub('', rest)
     return DATED.search(rest) is not None
+
+
+def awaits_annual_report(question: str, year: int) -> bool:
+    '''작년 실적을 물었지만 작년 사업보고서가 아직 없어 그 앞 해(year)의 값으로 답하는지'''
+    return today_kst().year - 2 == year and LAST_YEAR.search(question) is not None
 
 
 def peer_line(stock: StockSector, metric: dict) -> str:
