@@ -12,7 +12,7 @@ from app.chat.company_compare import compare_companies
 from app.chat.company_profit import PROFITS, THAN_LAST_YEAR, answer_company_profit
 from app.chat.events import EventAnswer, join_answers, report_filing_date, sector_day
 from app.chat.guard import COMPANY_MARK, alias_code, is_stock_code
-from app.chat.rights_burden import answer_company_burden, asks_other_period
+from app.chat.rights_burden import answer_company_burden, asks_other_period, awaits_annual_report
 from app.chat.statements import ACCOUNTS, HALF, LATEST, RATIOS, REPORTS, answer_amounts, load_statement
 from app.models import Report, StockSector
 
@@ -107,6 +107,10 @@ def asks_other_quarter(question: str, year: int, period: str) -> bool:
             or any(f'{n}분기' != period for n in QUARTER.findall(rest)))
 
 
+def with_note(note: str, answer: EventAnswer | None) -> EventAnswer | None:
+    return replace(answer, text=f'{note}\n{answer.text}') if note and answer else answer
+
+
 def answer_company_financials(db: Session, report: Report, ask: FinancialFilter, question: str,
                               find_code: Callable[[str], str | None]) -> EventAnswer | None:
     '''회사 하나의 값이나 두 곳의 비교. 상장사를 찾지 못했거나 보고서에 없는 기간을 물었으면 None'''
@@ -118,12 +122,17 @@ def answer_company_financials(db: Session, report: Report, ask: FinancialFilter,
         return None
     cutoff = last.strftime('%Y%m%d')
     found = [load_statement(db, stock, cutoff, ask.period) for stock in stocks]
+    asked = THAN_LAST_YEAR.sub('', question)
     for item in found:
-        if item is None or (asks_other_period(THAN_LAST_YEAR.sub('', question), item.year) if ask.period is None else
+        if item is None or (asks_other_period(asked, item.year) if ask.period is None else
                             asks_other_quarter(question, item.year, item.period or ask.period)):
             return None
+    note = ''
+    if ask.period is None and all(awaits_annual_report(asked, item.year) for item in found):
+        year = found[0].year
+        note = f'이 앱의 자료에는 {year + 1}년 사업보고서가 아직 없어 가장 최근인 {year}년 값으로 답해요.'
     if len(found) == 2:
-        return compare_companies(found, ask.metrics)
+        return with_note(note, compare_companies(found, ask.metrics))
 
     [item], metrics = found, list(ask.metrics)
     if item.period is not None:
@@ -135,4 +144,4 @@ def answer_company_financials(db: Session, report: Report, ask: FinancialFilter,
         answers.append(answer_amounts(item, ['부채총계']))
     if '부채비율' in metrics:
         answers.append(answer_company_burden(db, report, item.stock.stock_code))
-    return join_answers(answers)
+    return with_note(note, join_answers(answers))

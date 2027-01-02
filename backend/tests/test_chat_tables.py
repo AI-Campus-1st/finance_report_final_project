@@ -6,12 +6,12 @@ from datetime import date
 import pytest
 from sqlalchemy import text
 
-from app.chat import company_financials, schedule
+from app.chat import company_financials, rights_burden, schedule
 from app.chat.company_financials import asks_other_quarter, parse_financial_filter
 from app.chat.events import parse_event_filter
 from app.chat.price import parse_price_filter
 from app.chat.schedule import parse_schedule_filter
-from app.models import CalendarEvent, RawCorpCode, RawFinancial, RawPrice
+from app.models import CalendarEvent, RawCorpCode, RawFinancial, RawPrice, Report
 from tests.test_chat import FakeRetriever, use  # noqa: F401
 from tests.test_chat_lists import chat, financial, market  # noqa: F401
 from tests.test_event_filter import filing, tables  # noqa: F401
@@ -23,10 +23,15 @@ ROWS = {'매출액': ('IS', 1, 'ifrs-full_Revenue'), '영업이익': ('IS', 2, '
         '부채총계': ('BS', 1, 'ifrs-full_Liabilities'), '자본총계': ('BS', 2, 'ifrs-full_Equity')}
 
 
+def set_today(monkeypatch, day):
+    for module in (company_financials, rights_burden):
+        monkeypatch.setattr(module, 'today_kst', lambda: day)
+
+
 @pytest.fixture
 def filed(db_session, market, monkeypatch):  # noqa: F811
     '''정기보고서 1건 저장. 금액은 억 원. 손익은 (당기, 전년, 누적, 전년 누적), 재무상태는 (기말, 전년 말)'''
-    monkeypatch.setattr(company_financials, 'today_kst', lambda: date(2026, 12, 31))
+    set_today(monkeypatch, date(2026, 12, 31))
     corps = set()
 
     def save(report='11014', year=2026, title='분기보고서 (2026.09)', code='000001', **amounts):
@@ -67,6 +72,48 @@ def test_annual_results(client, use, filed):  # noqa: F811
         f'{NAME}의 2025년 사업보고서(연결) 기준 값이에요.', '- 부채총계: 300억 원 (전년 말 400억 원, 25.0% 감소)',
         f'{NAME}의 부채비율은 2025년 사업보고서 기준 150.0%예요.']
     assert [s['url'][-14:] for s in data['sources']] == [receipt] and len(llm.calls) == 1
+
+
+NO_REPORT_YET = '이 앱의 자료에는 2026년 사업보고서가 아직 없어 가장 최근인 2025년 값으로 답해요.'
+
+
+@pytest.mark.parametrize('question,noted', [
+    (f'{NAME} 작년 영업이익은?', True), (f'{NAME} 지난해 영업이익 알려 줘', True), (f'{NAME} 작년보다 영업이익이 늘었어?', True),
+    (f'{NAME} 영업이익은?', False), (f'{NAME} 2025년 영업이익은?', False), (f'{NAME} 영업이익이 전년에 비해 늘었어?', False)])
+def test_last_year_before_new_annual_report(client, use, filed, monkeypatch, question, noted):  # noqa: F811
+    '''해가 바뀌었지만 작년 사업보고서가 아직 없을 때'''
+    filed('11011', 2025, '사업보고서 (2025.12)', 영업이익=(80, 60))
+    set_today(monkeypatch, date(2027, 1, 4))
+    lines = ask(client, use, question, '영업이익')[0]['answer'].split('\n')
+    assert lines == [NO_REPORT_YET] * noted + [f'{NAME}의 영업이익은 2025년 사업보고서(연결) 기준 80억 원 흑자예요.',
+                                               '전년(2024년)에는 60억 원 흑자였고, 33.3% 늘었어요.']
+
+
+@pytest.mark.parametrize('when', ['재작년', '2026년', '올해', '작년 하반기', '작년 3분기'])
+def test_other_periods_after_new_year_are_not_answered(client, use, filed, monkeypatch, when):  # noqa: F811
+    filed('11011', 2025, '사업보고서 (2025.12)', 영업이익=(80, 60))
+    set_today(monkeypatch, date(2027, 1, 4))
+    assert ask(client, use, f'{NAME} {when} 영업이익은?', '영업이익')[0]['answer_type'] != 'events'
+
+
+def test_last_year_after_new_annual_report(client, use, filed, market, db_session, monkeypatch):  # noqa: F811
+    '''작년 사업보고서가 나오면 안내 없이 그 값으로 답함. 비교할 회사 중 한 곳만 냈으면 회사마다 사업연도를 표시'''
+    names = (NAME, OTHER)
+    for code in ('000001', '000003'):
+        filed('11011', 2025, '사업보고서 (2025.12)', code=code, 영업이익=(80, 60))
+    set_today(monkeypatch, date(2027, 3, 22))
+    question = f'{NAME}와 {OTHER} 작년 영업이익 비교해 줘'
+    assert ask(client, use, question, '영업이익', names=names)[0]['answer'].split('\n')[:2] == [
+        NO_REPORT_YET, '2025년 사업보고서(연결)의 영업이익을 비교했어요.']
+
+    filed('11011', 2026, '사업보고서 (2026.12)', 영업이익=(95, 80))
+    with db_session() as db:
+        report = db.get(Report, market)
+        report.body = {**report.body, 'filing_date': '2027-03-22'}
+        db.commit()
+    assert ask(client, use, f'{NAME} 작년 영업이익은?', '영업이익')[0]['answer'].startswith(f'{NAME}의 영업이익은 2026년 사업보고서(연결) 기준 95억 원')
+    lines = ask(client, use, question, '영업이익', names=names)[0]['answer'].split('\n')
+    assert lines[1:3] == [f'- {NAME}: 95억 원 흑자 (2026년 연결)', f'- {OTHER}: 80억 원 흑자 (2025년 연결)'] and '참고로만' in lines[-1]
 
 
 # ---------- 분기·반기 ----------
